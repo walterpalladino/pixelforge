@@ -88,13 +88,13 @@ TweenVision (`../tweenvision`, MIT, same author, Godot 4.7, same static-typing r
 - [x] **M0-07** Port `tools/run_tests.sh` and `tools/check_scripts.gd` (import, compile every script, run tests headless, reports in `reports/`, non-zero exit on failure). Add `reports/` to `.gitignore`.
 
 ### Document model
-- [ ] **M0-08** `Palette` resource: `PackedColorArray colors` (2–256), `name`, `locked`, `bit_depth` (3/4/6/8).
-- [ ] **M0-09** `Layer` model: `name`, `kind` (Pixel/Text/Reference), `visible`, `locked`, `alpha_lock`, `use_document_ranges`, `cycle_ranges: Array[CycleRange]` (max 8), `cycling_enabled`, `image: Image` (`FORMAT_RG8`, R = index, G = coverage 0/255).
-- [ ] **M0-10** `CycleRange` model: `start_index`, `end_index`, `speed` (0.1–60), `direction` (Forward/Reverse/Ping-pong), `mode` (Step/Smooth), `active`; validation/clamping.
-- [ ] **M0-11** `Document` model: size (8×8 to 1024×1024), PAR, preset id, palette(s), layers (max 32), document cycle ranges (max 8), background index, primary/secondary index, dirty flag, file path.
-- [ ] **M0-12** Signals on the model for changes (layer pixels changed + dirty rect, palette changed, layer list changed, ranges changed).
-- [ ] **M0-13** Pixel access helpers: `get_index(x,y)`, `get_coverage(x,y)`, `set_pixel(x,y,index,coverage)` respecting `locked` and `alpha_lock`.
-- [ ] **M0-14** Unit tests for the model (limits, validation, RG8 encoding).
+- [x] **M0-08** `Palette` resource: `PackedColorArray colors` (2–256), `name`, `locked`, `bit_depth` (3/4/6/8).
+- [x] **M0-09** `Layer` model: `name`, `kind` (Pixel/Text/Reference), `visible`, `locked`, `alpha_lock`, `use_document_ranges`, `cycle_ranges: Array[CycleRange]` (max 8), `cycling_enabled`, `image: Image` (`FORMAT_RG8`, R = index, G = coverage 0/255).
+- [x] **M0-10** `CycleRange` model: `start_index`, `end_index`, `speed` (0.1–60), `direction` (Forward/Reverse/Ping-pong), `mode` (Step/Smooth), `active`; validation/clamping.
+- [x] **M0-11** `Document` model: size (8×8 to 1024×1024), PAR, preset id, palette(s), layers (max 32), document cycle ranges (max 8), background index, primary/secondary index, dirty flag, file path.
+- [x] **M0-12** Signals on the model for changes (layer pixels changed + dirty rect, palette changed, layer list changed, ranges changed).
+- [x] **M0-13** Pixel access helpers: `get_index(x,y)`, `get_coverage(x,y)`, `set_pixel(x,y,index,coverage)` respecting `locked` and `alpha_lock`.
+- [x] **M0-14** Unit tests for the model (limits, validation, RG8 encoding).
 
 ### Rendering
 - [ ] **M0-15** Palette GPU texture: 256×1 RGBA8 `ImageTexture` shared by all layer materials; rebuilt on any palette edit.

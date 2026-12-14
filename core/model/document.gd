@@ -1,0 +1,306 @@
+class_name Document
+extends RefCounted
+## One indexed image: its size, palettes, layers and cycle ranges.
+##
+## Layers are stored bottom first: layer 0 is drawn first, so the list order is the
+## stacking order (and the child order of the canvas view). Every change to the
+## content marks the document dirty; saving clears it with mark_saved().
+
+signal layers_changed
+signal layer_pixels_changed(layer: Layer, rect: Rect2i)
+signal layer_properties_changed(layer: Layer)
+signal layer_ranges_changed(layer: Layer)
+## A palette was edited, added or removed, or the active palette changed.
+signal palette_changed
+## The document's own cycle ranges changed.
+signal ranges_changed
+## Pixel aspect, preset, background, primary or secondary index changed.
+signal properties_changed
+signal dirty_changed(dirty: bool)
+
+const MIN_SIDE: int = 8
+const MAX_SIDE: int = 1024
+const MAX_LAYERS: int = 32
+const MIN_PIXEL_ASPECT: float = 0.25
+const MAX_PIXEL_ASPECT: float = 4.0
+const DEFAULT_SIZE: Vector2i = Vector2i(320, 200)
+
+## Fixed at creation; canvas operations (M1) make a resized document.
+var size: Vector2i:
+	get:
+		return _size
+## Width over height of one pixel on screen. A display setting only: the data is
+## always a square grid.
+var pixel_aspect: float = 1.0:
+	set(value):
+		var clamped: float = clampf(value, MIN_PIXEL_ASPECT, MAX_PIXEL_ASPECT)
+		if clamped != pixel_aspect:
+			pixel_aspect = clamped
+			_on_properties_changed(true)
+## The preset the document was made from, or empty for a custom size.
+var preset_id: StringName = &"":
+	set(value):
+		if value != preset_id:
+			preset_id = value
+			_on_properties_changed(true)
+## The index exports use for transparent pixels where a format has no transparency.
+var background_index: int = 0:
+	set(value):
+		var clamped: int = _clamped_index(value)
+		if clamped != background_index:
+			background_index = clamped
+			_on_properties_changed(true)
+## Painted with the left mouse button.
+var primary_index: int = 1:
+	set(value):
+		var clamped: int = _clamped_index(value)
+		if clamped != primary_index:
+			primary_index = clamped
+			_on_properties_changed(false)
+## Painted with the right mouse button.
+var secondary_index: int = 0:
+	set(value):
+		var clamped: int = _clamped_index(value)
+		if clamped != secondary_index:
+			secondary_index = clamped
+			_on_properties_changed(false)
+## Which of the palettes is shown and edited.
+var active_palette: int:
+	get:
+		return _active_palette
+	set(value):
+		var clamped: int = clampi(value, 0, _palettes.size() - 1)
+		if clamped != _active_palette:
+			_active_palette = clamped
+			_on_palette_changed()
+## The document-level cycle ranges, used by layers with use_document_ranges.
+var cycle_ranges: CycleRangeSet:
+	get:
+		return _cycle_ranges
+## Where the document was last saved or opened from; empty if never saved.
+var file_path: String = ""
+var dirty: bool:
+	get:
+		return _dirty
+
+var _size: Vector2i
+var _palettes: Array[Palette] = []
+var _active_palette: int = 0
+var _layers: Array[Layer] = []
+var _cycle_ranges: CycleRangeSet = CycleRangeSet.new()
+var _dirty: bool = false
+## The callables connected to each layer's signals, to disconnect them again.
+var _layer_links: Dictionary[Layer, Array] = {}
+
+
+## An empty document with no layers. Use create() for a new document to draw on.
+func _init(canvas_size: Vector2i = DEFAULT_SIZE, palette: Palette = null) -> void:
+	_size = clamp_size(canvas_size)
+	_add_palette_silently(palette if palette != null else Palette.grayscale(16))
+	_cycle_ranges.changed.connect(_on_ranges_changed)
+
+
+## A new document with one Pixel layer named "Background".
+static func create(canvas_size: Vector2i = DEFAULT_SIZE, palette: Palette = null) -> Document:
+	var document: Document = Document.new(canvas_size, palette)
+	document.add_layer(document.new_layer("Background"))
+	document.mark_saved("")
+	return document
+
+
+static func is_valid_size(canvas_size: Vector2i) -> bool:
+	return canvas_size == clamp_size(canvas_size)
+
+
+static func clamp_size(canvas_size: Vector2i) -> Vector2i:
+	return canvas_size.clamp(Vector2i(MIN_SIDE, MIN_SIDE), Vector2i(MAX_SIDE, MAX_SIDE))
+
+
+# Palettes ---------------------------------------------------------------------
+
+## The active palette.
+func get_palette() -> Palette:
+	return _palettes[_active_palette]
+
+
+func palette_count() -> int:
+	return _palettes.size()
+
+
+func get_palette_at(at: int) -> Palette:
+	return _palettes[at]
+
+
+## Adds a named palette, for palette blending (for example Day, Dusk, Night).
+func add_palette(palette: Palette) -> bool:
+	if palette == null or _palettes.has(palette):
+		return false
+	_add_palette_silently(palette)
+	_on_palette_changed()
+	return true
+
+
+## The palette taken out, or null. The last palette cannot be removed.
+func remove_palette(at: int) -> Palette:
+	if _palettes.size() <= 1 or at < 0 or at >= _palettes.size():
+		return null
+	var palette: Palette = _palettes[at]
+	_palettes.remove_at(at)
+	palette.changed.disconnect(_on_palette_changed)
+	if _active_palette >= _palettes.size() or _active_palette > at:
+		_active_palette = maxi(0, _active_palette - 1)
+	_on_palette_changed()
+	return palette
+
+
+# Layers -----------------------------------------------------------------------
+
+func layer_count() -> int:
+	return _layers.size()
+
+
+func get_layer(at: int) -> Layer:
+	return _layers[at]
+
+
+## The layers, bottom first. Editing the list does not change the document.
+func get_layers() -> Array[Layer]:
+	return _layers.duplicate()
+
+
+func index_of(layer: Layer) -> int:
+	return _layers.find(layer)
+
+
+func is_full() -> bool:
+	return _layers.size() >= MAX_LAYERS
+
+
+## A layer of the document's size, not yet added.
+func new_layer(layer_name: String = "Layer", kind: Layer.Kind = Layer.Kind.PIXEL) -> Layer:
+	return Layer.new(_size, layer_name, kind)
+
+
+## Whether the layer was added: refused when the document is full, the layer is a
+## different size or already in the document. `at` = -1 puts it on top.
+func add_layer(layer: Layer, at: int = -1) -> bool:
+	if layer == null or is_full() or layer.get_size() != _size or _layers.has(layer):
+		return false
+	_layers.insert(_layers.size() if at < 0 else mini(at, _layers.size()), layer)
+	_link(layer)
+	_on_layers_changed()
+	return true
+
+
+## The layer taken out, or null if `at` is out of bounds.
+func remove_layer(at: int) -> Layer:
+	if at < 0 or at >= _layers.size():
+		return null
+	var layer: Layer = _layers[at]
+	_layers.remove_at(at)
+	_unlink(layer)
+	_on_layers_changed()
+	return layer
+
+
+func move_layer(from: int, to: int) -> bool:
+	if from < 0 or from >= _layers.size() or to < 0 or to >= _layers.size():
+		return false
+	if from != to:
+		var layer: Layer = _layers[from]
+		_layers.remove_at(from)
+		_layers.insert(to, layer)
+		_on_layers_changed()
+	return true
+
+
+# Dirty state ------------------------------------------------------------------
+
+func mark_dirty() -> void:
+	if not _dirty:
+		_dirty = true
+		dirty_changed.emit(true)
+
+
+## After saving to, or opening from, `path`.
+func mark_saved(path: String) -> void:
+	file_path = path
+	if _dirty:
+		_dirty = false
+		dirty_changed.emit(false)
+
+
+# Private ----------------------------------------------------------------------
+
+func _clamped_index(index: int) -> int:
+	return clampi(index, 0, get_palette().size() - 1)
+
+
+func _add_palette_silently(palette: Palette) -> void:
+	_palettes.append(palette)
+	palette.changed.connect(_on_palette_changed)
+
+
+## Bound methods rather than lambdas: a lambda using self would hold the document
+## and keep it alive through its own layers.
+func _link(layer: Layer) -> void:
+	var on_pixels: Callable = _on_layer_pixels_changed.bind(layer)
+	var on_properties: Callable = _on_layer_properties_changed.bind(layer)
+	var on_ranges: Callable = _on_layer_ranges_changed.bind(layer)
+	layer.pixels_changed.connect(on_pixels)
+	layer.properties_changed.connect(on_properties)
+	layer.ranges_changed.connect(on_ranges)
+	_layer_links[layer] = [on_pixels, on_properties, on_ranges]
+
+
+func _unlink(layer: Layer) -> void:
+	var links: Array = _layer_links[layer]
+	var on_pixels: Callable = links[0]
+	var on_properties: Callable = links[1]
+	var on_ranges: Callable = links[2]
+	layer.pixels_changed.disconnect(on_pixels)
+	layer.properties_changed.disconnect(on_properties)
+	layer.ranges_changed.disconnect(on_ranges)
+	_layer_links.erase(layer)
+
+
+func _on_layer_pixels_changed(rect: Rect2i, layer: Layer) -> void:
+	mark_dirty()
+	layer_pixels_changed.emit(layer, rect)
+
+
+func _on_layer_properties_changed(layer: Layer) -> void:
+	mark_dirty()
+	layer_properties_changed.emit(layer)
+
+
+func _on_layer_ranges_changed(layer: Layer) -> void:
+	mark_dirty()
+	layer_ranges_changed.emit(layer)
+
+
+func _on_layers_changed() -> void:
+	mark_dirty()
+	layers_changed.emit()
+
+
+func _on_palette_changed() -> void:
+	# The palette may have shrunk below the indices in use.
+	var top: int = get_palette().size() - 1
+	background_index = mini(background_index, top)
+	primary_index = mini(primary_index, top)
+	secondary_index = mini(secondary_index, top)
+	mark_dirty()
+	palette_changed.emit()
+
+
+func _on_ranges_changed() -> void:
+	mark_dirty()
+	ranges_changed.emit()
+
+
+## `content` says whether the change is saved with the document and so makes it dirty.
+func _on_properties_changed(content: bool) -> void:
+	if content:
+		mark_dirty()
+	properties_changed.emit()
