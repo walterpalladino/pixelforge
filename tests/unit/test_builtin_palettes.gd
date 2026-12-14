@@ -3,7 +3,7 @@ extends GdUnitTestSuite
 ## and swapping the active palette for a built-in one.
 
 const SIZES: Dictionary[StringName, int] = {
-	&"game_boy": 4, &"cga_mode4_p1_high": 4, &"zx_spectrum": 16, &"c64_pepto": 16,
+	&"game_boy": 4, &"cga_mode4_p1_high": 4, &"cga_mode4_p0_high": 4, &"zx_spectrum": 16, &"c64_pepto": 16,
 	&"c64_colodore": 16, &"ega": 16, &"pico8": 16, &"db16": 16, &"db32": 32,
 	&"amstrad_cpc": 27, &"nes": 55, &"vga_mode13h": 256,
 }
@@ -137,3 +137,20 @@ func test_undoing_a_colour_edit_keeps_the_lock_set_since() -> void:
 	var palette: Palette = session.document.get_palette()
 	assert_that(palette.get_color(1)).is_equal(Palette.grayscale(4).get_color(1))
 	assert_bool(palette.locked).is_true()
+
+
+func test_both_cga_mode4_palettes() -> void:
+	var cyan: Palette = BuiltinPalettes.make(&"cga_mode4_p1_high")
+	var yellow: Palette = BuiltinPalettes.make(&"cga_mode4_p0_high")
+	var cyan_colors: PackedStringArray = []
+	var yellow_colors: PackedStringArray = []
+	for at: int in 4:
+		cyan_colors.append(cyan.get_color(at).to_html(false))
+		yellow_colors.append(yellow.get_color(at).to_html(false))
+	assert_array(Array(cyan_colors)).is_equal(["000000", "55ffff", "ff55ff", "ffffff"])
+	assert_array(Array(yellow_colors)).is_equal(["000000", "55ff55", "ff5555", "ffff55"])
+	# Palette 0 is listed right after palette 1.
+	var ids: Array[StringName] = []
+	for entry: BuiltinPalettes.Entry in BuiltinPalettes.all():
+		ids.append(entry.id)
+	assert_int(ids.find(&"cga_mode4_p0_high")).is_equal(ids.find(&"cga_mode4_p1_high") + 1)

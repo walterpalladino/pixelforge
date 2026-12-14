@@ -35,6 +35,7 @@ static func all() -> Array[Entry]:
 	return [
 		Entry.new(&"game_boy", "Game Boy", "game_boy.hex", 8, true),
 		Entry.new(&"cga_mode4_p1_high", "CGA mode 4, palette 1 high", "cga_mode4_palette1_high.hex", 8, true),
+		Entry.new(&"cga_mode4_p0_high", "CGA mode 4, palette 0 high", "cga_mode4_palette0_high.hex", 8, true),
 		Entry.new(&"zx_spectrum", "ZX Spectrum", "zx_spectrum.hex", 8, true),
 		Entry.new(&"c64_pepto", "C64 (Pepto)", "c64_pepto.hex", 8, true),
 		Entry.new(&"c64_colodore", "C64 (Colodore)", "c64_colodore.hex", 8, true),

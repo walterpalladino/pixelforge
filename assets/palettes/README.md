@@ -7,6 +7,7 @@ names, bit depths and lock state is in `core/io/builtin_palettes.gd`.
 |---|---|---|
 | `game_boy.hex` | 4 | The common DMG green shades (Lospec "Nintendo Gameboy (BGB)"). |
 | `cga_mode4_palette1_high.hex` | 4 | IBM CGA mode 4, palette 1, high intensity: black, light cyan, light magenta, white. |
+| `cga_mode4_palette0_high.hex` | 4 | IBM CGA mode 4, palette 0, high intensity: black, light green, light red, yellow. |
 | `zx_spectrum.hex` | 16 | ZX Spectrum ULA: index bits G R B; normal intensity 0xD7, bright 0xFF. Black is the same in both halves. |
 | `c64_pepto.hex` | 16 | Commodore 64, Philip "Pepto" Timmermann's measured palette (2001). |
 | `c64_colodore.hex` | 16 | Commodore 64, Colodore palette (Pepto, 2017 revision). |
