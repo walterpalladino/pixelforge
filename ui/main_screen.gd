@@ -1,9 +1,9 @@
 class_name MainScreen
 extends Control
 ## The editor's one window: a menu bar over the left dock (toolbox and tool
-## options) and the canvas area. More docks come in later milestones. Menus: File
-## (New, Open, Save, Save As), Image (canvas operations) and View (aspect
-## correction, grids, tile mode).
+## options), the canvas area and the right dock (layers). Menus: File (New, Open,
+## Save, Save As), Image (canvas operations), Layer (layer operations) and View
+## (aspect correction, grids, tile mode).
 
 ## Smallest window the docks are laid out for, in screen pixels before UI scaling.
 const MIN_WINDOW_SIZE: Vector2i = Vector2i(1280, 720)
@@ -15,10 +15,14 @@ const UNTITLED: String = "Untitled"
 const FILE_FILTER: String = "*.pforge ; PixelForge Document"
 ## Width of the left dock, in screen pixels before UI scaling.
 const LEFT_DOCK_WIDTH: float = 210.0
+const RIGHT_DOCK_WIDTH: float = 250.0
+## Pictures a Reference layer can show.
+const IMAGE_FILTER: String = "*.png, *.jpg, *.jpeg, *.webp, *.bmp, *.tga ; Images"
 
 enum FileItem { NEW, OPEN, SAVE, SAVE_AS }
 enum ImageItem { RESIZE, FLIP_HORIZONTAL, FLIP_VERTICAL, ROTATE_CLOCKWISE, ROTATE_COUNTERCLOCKWISE }
 enum ViewItem { ASPECT_CORRECTION, PIXEL_GRID, CELL_GRID, CELL_COLOR, TILE_MODE }
+enum LayerItem { NEW, DUPLICATE, DELETE, RENAME, MOVE_UP, MOVE_DOWN, MERGE_DOWN, FLATTEN, REFERENCE }
 
 ## The cell grid sizes offered in the View menu, by item id; the last item is Custom.
 const CELL_SIZES: Array[Vector2i] = [Vector2i(8, 8), Vector2i(4, 8), Vector2i(16, 16)]
@@ -36,12 +40,18 @@ var toolbox: Toolbox:
 var tool_options: ToolOptionsPanel:
 	get:
 		return _tool_options
+var layers_panel: LayersPanel:
+	get:
+		return _layers_panel
 
 var _canvas_area: CanvasArea = CanvasArea.new()
 var _session: EditorSession = EditorSession.new(Document.create(Document.DEFAULT_SIZE))
 var _shown_document: Document = null
 var _toolbox: Toolbox = Toolbox.new()
 var _tool_options: ToolOptionsPanel = ToolOptionsPanel.new()
+var _layers_panel: LayersPanel = LayersPanel.new()
+var _layer_menu: PopupMenu = PopupMenu.new()
+var _reference_dialog: FileDialog = FileDialog.new()
 var _menu_bar: MenuBar = MenuBar.new()
 var _file_menu: PopupMenu = PopupMenu.new()
 var _new_dialog: NewDocumentDialog = NewDocumentDialog.new()
@@ -134,6 +144,42 @@ func run_image_item(item: ImageItem) -> void:
 			_session.rotate_canvas(false)
 
 
+func run_layer_item(item: LayerItem) -> void:
+	var at: int = _session.document.index_of(_session.get_active_layer())
+	match item:
+		LayerItem.NEW:
+			_report(_session.add_layer())
+		LayerItem.DUPLICATE:
+			_report(_session.duplicate_layer())
+		LayerItem.DELETE:
+			_report(_session.delete_layer())
+		LayerItem.RENAME:
+			for row: LayerRow in _layers_panel.get_rows():
+				if row.layer == _session.get_active_layer():
+					row.begin_rename()
+		LayerItem.MOVE_UP:
+			_report(_session.move_layer(at, at + 1))
+		LayerItem.MOVE_DOWN:
+			_report(_session.move_layer(at, at - 1))
+		LayerItem.MERGE_DOWN:
+			_report(_session.merge_down())
+		LayerItem.FLATTEN:
+			_report(_session.flatten_visible())
+		LayerItem.REFERENCE:
+			_reference_dialog.popup_centered_ratio(0.6)
+
+
+## Adds a Reference layer showing the picture at `path`, reporting any problem.
+## Returns it, or an empty string.
+func add_reference_from(path: String) -> String:
+	var picture: Image = Image.load_from_file(path)
+	var problem: String = _session.add_reference_layer(picture, path.get_file().get_basename())
+	if picture == null:
+		problem = "\"%s\" could not be read as a picture." % path.get_file()
+	_report(problem)
+	return problem
+
+
 func run_view_item(item: ViewItem) -> void:
 	var grid: GridOverlay = _canvas_area.grid
 	match item:
@@ -222,6 +268,7 @@ func _build() -> void:
 	_file_menu.id_pressed.connect(_on_file_menu_id)
 	_menu_bar.add_child(_file_menu)
 	_build_image_menu()
+	_build_layer_menu()
 	_build_view_menu()
 	column.add_child(_menu_bar)
 
@@ -233,6 +280,7 @@ func _build() -> void:
 	body.add_child(_build_left_dock())
 	_canvas_area.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	body.add_child(_canvas_area)
+	body.add_child(_build_right_dock())
 	_canvas_area.pointer_pressed.connect(_on_pointer_pressed)
 	_canvas_area.pointer_dragged.connect(_session.drag)
 	_canvas_area.pointer_released.connect(_on_pointer_released)
@@ -266,6 +314,13 @@ func _build() -> void:
 	_discard_dialog.confirmed.connect(_on_discard_confirmed)
 	_discard_dialog.canceled.connect(func() -> void: _after_discard = Callable())
 	add_child(_discard_dialog)
+	_reference_dialog.access = FileDialog.ACCESS_FILESYSTEM
+	_reference_dialog.filters = PackedStringArray([IMAGE_FILTER])
+	_reference_dialog.use_native_dialog = true
+	_reference_dialog.file_mode = FileDialog.FILE_MODE_OPEN_FILE
+	_reference_dialog.title = "Add Reference Image"
+	_reference_dialog.file_selected.connect(add_reference_from)
+	add_child(_reference_dialog)
 	_resize_dialog.resize_requested.connect(_on_resize_requested)
 	add_child(_resize_dialog)
 	_cell_size_dialog.size_chosen.connect(set_cell_size)
@@ -293,6 +348,52 @@ func _build_left_dock() -> Control:
 	_tool_options.set_session(_session)
 	stack.add_child(_tool_options)
 	return dock
+
+
+func _build_right_dock() -> Control:
+	var dock: PanelContainer = PanelContainer.new()
+	dock.name = "RightDock"
+	dock.custom_minimum_size = Vector2(RIGHT_DOCK_WIDTH, 0.0)
+	_layers_panel.set_session(_session)
+	_layers_panel.problem.connect(_report)
+	_layers_panel.reference_requested.connect(run_layer_item.bind(LayerItem.REFERENCE))
+	dock.add_child(_layers_panel)
+	return dock
+
+
+func _build_layer_menu() -> void:
+	_layer_menu.name = "Layer"
+	_layer_menu.add_item("New Layer", LayerItem.NEW)
+	_layer_menu.add_item("Duplicate Layer", LayerItem.DUPLICATE)
+	_layer_menu.add_item("Delete Layer", LayerItem.DELETE)
+	_layer_menu.add_item("Rename Layer…", LayerItem.RENAME)
+	_layer_menu.add_separator()
+	_layer_menu.add_item("Move Up", LayerItem.MOVE_UP)
+	_layer_menu.add_item("Move Down", LayerItem.MOVE_DOWN)
+	_layer_menu.add_separator()
+	_layer_menu.add_item("Merge Down", LayerItem.MERGE_DOWN)
+	_layer_menu.add_item("Flatten Visible", LayerItem.FLATTEN)
+	_layer_menu.add_separator()
+	_layer_menu.add_item("Add Reference Image…", LayerItem.REFERENCE)
+	_layer_menu.about_to_popup.connect(_sync_layer_menu)
+	_layer_menu.id_pressed.connect(func(id: int) -> void: run_layer_item(id as LayerItem))
+	_menu_bar.add_child(_layer_menu)
+
+
+## Greys out what cannot be done now; the 32-layer limit shows in the item text.
+func _sync_layer_menu() -> void:
+	var document: Document = _session.document
+	var count: int = document.layer_count()
+	var at: int = document.index_of(_session.get_active_layer())
+	var full: bool = document.is_full()
+	for item: LayerItem in [LayerItem.NEW, LayerItem.DUPLICATE, LayerItem.REFERENCE]:
+		_layer_menu.set_item_disabled(_layer_menu.get_item_index(item), full)
+	_layer_menu.set_item_text(_layer_menu.get_item_index(LayerItem.NEW),
+		"New Layer (32 layers: full)" if full else "New Layer")
+	_layer_menu.set_item_disabled(_layer_menu.get_item_index(LayerItem.DELETE), count <= 1)
+	_layer_menu.set_item_disabled(_layer_menu.get_item_index(LayerItem.MOVE_UP), at < 0 or at >= count - 1)
+	_layer_menu.set_item_disabled(_layer_menu.get_item_index(LayerItem.MOVE_DOWN), at <= 0)
+	_layer_menu.set_item_disabled(_layer_menu.get_item_index(LayerItem.MERGE_DOWN), at <= 0)
 
 
 func _build_image_menu() -> void:

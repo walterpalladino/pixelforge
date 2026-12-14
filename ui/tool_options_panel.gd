@@ -9,6 +9,8 @@ signal option_changed
 const SYMMETRY_NAMES: PackedStringArray = ["Off", "Horizontal", "Vertical", "Both"]
 
 var _session: EditorSession = null
+## The options shown, in row order.
+var _options: Array[ToolOption] = []
 var _title: Label = Label.new()
 var _rows: VBoxContainer = VBoxContainer.new()
 var _symmetry_box: VBoxContainer = VBoxContainer.new()
@@ -39,9 +41,11 @@ func set_session(session: EditorSession) -> void:
 	if _session != null:
 		_session.tools.tool_changed.disconnect(_on_tool_changed)
 		_session.symmetry_changed.disconnect(_sync_symmetry)
+		_session.brush.changed.disconnect(sync_values)
 	_session = session
 	session.tools.tool_changed.connect(_on_tool_changed)
 	session.symmetry_changed.connect(_sync_symmetry)
+	session.brush.changed.connect(sync_values)
 	_on_tool_changed(session.tools.active_tool)
 	_sync_symmetry()
 
@@ -54,15 +58,34 @@ func get_option_controls() -> Array[Control]:
 	return controls
 
 
+## Shows the options' current values, for changes made elsewhere (shortcuts,
+## shared brush settings).
+func sync_values() -> void:
+	var controls: Array[Control] = get_option_controls()
+	for at: int in mini(_options.size(), controls.size()):
+		var option: ToolOption = _options[at]
+		var spin: SpinBox = controls[at] as SpinBox
+		var choices: OptionButton = controls[at] as OptionButton
+		var check: CheckBox = controls[at] as CheckBox
+		if spin != null:
+			spin.set_value_no_signal(option.get_int())
+		elif choices != null:
+			choices.select(option.get_int())
+		elif check != null:
+			check.set_pressed_no_signal(option.get_bool())
+
+
 func _on_tool_changed(tool: Tool) -> void:
 	for row: Node in _rows.get_children():
 		_rows.remove_child(row)
 		row.queue_free()
 	_title.text = tool.label if tool != null else ""
 	_symmetry_box.visible = tool != null and tool.uses_symmetry()
+	_options.clear()
 	if tool == null:
 		return
-	for option: ToolOption in tool.get_options():
+	_options = tool.get_options()
+	for option: ToolOption in _options:
 		_rows.add_child(_row_for(option))
 
 

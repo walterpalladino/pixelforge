@@ -144,3 +144,16 @@ func test_main_screen_moves_the_session_axis() -> void:
 	screen.canvas_area.symmetry_axis_dragged.emit(Vector2(40, 12.2))
 	assert_that(screen.session.symmetry.axis).is_equal(Vector2(40, 12))
 	assert_that(screen.canvas_area.symmetry_overlay.axis).is_equal(Vector2(40, 12))
+
+
+func test_options_show_changes_made_elsewhere() -> void:
+	var screen: MainScreen = _screen()
+	var controls: Array[Control] = screen.tool_options.get_option_controls()
+	screen.session.brush.size = 8
+	screen.session.brush.shape = Brush.Shape.DIAMOND
+	screen.session.brush.pixel_perfect = true
+	assert_float((controls[0] as SpinBox).value).is_equal(8.0)
+	assert_int((controls[1] as OptionButton).selected).is_equal(Brush.Shape.DIAMOND)
+	assert_bool((controls[4] as CheckBox).button_pressed).is_true()
+	# The same controls, not new ones.
+	assert_object(screen.tool_options.get_option_controls()[0]).is_same(controls[0])

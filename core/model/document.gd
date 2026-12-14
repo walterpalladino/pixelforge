@@ -216,6 +216,27 @@ func move_layer(from: int, to: int) -> bool:
 	return true
 
 
+## Replaces the layer list in one step (for layer operations and their undo):
+## layers may be added, removed and reordered at once. Refused when there are more
+## than MAX_LAYERS, a layer repeats, or one is not the document's size.
+func set_layers(layers: Array[Layer]) -> bool:
+	if layers.size() > MAX_LAYERS:
+		return false
+	for at: int in layers.size():
+		var layer: Layer = layers[at]
+		if layer == null or layer.get_size() != _size or layers.find(layer) != at:
+			return false
+	for layer: Layer in _layers:
+		if not layers.has(layer):
+			_unlink(layer)
+	for layer: Layer in layers:
+		if not _layers.has(layer):
+			_link(layer)
+	_layers = layers.duplicate()
+	_on_layers_changed()
+	return true
+
+
 ## Gives the canvas a new size, with one new picture per layer (bottom first, RG8,
 ## all of `canvas_size`). For canvas operations and their undo. Whether it was done.
 func set_canvas(canvas_size: Vector2i, pictures: Array[Image]) -> bool:

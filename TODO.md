@@ -169,11 +169,11 @@ TweenVision (`../tweenvision`, MIT, same author, Godot 4.7, same static-typing r
 ## M2 — Layers & palette
 
 ### Layers
-- [ ] **M2-01** Layer operations: add, duplicate, delete, reorder (drag), merge down, flatten visible, rename — all undoable.
-- [ ] **M2-02** 32-layer limit with UI feedback.
-- [ ] **M2-03** Layers panel: visibility, lock, alpha lock, cycling switch; Alt-click visibility = solo.
-- [ ] **M2-04** Reference layer: load truecolour image, display-only opacity slider, never exported, tools cannot paint on it.
-- [ ] **M2-05** Layer thumbnails in the panel.
+- [x] **M2-01** Layer operations: add, duplicate, delete, reorder (drag), merge down, flatten visible, rename — all undoable.
+- [x] **M2-02** 32-layer limit with UI feedback.
+- [x] **M2-03** Layers panel: visibility, lock, alpha lock, cycling switch; Alt-click visibility = solo.
+- [x] **M2-04** Reference layer: load truecolour image, display-only opacity slider, never exported, tools cannot paint on it.
+- [x] **M2-05** Layer thumbnails in the panel.
 
 ### Palette core
 - [ ] **M2-06** Palette editor: edit entry in RGB, HSV and hex; respects `locked`.
@@ -202,6 +202,10 @@ TweenVision (`../tweenvision`, MIT, same author, Godot 4.7, same static-typing r
 
 ### Palette strip (bottom dock)
 - [ ] **M2-23** Palette strip with all swatches; LMB sets primary, RMB sets secondary; primary/secondary swatch display; swap key (X).
+
+### Range gradient fill, hands-on (needs the palette strip)
+- [ ] **M2-24** Gradient guide on the canvas while dragging a range gradient fill: a line with markers from the first point (press) to the second (pointer), and the radius circle for radial gradients. Hidden on release or Esc.
+- [ ] **M2-25** Hands-on check in the app: pick the two ends of the range in the palette strip (primary = first index, secondary = last), fill linear and radial gradients by choosing two points, and confirm every index between the ends shows, none outside, right button reverses the run, symmetry and tile mode work. Add a test for anything that turns out wrong.
 
 ---
 
