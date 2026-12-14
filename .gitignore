@@ -40,4 +40,4 @@ mono_crash.*.json
 
 
 # Claude Code personal settings (machine-specific paths such as GODOT_BIN)
-.claude/settings.local.json
+.claude/
