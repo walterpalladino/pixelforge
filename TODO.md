@@ -186,7 +186,7 @@ TweenVision (`../tweenvision`, MIT, same author, Godot 4.7, same static-typing r
 - [x] **M2-13** OKLab conversion utilities (shared with quantizer in M5) + tests.
 
 ### Ramp editor
-- [ ] **M2-14** Ramp editor: base colour, step count, hue shift per step (warm highlights / cool shadows), write into a run of entries; preview.
+- [x] **M2-14** Ramp editor: base colour, step count, hue shift per step (warm highlights / cool shadows), write into a run of entries; preview.
 
 ### Built-in palettes
 - [ ] **M2-15** Data files for: Game Boy (4), CGA mode 4 palette 1 high (4), ZX Spectrum (16), C64 Pepto (16), C64 Colodore (16), EGA default (16), PICO-8 (16), DB16, DB32, Amstrad CPC (27), NES 2C02 usable (54), VGA default mode 13h (256).

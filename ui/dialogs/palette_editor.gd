@@ -9,6 +9,9 @@ extends AcceptDialog
 ## Select an entry by clicking it; Shift-click selects a range (for gradients,
 ## sorting and swapping its two ends). Drag a swatch onto another to move it.
 
+## The user wants to build a ramp starting at an entry.
+signal ramp_requested(first: int)
+
 const BIT_DEPTH_NAMES: PackedStringArray = ["3 bits", "4 bits", "6 bits", "8 bits"]
 
 var grid: PaletteGrid:
@@ -69,6 +72,10 @@ func _init() -> void:
 	_blend.add_item("OKLab", 1)
 	_blend.select(1)
 	spread.add_child(_blend)
+	_add_button(spread, &"ramp", "Ramp…", "Build a colour ramp from the selected entry",
+		func() -> void:
+			_session.commit_palette_edit()
+			ramp_requested.emit(_grid.selected_range().x))
 
 	var tidy: HBoxContainer = _row(left)
 	_add_button(tidy, &"sort_hue", "Sort: Hue", "Sort the range (or all) by hue",
@@ -183,7 +190,7 @@ func _sync() -> void:
 	_locked.set_pressed_no_signal(palette.locked)
 	var locked: bool = palette.locked
 	for id: StringName in _buttons:
-		_buttons[id].disabled = locked and id != &"merge" and id != &"unused"
+		_buttons[id].disabled = locked and id != &"merge" and id != &"unused" and id != &"ramp"
 	_bit_depth.disabled = locked
 	_buttons[&"swap"].disabled = locked or _grid.range_end < 0
 	_buttons[&"gradient"].disabled = locked or span.y - span.x < 2

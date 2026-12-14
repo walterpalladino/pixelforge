@@ -38,6 +38,31 @@ static func to_color(lab: Vector3) -> Color:
 		_to_srgb(-0.0041960863 * l - 0.7034186147 * m + 1.7076147010 * s))
 
 
+## Whether an OKLab colour can be shown in sRGB without clipping a channel.
+static func in_gamut(lab: Vector3, tolerance: float = 0.0001) -> bool:
+	var l: float = lab.x + 0.3963377774 * lab.y + 0.2158037573 * lab.z
+	var m: float = lab.x - 0.1055613458 * lab.y - 0.0638541728 * lab.z
+	var s: float = lab.x - 0.0894841775 * lab.y - 1.2914855480 * lab.z
+	l = l * l * l
+	m = m * m * m
+	s = s * s * s
+	var linear: Vector3 = Vector3(
+		4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s,
+		-1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s,
+		-0.0041960863 * l - 0.7034186147 * m + 1.7076147010 * s)
+	return linear.x >= -tolerance and linear.y >= -tolerance and linear.z >= -tolerance \
+		and linear.x <= 1.0 + tolerance and linear.y <= 1.0 + tolerance and linear.z <= 1.0 + tolerance
+
+
+## OKLab as lightness, chroma and hue (radians): Vector3(L, C, h).
+static func to_lch(lab: Vector3) -> Vector3:
+	return Vector3(lab.x, Vector2(lab.y, lab.z).length(), atan2(lab.z, lab.y))
+
+
+static func from_lch(lch: Vector3) -> Vector3:
+	return Vector3(lch.x, lch.y * cos(lch.z), lch.y * sin(lch.z))
+
+
 ## How different two colours look (squared OKLab distance).
 static func distance_squared(a: Color, b: Color) -> float:
 	return from_color(a).distance_squared_to(from_color(b))

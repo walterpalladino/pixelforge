@@ -22,7 +22,7 @@ const IMAGE_FILTER: String = "*.png, *.jpg, *.jpeg, *.webp, *.bmp, *.tga ; Image
 enum FileItem { NEW, OPEN, SAVE, SAVE_AS }
 enum ImageItem { RESIZE, FLIP_HORIZONTAL, FLIP_VERTICAL, ROTATE_CLOCKWISE, ROTATE_COUNTERCLOCKWISE }
 enum ViewItem { ASPECT_CORRECTION, PIXEL_GRID, CELL_GRID, CELL_COLOR, TILE_MODE }
-enum PaletteItem { EDIT }
+enum PaletteItem { EDIT, RAMP }
 enum LayerItem { NEW, DUPLICATE, DELETE, RENAME, MOVE_UP, MOVE_DOWN, MERGE_DOWN, FLATTEN, REFERENCE }
 
 ## The cell grid sizes offered in the View menu, by item id; the last item is Custom.
@@ -47,6 +47,9 @@ var layers_panel: LayersPanel:
 var palette_editor: PaletteEditor:
 	get:
 		return _palette_editor
+var ramp_editor: RampEditor:
+	get:
+		return _ramp_editor
 
 var _canvas_area: CanvasArea = CanvasArea.new()
 var _session: EditorSession = EditorSession.new(Document.create(Document.DEFAULT_SIZE))
@@ -57,6 +60,7 @@ var _layers_panel: LayersPanel = LayersPanel.new()
 var _layer_menu: PopupMenu = PopupMenu.new()
 var _palette_menu: PopupMenu = PopupMenu.new()
 var _palette_editor: PaletteEditor = PaletteEditor.new()
+var _ramp_editor: RampEditor = RampEditor.new()
 var _reference_dialog: FileDialog = FileDialog.new()
 var _menu_bar: MenuBar = MenuBar.new()
 var _file_menu: PopupMenu = PopupMenu.new()
@@ -322,7 +326,10 @@ func _build() -> void:
 	_discard_dialog.canceled.connect(func() -> void: _after_discard = Callable())
 	add_child(_discard_dialog)
 	_palette_editor.set_session(_session)
+	_palette_editor.ramp_requested.connect(open_ramp_editor)
 	add_child(_palette_editor)
+	_ramp_editor.set_session(_session)
+	add_child(_ramp_editor)
 	_reference_dialog.access = FileDialog.ACCESS_FILESYSTEM
 	_reference_dialog.filters = PackedStringArray([IMAGE_FILTER])
 	_reference_dialog.use_native_dialog = true
@@ -373,6 +380,7 @@ func _build_right_dock() -> Control:
 func _build_palette_menu() -> void:
 	_palette_menu.name = "Palette"
 	_palette_menu.add_item("Edit Palette…", PaletteItem.EDIT)
+	_palette_menu.add_item("Ramp Editor…", PaletteItem.RAMP)
 	_palette_menu.id_pressed.connect(func(id: int) -> void: run_palette_item(id as PaletteItem))
 	_menu_bar.add_child(_palette_menu)
 
@@ -381,6 +389,14 @@ func run_palette_item(item: PaletteItem) -> void:
 	match item:
 		PaletteItem.EDIT:
 			_palette_editor.popup_centered()
+		PaletteItem.RAMP:
+			open_ramp_editor(_palette_editor.grid.selected)
+
+
+## Opens the ramp editor for a ramp starting at entry `first`.
+func open_ramp_editor(first: int) -> void:
+	_ramp_editor.prepare(first)
+	_ramp_editor.popup_centered()
 
 
 func _build_layer_menu() -> void:

@@ -429,8 +429,24 @@ func spread_palette_gradient(first: int, last: int, in_oklab: bool) -> String:
 		problem = "A gradient needs at least one entry between its two ends."
 	if not problem.is_empty():
 		return problem
-	return _push_palette(PaletteCommand.new(_document, PaletteOps.gradient(palette.get_colors(), first, last,
-		in_oklab), "Gradient (OKLab)" if in_oklab else "Gradient (RGB)"))
+	var spread: PackedColorArray = _snapped(PaletteOps.gradient(palette.get_colors(), first, last, in_oklab))
+	return _push_palette(PaletteCommand.new(_document, spread, "Gradient (OKLab)" if in_oklab else "Gradient (RGB)"))
+
+
+## Writes `colors` into the entries from `first` on (snapped to the bit depth).
+## Refused when they would run past the end of the palette.
+func write_ramp(first: int, colors: PackedColorArray) -> String:
+	var palette: Palette = _document.get_palette()
+	var problem: String = _palette_problem()
+	if problem.is_empty() and (first < 0 or first + colors.size() > palette.size()):
+		problem = "The ramp needs entries %d to %d, but the palette ends at %d." % [first,
+			first + colors.size() - 1, palette.size() - 1]
+	if not problem.is_empty():
+		return problem
+	var written: PackedColorArray = palette.get_colors()
+	for at: int in colors.size():
+		written[first + at] = colors[at]
+	return _push_palette(PaletteCommand.new(_document, _snapped(written), "Ramp"))
 
 
 ## Points pixels that use a repeated colour at its first entry. The palette keeps
@@ -508,6 +524,15 @@ func set_palette_bit_depth(bits: int, snap_existing: bool) -> String:
 func set_palette_locked(on: bool) -> void:
 	commit_palette_edit()
 	_document.get_palette().locked = on
+
+
+## Colours snapped to the active palette's bit depth.
+func _snapped(colors: PackedColorArray) -> PackedColorArray:
+	var bits: int = _document.get_palette().bit_depth
+	var result: PackedColorArray = colors.duplicate()
+	for at: int in result.size():
+		result[at] = Palette.snap(result[at], bits)
+	return result
 
 
 func _palette_problem() -> String:
