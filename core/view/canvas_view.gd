@@ -3,6 +3,9 @@ extends Control
 ## Shows a document: a checkerboard for transparent areas, then one LayerView per
 ## layer. Child order is the stacking order, bottom first, as in the document.
 ##
+## Colour cycling: each layer view gets its uniforms for the cycling time (from
+## the CycleClock) whenever the time, the cycling switch or any range changes.
+##
 ## The view fills its own rectangle with the whole document; whoever places it
 ## (canvas navigation, M0-20) sets its size to zoom and to correct the pixel aspect.
 ## The checkerboard is drawn by this node itself, behind its children, and keeps the
@@ -30,6 +33,8 @@ var _palette_texture: PaletteTexture = PaletteTexture.new()
 var _views: Dictionary[Layer, LayerView] = {}
 var _checker: ImageTexture = _make_checker(8)
 var _tiles: int = 1
+var _cycle_time: float = 0.0
+var _cycling_enabled: bool = true
 
 
 func _init() -> void:
@@ -47,11 +52,17 @@ func set_document(shown: Document) -> void:
 		_document.layers_changed.disconnect(_sync_layers)
 		_document.palette_changed.disconnect(_update_palette)
 		_document.size_changed.disconnect(_on_size_changed)
+		_document.ranges_changed.disconnect(refresh_cycling)
+		_document.layer_ranges_changed.disconnect(_on_layer_changed)
+		_document.layer_properties_changed.disconnect(_on_layer_changed)
 	_document = shown
 	if _document != null:
 		_document.layers_changed.connect(_sync_layers)
 		_document.palette_changed.connect(_update_palette)
 		_document.size_changed.connect(_on_size_changed)
+		_document.ranges_changed.connect(refresh_cycling)
+		_document.layer_ranges_changed.connect(_on_layer_changed)
+		_document.layer_properties_changed.connect(_on_layer_changed)
 		custom_minimum_size = Vector2(_document.size)
 		_update_palette()
 	else:
@@ -87,6 +98,28 @@ func get_tiles() -> int:
 	return _tiles
 
 
+## Shows the cycling at document time `t`.
+func set_cycle_time(t: float) -> void:
+	_cycle_time = t
+	refresh_cycling()
+
+
+## Whole-document cycling switch: off shows every index in its own colour.
+func set_cycling_enabled(on: bool) -> void:
+	_cycling_enabled = on
+	refresh_cycling()
+
+
+func get_cycle_time() -> float:
+	return _cycle_time
+
+
+## Recomputes every layer's cycling uniforms.
+func refresh_cycling() -> void:
+	for view: LayerView in _views.values():
+		_apply_cycling(view)
+
+
 ## Uploads every pending layer change now, instead of at the end of the frame.
 func flush() -> void:
 	for view: LayerView in _views.values():
@@ -115,9 +148,20 @@ func _sync_layers() -> void:
 		if not _views.has(layer):
 			var view: LayerView = LayerView.new(layer, _palette_texture)
 			view.set_tiles(_tiles)
+			_apply_cycling(view)
 			_views[layer] = view
 			add_child(view)
 		move_child(_views[layer], at)
+
+
+func _apply_cycling(view: LayerView) -> void:
+	var ranges: Array[CycleRange] = CycleMath.effective_ranges(_document, view.layer, _cycling_enabled)
+	view.show_cycling(CycleMath.uniforms_at(ranges, _cycle_time))
+
+
+func _on_layer_changed(layer: Layer) -> void:
+	if _views.has(layer):
+		_apply_cycling(_views[layer])
 
 
 func _on_size_changed(new_size: Vector2i) -> void:

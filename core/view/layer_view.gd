@@ -84,6 +84,11 @@ func set_cycling(starts: PackedInt32Array, ends: PackedInt32Array, offsets: Pack
 	_shader_material.set_shader_parameter("range_frac", padded)
 
 
+## Sets the cycling uniforms from CycleMath.
+func show_cycling(uniforms: CycleMath.Uniforms) -> void:
+	set_cycling(uniforms.starts, uniforms.ends, uniforms.offsets, uniforms.next_offsets, uniforms.fractions)
+
+
 ## No cycling: every index shows its own colour.
 func clear_cycling() -> void:
 	set_cycling(PackedInt32Array(), PackedInt32Array(), PackedInt32Array(), PackedInt32Array(),

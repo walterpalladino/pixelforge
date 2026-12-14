@@ -212,13 +212,13 @@ TweenVision (`../tweenvision`, MIT, same author, Godot 4.7, same static-typing r
 ## M3 — Palette animation (colour cycling)
 
 ### Core
-- [ ] **M3-01** `CycleClock` autoload: owns document time `t`; play, pause, step frame, scrub.
-- [ ] **M3-02** `compute_offset(r, t)` exactly per the GDD (Forward, Reverse, Ping-pong) + unit tests.
-- [ ] **M3-03** Smooth mode: next-step offset and fractional part of `t * speed`; Step mode passes fraction 0.
-- [ ] **M3-04** Per-frame push of `range_count`, `range_start/end/offset/next_offset/frac` uniforms to each LayerView; shader never uses `TIME`.
-- [ ] **M3-05** Resolve effective ranges per layer: document ranges vs own ranges (`use_document_ranges`), skip inactive, respect `cycling_enabled` and the global toggle.
-- [ ] **M3-06** Overlap rule: first range wins; detect overlaps for the editor.
-- [ ] **M3-07** Loop length: `len/speed` (ping-pong `2(len−1)/speed`); document loop = LCM of active ranges, capped at 600 frames with a warning.
+- [x] **M3-01** `CycleClock` autoload: owns document time `t`; play, pause, step frame, scrub. *(A node owned by the main screen rather than an autoload, so each test builds its own; the Godot asset export (M5-11) ships its own small clock.)*
+- [x] **M3-02** `compute_offset(r, t)` exactly per the GDD (Forward, Reverse, Ping-pong) + unit tests.
+- [x] **M3-03** Smooth mode: next-step offset and fractional part of `t * speed`; Step mode passes fraction 0.
+- [x] **M3-04** Per-frame push of `range_count`, `range_start/end/offset/next_offset/frac` uniforms to each LayerView; shader never uses `TIME`.
+- [x] **M3-05** Resolve effective ranges per layer: document ranges vs own ranges (`use_document_ranges`), skip inactive, respect `cycling_enabled` and the global toggle.
+- [x] **M3-06** Overlap rule: first range wins; detect overlaps for the editor.
+- [x] **M3-07** Loop length: `len/speed` (ping-pong `2(len−1)/speed`); document loop = LCM of active ranges, capped at 600 frames with a warning.
 
 ### Palette blending (time of day)
 - [ ] **M3-08** Multiple named palettes per document (e.g. Day, Dusk, Night) on a blend timeline.

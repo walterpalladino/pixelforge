@@ -50,6 +50,10 @@ var palette_editor: PaletteEditor:
 var ramp_editor: RampEditor:
 	get:
 		return _ramp_editor
+## The cycling time for this window's document.
+var clock: CycleClock:
+	get:
+		return _clock
 var palette_strip: PaletteStrip:
 	get:
 		return _palette_strip
@@ -70,6 +74,7 @@ var _palette_editor: PaletteEditor = PaletteEditor.new()
 var _ramp_editor: RampEditor = RampEditor.new()
 var _from_image_dialog: PaletteFromImageDialog = PaletteFromImageDialog.new()
 var _palette_strip: PaletteStrip = PaletteStrip.new()
+var _clock: CycleClock = CycleClock.new()
 var _palette_import_dialog: FileDialog = FileDialog.new()
 var _palette_export_dialog: FileDialog = FileDialog.new()
 var _palette_image_dialog: FileDialog = FileDialog.new()
@@ -314,6 +319,9 @@ func _build() -> void:
 	_canvas_area.modifiers_changed.connect(_session.tools.set_modifiers)
 	_canvas_area.symmetry_axis_dragged.connect(_session.set_symmetry_axis)
 	_session.tools.stroke_changed.connect(_update_gradient_guide)
+	add_child(_clock)
+	_clock.time_changed.connect(_canvas_area.canvas.set_cycle_time)
+	_clock.enabled_changed.connect(_canvas_area.canvas.set_cycling_enabled)
 	_session.symmetry_changed.connect(_on_symmetry_changed)
 	_session.tools.tool_changed.connect(_on_tool_changed)
 	_session.brush.changed.connect(_update_brush_cursor)
@@ -615,6 +623,8 @@ func _on_document_changed() -> void:
 	_shown_document = _session.document
 	_shown_document.dirty_changed.connect(_on_dirty_changed)
 	_canvas_area.set_document(_shown_document)
+	# Each document starts its cycling from time 0.
+	_clock.rewind()
 	_update_title()
 	if _view_menu.item_count > 0:
 		_sync_view_menu()
