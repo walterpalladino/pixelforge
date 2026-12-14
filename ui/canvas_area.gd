@@ -6,12 +6,16 @@ extends Control
 ## - Middle mouse drag, or Space + left drag: pan.
 ## - Trackpad: two-finger scroll pans, pinch zooms.
 ##
-## Other mouse input passes on, for tools (M0-23), with the document pixel under
-## the cursor from screen_to_pixel().
+## Left and right button strokes that are not pans go to the tools, as
+## pointer_pressed, pointer_dragged and pointer_released, in document pixels.
 
 signal zoom_changed(zoom: int)
 ## The document pixel under the mouse, and whether it lies inside the document.
 signal cursor_moved(pixel: Vector2i, inside: bool)
+## A left or right button stroke for the tools. Pixels may lie outside the document.
+signal pointer_pressed(pixel: Vector2i, button: MouseButton)
+signal pointer_dragged(pixel: Vector2i)
+signal pointer_released(pixel: Vector2i, button: MouseButton)
 
 const BACKGROUND: Color = Color(0.13, 0.13, 0.14)
 ## Pinch factor that counts as one zoom step.
@@ -40,6 +44,8 @@ var _pan_key_down: bool = false
 ## Fit the document once the area has a size.
 var _fit_pending: bool = false
 var _magnify: float = 0.0
+## The button of the tool stroke under way, or MOUSE_BUTTON_NONE.
+var _stroke_button: MouseButton = MOUSE_BUTTON_NONE
 
 
 func _init() -> void:
@@ -138,13 +144,19 @@ func _on_mouse_button(button: InputEventMouseButton) -> void:
 		MOUSE_BUTTON_MIDDLE:
 			_set_panning(button.pressed)
 			accept_event()
-		MOUSE_BUTTON_LEFT:
-			if button.pressed and _pan_key_down:
+		MOUSE_BUTTON_LEFT, MOUSE_BUTTON_RIGHT:
+			if button.button_index == MOUSE_BUTTON_LEFT and button.pressed and _pan_key_down \
+					and _stroke_button == MOUSE_BUTTON_NONE:
 				_set_panning(true)
-				accept_event()
-			elif not button.pressed and _panning:
+			elif button.button_index == MOUSE_BUTTON_LEFT and not button.pressed and _panning:
 				_set_panning(false)
-				accept_event()
+			elif button.pressed and _stroke_button == MOUSE_BUTTON_NONE and not _panning:
+				_stroke_button = button.button_index
+				pointer_pressed.emit(_layout.to_pixel(button.position), button.button_index)
+			elif not button.pressed and button.button_index == _stroke_button:
+				_stroke_button = MOUSE_BUTTON_NONE
+				pointer_released.emit(_layout.to_pixel(button.position), button.button_index)
+			accept_event()
 
 
 func _on_mouse_motion(motion: InputEventMouseMotion) -> void:
@@ -153,6 +165,8 @@ func _on_mouse_motion(motion: InputEventMouseMotion) -> void:
 		_apply_layout(false)
 		accept_event()
 	var pixel: Vector2i = _layout.to_pixel(motion.position)
+	if _stroke_button != MOUSE_BUTTON_NONE:
+		pointer_dragged.emit(pixel)
 	cursor_moved.emit(pixel, _layout.contains_pixel(pixel))
 
 

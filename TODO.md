@@ -109,11 +109,11 @@ TweenVision (`../tweenvision`, MIT, same author, Godot 4.7, same static-typing r
 - [x] **M0-22** Screen ↔ document coordinate conversion (accounting for zoom, pan and later PAR).
 
 ### First tool, commands, undo
-- [ ] **M0-23** `Tool` base class / tool manager (input dispatch, primary = LMB, secondary = RMB, active tool switching by key).
-- [ ] **M0-24** Pencil 1 px with Bresenham interpolation between stroke samples (no gaps at speed).
-- [ ] **M0-25** Command pattern: `Command` base, `PixelCommand` storing dirty-rect bytes before/after, one command per stroke.
-- [ ] **M0-26** `UndoStack`: undo/redo, ≥100 steps, memory budget (default 256 MB) trimming oldest entries.
-- [ ] **M0-27** Ctrl/Cmd+Z, Ctrl/Cmd+Shift+Z (and Ctrl+Y) shortcuts.
+- [x] **M0-23** `Tool` base class / tool manager (input dispatch, primary = LMB, secondary = RMB, active tool switching by key).
+- [x] **M0-24** Pencil 1 px with Bresenham interpolation between stroke samples (no gaps at speed).
+- [x] **M0-25** Command pattern: `Command` base, `PixelCommand` storing dirty-rect bytes before/after, one command per stroke.
+- [x] **M0-26** `UndoStack`: undo/redo, ≥100 steps, memory budget (default 256 MB) trimming oldest entries.
+- [x] **M0-27** Ctrl/Cmd+Z, Ctrl/Cmd+Shift+Z (and Ctrl+Y) shortcuts.
 
 ### Native file format
 - [ ] **M0-28** `.pforge` writer via `ZIPPacker`: `document.json`, palette data, raw RG8 layer bytes, cycle ranges, thumbnail PNG.
