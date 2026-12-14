@@ -29,6 +29,7 @@ var _document: Document = null
 var _palette_texture: PaletteTexture = PaletteTexture.new()
 var _views: Dictionary[Layer, LayerView] = {}
 var _checker: ImageTexture = _make_checker(8)
+var _tiles: int = 1
 
 
 func _init() -> void:
@@ -45,10 +46,12 @@ func set_document(shown: Document) -> void:
 	if _document != null:
 		_document.layers_changed.disconnect(_sync_layers)
 		_document.palette_changed.disconnect(_update_palette)
+		_document.size_changed.disconnect(_on_size_changed)
 	_document = shown
 	if _document != null:
 		_document.layers_changed.connect(_sync_layers)
 		_document.palette_changed.connect(_update_palette)
+		_document.size_changed.connect(_on_size_changed)
 		custom_minimum_size = Vector2(_document.size)
 		_update_palette()
 	else:
@@ -70,6 +73,18 @@ func get_layer_views() -> Array[LayerView]:
 		if child is LayerView:
 			found.append(child as LayerView)
 	return found
+
+
+## Shows the document `count` × `count` times (3 for the tile-mode preview). The
+## view's own rectangle then holds all the copies.
+func set_tiles(count: int) -> void:
+	_tiles = maxi(1, count)
+	for view: LayerView in _views.values():
+		view.set_tiles(_tiles)
+
+
+func get_tiles() -> int:
+	return _tiles
 
 
 ## Uploads every pending layer change now, instead of at the end of the frame.
@@ -99,9 +114,14 @@ func _sync_layers() -> void:
 		var layer: Layer = wanted[at]
 		if not _views.has(layer):
 			var view: LayerView = LayerView.new(layer, _palette_texture)
+			view.set_tiles(_tiles)
 			_views[layer] = view
 			add_child(view)
 		move_child(_views[layer], at)
+
+
+func _on_size_changed(new_size: Vector2i) -> void:
+	custom_minimum_size = Vector2(new_size)
 
 
 func _update_palette() -> void:

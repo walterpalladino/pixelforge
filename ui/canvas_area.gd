@@ -31,6 +31,13 @@ var layout: CanvasLayout:
 var canvas: CanvasView:
 	get:
 		return _canvas
+var grid: GridOverlay:
+	get:
+		return _grid
+## Whether the 3×3 tile preview is shown.
+var tile_mode: bool:
+	get:
+		return _tile_mode
 ## Whether a pan drag is under way.
 var panning: bool:
 	get:
@@ -38,6 +45,8 @@ var panning: bool:
 
 var _layout: CanvasLayout = CanvasLayout.new()
 var _canvas: CanvasView = CanvasView.new()
+var _grid: GridOverlay = GridOverlay.new()
+var _tile_mode: bool = false
 var _document: Document = null
 var _panning: bool = false
 var _pan_key_down: bool = false
@@ -54,6 +63,7 @@ func _init() -> void:
 	focus_mode = Control.FOCUS_CLICK
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	add_child(_canvas)
+	add_child(_grid)
 	resized.connect(_on_resized)
 
 
@@ -61,12 +71,17 @@ func _init() -> void:
 func set_document(shown: Document) -> void:
 	if _document != null:
 		_document.properties_changed.disconnect(_on_document_properties_changed)
+		_document.size_changed.disconnect(_on_document_size_changed)
 	_document = shown
 	_canvas.set_document(shown)
+	# Each document starts with true pixel shapes; square-pixel documents look the same.
+	_layout.aspect_correction = true
 	if _document != null:
 		_document.properties_changed.connect(_on_document_properties_changed)
+		_document.size_changed.connect(_on_document_size_changed)
 		_layout.document_size = _document.size
 		_layout.pixel_aspect = _document.pixel_aspect
+		_grid.document_size = _document.size
 	fit()
 
 
@@ -85,6 +100,19 @@ func set_aspect_correction(on: bool) -> void:
 	var middle: Vector2 = _layout.to_document(size / 2.0)
 	_layout.aspect_correction = on
 	_layout.offset = size / 2.0 - middle * _layout.pixel_size()
+	_apply_layout(false)
+
+
+func is_aspect_correction() -> bool:
+	return _layout.aspect_correction
+
+
+## Shows the document 3×3 times, so seams show while drawing. Drawing coordinates
+## still count from the middle copy.
+func set_tile_mode(on: bool) -> void:
+	_tile_mode = on
+	_canvas.set_tiles(3 if on else 1)
+	_grid.tile_border = on
 	_apply_layout(false)
 
 
@@ -198,8 +226,14 @@ func _apply_layout(zoomed: bool) -> void:
 	if size.x > 0.0 and size.y > 0.0:
 		_layout.keep_visible(size)
 	var rect: Rect2 = _layout.canvas_rect()
-	_canvas.position = rect.position
-	_canvas.size = rect.size
+	if _tile_mode:
+		_canvas.position = rect.position - rect.size
+		_canvas.size = rect.size * 3.0
+	else:
+		_canvas.position = rect.position
+		_canvas.size = rect.size
+	_grid.position = rect.position
+	_grid.size = rect.size
 	if zoomed:
 		zoom_changed.emit(_layout.zoom)
 
@@ -209,6 +243,15 @@ func _on_resized() -> void:
 		fit()
 	else:
 		_apply_layout(false)
+
+
+## Resized or rotated: same zoom, centred again.
+func _on_document_size_changed(new_size: Vector2i) -> void:
+	_layout.document_size = new_size
+	_grid.document_size = new_size
+	if size.x > 0.0 and size.y > 0.0:
+		_layout.center_in(size)
+	_apply_layout(false)
 
 
 func _on_document_properties_changed() -> void:

@@ -11,20 +11,27 @@ var layer: Layer:
 		return _layer
 
 var _layer: Layer
+## Pixels outside the canvas come in at the opposite edge (tile mode).
+var _wrap: bool
 var _snapshot: Image
 var _dirty: Rect2i = Rect2i()
 var _segment: Rect2i = Rect2i()
 
 
-func _init(painted: Layer) -> void:
+func _init(painted: Layer, wrap: bool = false) -> void:
 	_layer = painted
+	_wrap = wrap
 	_snapshot = painted.get_image().duplicate() as Image
 
 
 ## Writes one pixel through the layer, so locks and alpha lock apply.
 func plot(pixel: Vector2i, index: int, coverage: int = IndexImage.OPAQUE) -> void:
-	if _layer.set_pixel(pixel.x, pixel.y, index, coverage):
-		var touched: Rect2i = Rect2i(pixel, Vector2i.ONE)
+	var at: Vector2i = pixel
+	if _wrap:
+		var size: Vector2i = _layer.get_size()
+		at = Vector2i(posmod(pixel.x, size.x), posmod(pixel.y, size.y))
+	if _layer.set_pixel(at.x, at.y, index, coverage):
+		var touched: Rect2i = Rect2i(at, Vector2i.ONE)
 		_dirty = touched if not _dirty.has_area() else _dirty.merge(touched)
 		_segment = touched if not _segment.has_area() else _segment.merge(touched)
 

@@ -17,6 +17,8 @@ signal ranges_changed
 ## Pixel aspect, preset, background, primary or secondary index changed.
 signal properties_changed
 signal dirty_changed(dirty: bool)
+## The canvas was resized or rotated: every layer has the new size.
+signal size_changed(size: Vector2i)
 
 const MIN_SIDE: int = 8
 const MAX_SIDE: int = 1024
@@ -25,7 +27,7 @@ const MIN_PIXEL_ASPECT: float = 0.25
 const MAX_PIXEL_ASPECT: float = 4.0
 const DEFAULT_SIZE: Vector2i = Vector2i(320, 200)
 
-## Fixed at creation; canvas operations (M1) make a resized document.
+## Changed only by set_canvas(), which resizes every layer at once.
 var size: Vector2i:
 	get:
 		return _size
@@ -211,6 +213,24 @@ func move_layer(from: int, to: int) -> bool:
 		_layers.remove_at(from)
 		_layers.insert(to, layer)
 		_on_layers_changed()
+	return true
+
+
+## Gives the canvas a new size, with one new picture per layer (bottom first, RG8,
+## all of `canvas_size`). For canvas operations and their undo. Whether it was done.
+func set_canvas(canvas_size: Vector2i, pictures: Array[Image]) -> bool:
+	if not is_valid_size(canvas_size) or pictures.size() != _layers.size():
+		return false
+	for picture: Image in pictures:
+		if picture == null or picture.get_size() != canvas_size or picture.get_format() != IndexImage.FORMAT:
+			return false
+	var resized: bool = canvas_size != _size
+	_size = canvas_size
+	for at: int in _layers.size():
+		_layers[at]._replace_image(pictures[at])
+	if resized:
+		size_changed.emit(_size)
+	mark_dirty()
 	return true
 
 

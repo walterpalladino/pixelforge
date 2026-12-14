@@ -103,6 +103,13 @@ func set_image(picture: Image) -> bool:
 	return true
 
 
+## Replaces the picture with one of any size, for canvas operations. Only the
+## Document calls this, so that every layer keeps the document's size.
+func _replace_image(picture: Image) -> void:
+	_image = picture
+	pixels_changed.emit(Rect2i(Vector2i.ZERO, get_size()))
+
+
 func has_point(x: int, y: int) -> bool:
 	return x >= 0 and y >= 0 and x < _image.get_width() and y < _image.get_height()
 

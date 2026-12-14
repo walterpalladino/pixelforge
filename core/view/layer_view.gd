@@ -24,6 +24,7 @@ var _pixels: ImageTexture = ImageTexture.new()
 var _reference: ImageTexture = ImageTexture.new()
 var _shader_material: ShaderMaterial = ShaderMaterial.new()
 var _upload_pending: bool = false
+var _tiles: int = 1
 
 
 func _init(shown: Layer, palette: PaletteTexture) -> void:
@@ -89,6 +90,14 @@ func clear_cycling() -> void:
 		PackedFloat32Array())
 
 
+## Repeats the picture `count` × `count` times (3 in tile mode). Reference pictures
+## are not repeated: they cover the middle tile only.
+func set_tiles(count: int) -> void:
+	_tiles = maxi(1, count)
+	_shader_material.set_shader_parameter("tiles", _tiles)
+	_apply_properties()
+
+
 func get_shader_material() -> ShaderMaterial:
 	return _shader_material
 
@@ -112,11 +121,25 @@ func _apply_properties() -> void:
 		else:
 			texture = null
 		self_modulate = Color(1.0, 1.0, 1.0, _layer.reference_opacity)
+		var middle: float = floorf(_tiles / 2.0) / _tiles
+		_set_anchors(middle, middle + 1.0 / _tiles)
 	else:
+		_set_anchors(0.0, 1.0)
 		material = _shader_material
 		stretch_mode = TextureRect.STRETCH_SCALE
 		texture = _pixels
 		self_modulate = Color.WHITE
+
+
+func _set_anchors(near: float, far: float) -> void:
+	anchor_left = near
+	anchor_top = near
+	anchor_right = far
+	anchor_bottom = far
+	offset_left = 0.0
+	offset_top = 0.0
+	offset_right = 0.0
+	offset_bottom = 0.0
 
 
 static func _padded_ints(values: PackedInt32Array) -> PackedInt32Array:

@@ -21,7 +21,7 @@ func press(session: EditorSession, pixel: Vector2i, button: Tool.Ink) -> void:
 	if layer == null or not layer.is_paintable():
 		return
 	_session = session
-	_stroke = PixelStroke.new(layer)
+	_stroke = PixelStroke.new(layer, session.tile_mode)
 	_index = Tool.index_for(session.document, button)
 	_last = pixel
 	_stroke.plot(pixel, _index)

@@ -31,8 +31,12 @@ func _init() -> void:
 	form.add_child(_height)
 	add_child(form)
 	_choice.add_item("Custom", CUSTOM)
+	var group: int = -1
 	for at: int in _presets.size():
 		var preset: CanvasPreset = _presets[at]
+		if preset.group != group:
+			group = preset.group
+			_choice.add_separator("Low resolution" if group == CanvasPreset.Group.LOW else "Medium resolution")
 		_choice.add_item("%s — %d×%d" % [preset.label, preset.size.x, preset.size.y], at)
 	for spin: SpinBox in [_width, _height]:
 		spin.min_value = Document.MIN_SIDE

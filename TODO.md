@@ -129,12 +129,12 @@ TweenVision (`../tweenvision`, MIT, same author, Godot 4.7, same static-typing r
 ## M1 — Drawing tools
 
 ### Canvas & resolutions (from GDD "Canvas & resolutions")
-- [ ] **M1-01** Full preset list (C64 multicolour/hires, ZX Spectrum, VGA 13h/Amiga NTSC, Amiga PAL, QVGA, 16:9 low, EGA/CGA hires, Amiga hires interlaced, VGA, 16:9 medium, SVGA/XGA) with sizes, PAR and Low/Medium group.
-- [ ] **M1-02** Aspect correction: stretch one axis on screen by PAR; on by default for non-square presets; toggle in View menu.
-- [ ] **M1-03** Pixel grid (visible from 4× zoom).
-- [ ] **M1-04** Cell grid: 8×8, 4×8, 16×16, custom; toggle and colour.
-- [ ] **M1-05** Canvas ops: resize with anchor (9-point), flip H/V, rotate 90° CW/CCW (whole document), all undoable. (Crop to selection lands in M4.)
-- [ ] **M1-06** Tile mode: strokes wrap at canvas edges; 3×3 repeated preview.
+- [x] **M1-01** Full preset list (C64 multicolour/hires, ZX Spectrum, VGA 13h/Amiga NTSC, Amiga PAL, QVGA, 16:9 low, EGA/CGA hires, Amiga hires interlaced, VGA, 16:9 medium, SVGA/XGA) with sizes, PAR and Low/Medium group.
+- [x] **M1-02** Aspect correction: stretch one axis on screen by PAR; on by default for non-square presets; toggle in View menu.
+- [x] **M1-03** Pixel grid (visible from 4× zoom).
+- [x] **M1-04** Cell grid: 8×8, 4×8, 16×16, custom; toggle and colour.
+- [x] **M1-05** Canvas ops: resize with anchor (9-point), flip H/V, rotate 90° CW/CCW (whole document), all undoable. (Crop to selection lands in M4.)
+- [x] **M1-06** Tile mode: strokes wrap at canvas edges; 3×3 repeated preview.
 
 ### Raster services (pure GDScript, unit-tested)
 - [ ] **M1-07** Bresenham line rasterizer.

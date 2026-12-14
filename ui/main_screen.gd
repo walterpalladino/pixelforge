@@ -1,7 +1,8 @@
 class_name MainScreen
 extends Control
 ## The editor's one window: a menu bar over the canvas area. Docks come in later
-## milestones; the File menu has New, Open, Save and Save As.
+## milestones. Menus: File (New, Open, Save, Save As), Image (canvas operations)
+## and View (aspect correction, grids, tile mode).
 
 ## Smallest window the docks are laid out for, in screen pixels before UI scaling.
 const MIN_WINDOW_SIZE: Vector2i = Vector2i(1280, 720)
@@ -13,6 +14,12 @@ const UNTITLED: String = "Untitled"
 const FILE_FILTER: String = "*.pforge ; PixelForge Document"
 
 enum FileItem { NEW, OPEN, SAVE, SAVE_AS }
+enum ImageItem { RESIZE, FLIP_HORIZONTAL, FLIP_VERTICAL, ROTATE_CLOCKWISE, ROTATE_COUNTERCLOCKWISE }
+enum ViewItem { ASPECT_CORRECTION, PIXEL_GRID, CELL_GRID, CELL_COLOR, TILE_MODE }
+
+## The cell grid sizes offered in the View menu, by item id; the last item is Custom.
+const CELL_SIZES: Array[Vector2i] = [Vector2i(8, 8), Vector2i(4, 8), Vector2i(16, 16)]
+const CELL_CUSTOM: int = 100
 
 var canvas_area: CanvasArea:
 	get:
@@ -31,6 +38,13 @@ var _open_dialog: FileDialog = FileDialog.new()
 var _save_dialog: FileDialog = FileDialog.new()
 var _error_dialog: AcceptDialog = AcceptDialog.new()
 var _discard_dialog: ConfirmationDialog = ConfirmationDialog.new()
+var _image_menu: PopupMenu = PopupMenu.new()
+var _view_menu: PopupMenu = PopupMenu.new()
+var _cell_size_menu: PopupMenu = PopupMenu.new()
+var _resize_dialog: ResizeCanvasDialog = ResizeCanvasDialog.new()
+var _cell_size_dialog: CellSizeDialog = CellSizeDialog.new()
+var _cell_color_dialog: AcceptDialog = AcceptDialog.new()
+var _cell_color_picker: ColorPicker = ColorPicker.new()
 ## What to do once the user agrees to lose unsaved changes.
 var _after_discard: Callable = Callable()
 
@@ -94,6 +108,52 @@ func run_file_item(item: FileItem) -> void:
 			_save_dialog.popup_centered_ratio(0.6)
 
 
+func run_image_item(item: ImageItem) -> void:
+	match item:
+		ImageItem.RESIZE:
+			_resize_dialog.prepare(_session.document.size)
+			_resize_dialog.popup_centered()
+		ImageItem.FLIP_HORIZONTAL:
+			_session.flip_canvas(true)
+		ImageItem.FLIP_VERTICAL:
+			_session.flip_canvas(false)
+		ImageItem.ROTATE_CLOCKWISE:
+			_session.rotate_canvas(true)
+		ImageItem.ROTATE_COUNTERCLOCKWISE:
+			_session.rotate_canvas(false)
+
+
+func run_view_item(item: ViewItem) -> void:
+	var grid: GridOverlay = _canvas_area.grid
+	match item:
+		ViewItem.ASPECT_CORRECTION:
+			_canvas_area.set_aspect_correction(not _canvas_area.is_aspect_correction())
+		ViewItem.PIXEL_GRID:
+			grid.pixel_grid = not grid.pixel_grid
+		ViewItem.CELL_GRID:
+			grid.cell_grid = not grid.cell_grid
+		ViewItem.CELL_COLOR:
+			_cell_color_picker.color = grid.cell_color
+			_cell_color_dialog.popup_centered()
+		ViewItem.TILE_MODE:
+			set_tile_mode(not _session.tile_mode)
+	_sync_view_menu()
+
+
+## Strokes wrap and the canvas shows 3×3 copies, or neither.
+func set_tile_mode(on: bool) -> void:
+	_session.tile_mode = on
+	_canvas_area.set_tile_mode(on)
+	_sync_view_menu()
+
+
+## Sets the cell grid size and shows the cell grid.
+func set_cell_size(cell: Vector2i) -> void:
+	_canvas_area.grid.cell_size = cell
+	_canvas_area.grid.cell_grid = true
+	_sync_view_menu()
+
+
 ## Opens a file, reporting any problem. Returns it, or an empty string.
 func open_path(path: String) -> String:
 	var problem: String = _session.open(path)
@@ -150,6 +210,8 @@ func _build() -> void:
 	_file_menu.add_item("Save As…", FileItem.SAVE_AS)
 	_file_menu.id_pressed.connect(_on_file_menu_id)
 	_menu_bar.add_child(_file_menu)
+	_build_image_menu()
+	_build_view_menu()
 	column.add_child(_menu_bar)
 
 	_canvas_area.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -179,6 +241,49 @@ func _build() -> void:
 	_discard_dialog.confirmed.connect(_on_discard_confirmed)
 	_discard_dialog.canceled.connect(func() -> void: _after_discard = Callable())
 	add_child(_discard_dialog)
+	_resize_dialog.resize_requested.connect(_on_resize_requested)
+	add_child(_resize_dialog)
+	_cell_size_dialog.size_chosen.connect(set_cell_size)
+	add_child(_cell_size_dialog)
+	_cell_color_dialog.title = "Cell Grid Colour"
+	_cell_color_picker.color = GridOverlay.DEFAULT_CELL_COLOR
+	_cell_color_picker.color_changed.connect(func(color: Color) -> void: _canvas_area.grid.cell_color = color)
+	_cell_color_dialog.add_child(_cell_color_picker)
+	add_child(_cell_color_dialog)
+
+
+func _build_image_menu() -> void:
+	_image_menu.name = "Image"
+	_image_menu.add_item("Resize Canvas…", ImageItem.RESIZE)
+	_image_menu.add_separator()
+	_image_menu.add_item("Flip Horizontal", ImageItem.FLIP_HORIZONTAL)
+	_image_menu.add_item("Flip Vertical", ImageItem.FLIP_VERTICAL)
+	_image_menu.add_separator()
+	_image_menu.add_item("Rotate 90° Clockwise", ImageItem.ROTATE_CLOCKWISE)
+	_image_menu.add_item("Rotate 90° Counter-clockwise", ImageItem.ROTATE_COUNTERCLOCKWISE)
+	_image_menu.id_pressed.connect(func(id: int) -> void: run_image_item(id as ImageItem))
+	_menu_bar.add_child(_image_menu)
+
+
+func _build_view_menu() -> void:
+	_view_menu.name = "View"
+	_view_menu.add_check_item("Aspect Correction", ViewItem.ASPECT_CORRECTION)
+	_view_menu.add_separator()
+	_view_menu.add_check_item("Pixel Grid", ViewItem.PIXEL_GRID)
+	_view_menu.add_check_item("Cell Grid", ViewItem.CELL_GRID)
+	_cell_size_menu.name = "CellSize"
+	for at: int in CELL_SIZES.size():
+		_cell_size_menu.add_radio_check_item("%d×%d" % [CELL_SIZES[at].x, CELL_SIZES[at].y], at)
+	_cell_size_menu.add_radio_check_item("Custom…", CELL_CUSTOM)
+	_cell_size_menu.id_pressed.connect(_on_cell_size_id)
+	_view_menu.add_submenu_node_item("Cell Grid Size", _cell_size_menu)
+	_view_menu.add_item("Cell Grid Colour…", ViewItem.CELL_COLOR)
+	_view_menu.add_separator()
+	_view_menu.add_check_item("Tile Mode", ViewItem.TILE_MODE)
+	_view_menu.id_pressed.connect(func(id: int) -> void: run_view_item(id as ViewItem))
+	_menu_bar.add_child(_view_menu)
+	_canvas_area.grid.pixel_grid = true
+	_sync_view_menu()
 
 
 ## Runs `then` now, or after the user agrees to lose unsaved changes.
@@ -203,6 +308,34 @@ func _report(problem: String) -> void:
 		_error_dialog.popup_centered()
 
 
+func _sync_view_menu() -> void:
+	var grid: GridOverlay = _canvas_area.grid
+	_set_checked(_view_menu, ViewItem.ASPECT_CORRECTION, _canvas_area.is_aspect_correction())
+	_set_checked(_view_menu, ViewItem.PIXEL_GRID, grid.pixel_grid)
+	_set_checked(_view_menu, ViewItem.CELL_GRID, grid.cell_grid)
+	_set_checked(_view_menu, ViewItem.TILE_MODE, _session.tile_mode)
+	var known: int = CELL_SIZES.find(grid.cell_size)
+	for at: int in CELL_SIZES.size():
+		_set_checked(_cell_size_menu, at, at == known)
+	_set_checked(_cell_size_menu, CELL_CUSTOM, known < 0)
+
+
+static func _set_checked(menu: PopupMenu, id: int, on: bool) -> void:
+	menu.set_item_checked(menu.get_item_index(id), on)
+
+
+func _on_cell_size_id(id: int) -> void:
+	if id == CELL_CUSTOM:
+		_cell_size_dialog.set_size_choice(_canvas_area.grid.cell_size)
+		_cell_size_dialog.popup_centered()
+	else:
+		set_cell_size(CELL_SIZES[id])
+
+
+func _on_resize_requested(new_size: Vector2i, anchor: Vector2i) -> void:
+	_session.resize_canvas(new_size, anchor)
+
+
 func _on_file_menu_id(id: int) -> void:
 	run_file_item(id as FileItem)
 
@@ -214,6 +347,8 @@ func _on_document_changed() -> void:
 	_shown_document.dirty_changed.connect(_on_dirty_changed)
 	_canvas_area.set_document(_shown_document)
 	_update_title()
+	if _view_menu.item_count > 0:
+		_sync_view_menu()
 
 
 func _on_dirty_changed(_dirty: bool) -> void:

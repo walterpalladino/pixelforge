@@ -16,6 +16,8 @@ uniform int range_end[MAX_RANGES];
 uniform int range_offset[MAX_RANGES];      // 0..len-1
 uniform int range_next_offset[MAX_RANGES]; // offset of the next step (Smooth)
 uniform float range_frac[MAX_RANGES];      // 0 for Step ranges
+// How many times the picture repeats across and down (3 in tile mode).
+uniform int tiles = 1;
 
 vec4 lookup(int idx) {
 	vec4 a = texelFetch(palette_a, ivec2(idx, 0), 0);
@@ -29,7 +31,8 @@ int shift(int idx, int start, int len, int offset) {
 
 void fragment() {
 	ivec2 size = textureSize(TEXTURE, 0);
-	ivec2 px = min(ivec2(UV * vec2(size)), size - ivec2(1));
+	vec2 uv = fract(UV * float(tiles));
+	ivec2 px = min(ivec2(uv * vec2(size)), size - ivec2(1));
 	vec2 s = texelFetch(TEXTURE, px, 0).rg;
 	if (s.g < 0.5) {
 		discard;
