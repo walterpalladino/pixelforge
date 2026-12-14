@@ -137,16 +137,16 @@ TweenVision (`../tweenvision`, MIT, same author, Godot 4.7, same static-typing r
 - [x] **M1-06** Tile mode: strokes wrap at canvas edges; 3×3 repeated preview.
 
 ### Raster services (pure GDScript, unit-tested)
-- [ ] **M1-07** Bresenham line rasterizer.
-- [ ] **M1-08** Brush shapes: square, round, diamond, sizes 1–32; 1-bit stamps cached per size and shape.
-- [ ] **M1-09** Dither patterns: checker, Bayer 2×2, Bayer 4×4 (mix primary/secondary); spray style.
-- [ ] **M1-10** Pixel-perfect filter for 1 px strokes (remove L-shaped corners).
-- [ ] **M1-11** Rectangle rasterizer: outline, filled, filled + outline in secondary; line width = brush size.
-- [ ] **M1-12** Ellipse rasterizer: Zingl's bounding-box integer algorithm (handles even sizes), outline/filled, line width = brush size.
-- [ ] **M1-13** Scanline flood fill: contiguous and global.
-- [ ] **M1-14** Range gradient fill: dithered linear and radial gradient across a palette range.
-- [ ] **M1-15** Symmetry transform: horizontal, vertical, both, around a movable axis.
-- [ ] **M1-16** Wrap-around coordinate mapping for tile mode.
+- [x] **M1-07** Bresenham line rasterizer.
+- [x] **M1-08** Brush shapes: square, round, diamond, sizes 1–32; 1-bit stamps cached per size and shape.
+- [x] **M1-09** Dither patterns: checker, Bayer 2×2, Bayer 4×4 (mix primary/secondary); spray style.
+- [x] **M1-10** Pixel-perfect filter for 1 px strokes (remove L-shaped corners).
+- [x] **M1-11** Rectangle rasterizer: outline, filled, filled + outline in secondary; line width = brush size.
+- [x] **M1-12** Ellipse rasterizer: Zingl's bounding-box integer algorithm (handles even sizes), outline/filled, line width = brush size.
+- [x] **M1-13** Scanline flood fill: contiguous and global.
+- [x] **M1-14** Range gradient fill: dithered linear and radial gradient across a palette range.
+- [x] **M1-15** Symmetry transform: horizontal, vertical, both, around a movable axis.
+- [x] **M1-16** Wrap-around coordinate mapping for tile mode.
 
 ### Tools
 - [ ] **M1-17** Pencil (B): size, shape, style (solid / ordered dither / spray), pixel-perfect.

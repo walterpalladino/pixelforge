@@ -28,8 +28,7 @@ func _init(painted: Layer, wrap: bool = false) -> void:
 func plot(pixel: Vector2i, index: int, coverage: int = IndexImage.OPAQUE) -> void:
 	var at: Vector2i = pixel
 	if _wrap:
-		var size: Vector2i = _layer.get_size()
-		at = Vector2i(posmod(pixel.x, size.x), posmod(pixel.y, size.y))
+		at = Wrap.point(pixel, _layer.get_size())
 	if _layer.set_pixel(at.x, at.y, index, coverage):
 		var touched: Rect2i = Rect2i(at, Vector2i.ONE)
 		_dirty = touched if not _dirty.has_area() else _dirty.merge(touched)
