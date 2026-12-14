@@ -11,6 +11,7 @@ const NEW: StringName = &"new"
 const OPEN: StringName = &"open"
 const SAVE: StringName = &"save"
 const SAVE_AS: StringName = &"save_as"
+const SWAP_COLORS: StringName = &"swap_colors"
 
 
 ## The action a key press asks for, or NONE. Tool keys are not included: the
@@ -35,6 +36,8 @@ static func action_for(event: InputEventKey) -> StringName:
 		return SAVE_AS
 	if event.keycode == KEY_ESCAPE and not event.echo:
 		return CANCEL
+	if event.keycode == KEY_X and is_plain(event):
+		return SWAP_COLORS
 	return NONE
 
 

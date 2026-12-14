@@ -521,6 +521,13 @@ func set_palette_bit_depth(bits: int, snap_existing: bool) -> String:
 	return _push_palette(command)
 
 
+## Exchanges the primary and secondary indices. A setting, not an undo step.
+func swap_colors() -> void:
+	var first: int = _document.primary_index
+	_document.primary_index = _document.secondary_index
+	_document.secondary_index = first
+
+
 ## Replaces the active palette with a built-in one, as one undo step. Allowed on a
 ## locked palette: it swaps the palette rather than editing it.
 func use_builtin_palette(palette_id: StringName) -> String:

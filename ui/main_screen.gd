@@ -50,6 +50,9 @@ var palette_editor: PaletteEditor:
 var ramp_editor: RampEditor:
 	get:
 		return _ramp_editor
+var palette_strip: PaletteStrip:
+	get:
+		return _palette_strip
 var from_image_dialog: PaletteFromImageDialog:
 	get:
 		return _from_image_dialog
@@ -66,6 +69,7 @@ var _builtin_menu: PopupMenu = PopupMenu.new()
 var _palette_editor: PaletteEditor = PaletteEditor.new()
 var _ramp_editor: RampEditor = RampEditor.new()
 var _from_image_dialog: PaletteFromImageDialog = PaletteFromImageDialog.new()
+var _palette_strip: PaletteStrip = PaletteStrip.new()
 var _palette_import_dialog: FileDialog = FileDialog.new()
 var _palette_export_dialog: FileDialog = FileDialog.new()
 var _palette_image_dialog: FileDialog = FileDialog.new()
@@ -125,6 +129,8 @@ func handle_key(key: InputEventKey) -> bool:
 			run_file_item(FileItem.SAVE)
 		Shortcuts.SAVE_AS:
 			run_file_item(FileItem.SAVE_AS)
+		Shortcuts.SWAP_COLORS:
+			_session.swap_colors()
 		_:
 			return Shortcuts.is_plain(key) and _session.tools.select_by_key(key.keycode)
 	return true
@@ -300,6 +306,8 @@ func _build() -> void:
 	_canvas_area.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	body.add_child(_canvas_area)
 	body.add_child(_build_right_dock())
+	_palette_strip.set_session(_session)
+	column.add_child(_palette_strip)
 	_canvas_area.pointer_pressed.connect(_on_pointer_pressed)
 	_canvas_area.pointer_dragged.connect(_session.drag)
 	_canvas_area.pointer_released.connect(_on_pointer_released)

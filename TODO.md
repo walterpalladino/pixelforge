@@ -201,7 +201,7 @@ TweenVision (`../tweenvision`, MIT, same author, Godot 4.7, same static-typing r
 - [x] **M2-22** Unit tests for each palette codec (round trip).
 
 ### Palette strip (bottom dock)
-- [ ] **M2-23** Palette strip with all swatches; LMB sets primary, RMB sets secondary; primary/secondary swatch display; swap key (X).
+- [x] **M2-23** Palette strip with all swatches; LMB sets primary, RMB sets secondary; primary/secondary swatch display; swap key (X).
 
 ### Range gradient fill, hands-on (needs the palette strip)
 - [ ] **M2-24** Gradient guide on the canvas while dragging a range gradient fill: a line with markers from the first point (press) to the second (pointer), and the radius circle for radial gradients. Hidden on release or Esc.
