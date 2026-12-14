@@ -104,9 +104,9 @@ TweenVision (`../tweenvision`, MIT, same author, Godot 4.7, same static-typing r
 - [x] **M0-19** Canvas checkerboard background for transparent areas.
 
 ### Canvas navigation
-- [ ] **M0-20** Integer zoom 1×–32×; mouse wheel zooms around the cursor.
-- [ ] **M0-21** Pan with Space+drag and middle mouse.
-- [ ] **M0-22** Screen ↔ document coordinate conversion (accounting for zoom, pan and later PAR).
+- [x] **M0-20** Integer zoom 1×–32×; mouse wheel zooms around the cursor.
+- [x] **M0-21** Pan with Space+drag and middle mouse.
+- [x] **M0-22** Screen ↔ document coordinate conversion (accounting for zoom, pan and later PAR).
 
 ### First tool, commands, undo
 - [ ] **M0-23** `Tool` base class / tool manager (input dispatch, primary = LMB, secondary = RMB, active tool switching by key).
