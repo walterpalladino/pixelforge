@@ -7,6 +7,10 @@ const NONE: StringName = &""
 const UNDO: StringName = &"undo"
 const REDO: StringName = &"redo"
 const CANCEL: StringName = &"cancel"
+const NEW: StringName = &"new"
+const OPEN: StringName = &"open"
+const SAVE: StringName = &"save"
+const SAVE_AS: StringName = &"save_as"
 
 
 ## The action a key press asks for, or NONE. Tool keys are not included: the
@@ -19,6 +23,16 @@ static func action_for(event: InputEventKey) -> StringName:
 		return REDO if event.shift_pressed else UNDO
 	if command and event.keycode == KEY_Y and not event.shift_pressed:
 		return REDO
+	if command and not event.echo and not event.shift_pressed:
+		match event.keycode:
+			KEY_N:
+				return NEW
+			KEY_O:
+				return OPEN
+			KEY_S:
+				return SAVE
+	if command and not event.echo and event.shift_pressed and event.keycode == KEY_S:
+		return SAVE_AS
 	if event.keycode == KEY_ESCAPE and not event.echo:
 		return CANCEL
 	return NONE

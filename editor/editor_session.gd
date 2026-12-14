@@ -40,6 +40,37 @@ func set_document(edited: Document) -> void:
 	document_changed.emit()
 
 
+## Starts a new document with one empty layer. `preset` may be null for a custom size.
+func new_document(size: Vector2i, preset: CanvasPreset = null) -> void:
+	var made: Document = Document.create(size)
+	if preset != null:
+		made.preset_id = preset.id
+		made.pixel_aspect = preset.pixel_aspect
+	made.mark_saved("")
+	set_document(made)
+
+
+## Opens a .pforge file. Returns what went wrong, or an empty string; on failure
+## the current document stays.
+func open(path: String) -> String:
+	var result: LoadResult = DocumentFile.read(path)
+	if not result.is_ok():
+		return result.error
+	set_document(result.document)
+	return ""
+
+
+## Saves to a .pforge file and makes the document clean. Returns what went wrong,
+## or an empty string.
+func save(path: String) -> String:
+	_tools.cancel()
+	var problem: String = DocumentFile.write(_document, path, Thumbnail.of(_document))
+	if problem.is_empty():
+		_document.mark_saved(path)
+		_undo_stack.mark_saved()
+	return problem
+
+
 ## The layer tools paint on, or null if the document has none.
 func get_active_layer() -> Layer:
 	return _active_layer

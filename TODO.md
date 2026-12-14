@@ -116,13 +116,13 @@ TweenVision (`../tweenvision`, MIT, same author, Godot 4.7, same static-typing r
 - [x] **M0-27** Ctrl/Cmd+Z, Ctrl/Cmd+Shift+Z (and Ctrl+Y) shortcuts.
 
 ### Native file format
-- [ ] **M0-28** `.pforge` writer via `ZIPPacker`: `document.json`, palette data, raw RG8 layer bytes, cycle ranges, thumbnail PNG.
-- [ ] **M0-29** `.pforge` reader via `ZIPReader` with format-version check and error reporting.
-- [ ] **M0-30** New document dialog (presets + custom size) — minimal version; full preset list in M1/M2.
-- [ ] **M0-31** Minimal File menu: New, Open, Save, Save As.
+- [x] **M0-28** `.pforge` writer via `ZIPPacker`: `document.json`, palette data, raw RG8 layer bytes, cycle ranges, thumbnail PNG.
+- [x] **M0-29** `.pforge` reader via `ZIPReader` with format-version check and error reporting.
+- [x] **M0-30** New document dialog (presets + custom size) — minimal version; full preset list in M1/M2.
+- [x] **M0-31** Minimal File menu: New, Open, Save, Save As.
 
 ### Gate M0
-- [ ] **M0-G** Automated test: draw → save → reload → layers are byte-identical (and palette identical).
+- [x] **M0-G** Automated test: draw → save → reload → layers are byte-identical (and palette identical).
 
 ---
 
