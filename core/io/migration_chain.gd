@@ -7,11 +7,19 @@ extends RefCounted
 ## old document.json into the new shape, and add a file saved in the old version to
 ## tests/data with a test that opens it.
 
-const LATEST: int = 1
+## 1: the first format.
+## 2: adds "palette_blend" (palette blending over time, M3-08).
+const LATEST: int = 2
 
 
 ## Changes the contents of document.json in place. Damaged documents are left for
 ## the reader to complain about.
-static func upgrade(_data: Dictionary, _version: int) -> void:
-	# Version 1 is the first; there is nothing to upgrade yet.
-	pass
+static func upgrade(data: Dictionary, version: int) -> void:
+	if version < 2:
+		_add_palette_blend(data)
+
+
+## Version 1 had no palette blend: an empty one, switched off.
+static func _add_palette_blend(data: Dictionary) -> void:
+	if not data.has("palette_blend"):
+		data["palette_blend"] = {"enabled": false, "stops": []}

@@ -240,9 +240,12 @@ TweenVision (`../tweenvision`, MIT, same author, Godot 4.7, same static-typing r
 - [ ] **M3-L6** Review bevels (wanted; not urgent): the theme now uses flat 1-px black outlines. Try Deluxe Paint-style light top/left and dark bottom/right edges on buttons, panels and fields (pressed state inverts the bevel), in both Retro and Dark; compare against `resources/deluxe_paint/` and keep it only if it reads better at 100% and 200%.
 
 ### Palette blending (time of day)
-- [ ] **M3-08** Multiple named palettes per document (e.g. Day, Dusk, Night) on a blend timeline.
-- [ ] **M3-09** `CycleClock` computes current/next palette + blend factor; shader mixes `palette_a`/`palette_b`.
-- [ ] **M3-10** Blend timeline editor UI.
+- [x] **M3-08** Multiple named palettes per document (e.g. Day, Dusk, Night) on a blend timeline.
+  - Done: `PaletteBlend` (core/model): looping stops, each holding its palette `hold` s then fading `fade` s into the next (last fades back to the first); max 16 stops. Document owns it (`palette_blend`, `blend_changed`, `set_palettes()`); removing a palette drops its stops. Saved in .pforge format 2 (`palette_blend`; MigrationChain upgrades v1, `tests/data/v1_two_palettes.pforge`). Moves and sorts that remap pixels reorder same-size sibling palettes too, so blended palettes stay aligned.
+- [x] **M3-09** `CycleClock` computes current/next palette + blend factor; shader mixes `palette_a`/`palette_b`.
+  - Done: `PaletteBlend.sample(t)` on the CycleClock time (no separate clock); CanvasView keeps one PaletteTexture per palette and sets `palette_a`/`palette_b`/`palette_blend` per layer. Cycling off (Tab) shows the active palette alone. `CycleMath.loop_length()` includes the blend period. `PaletteBlend.mixed_colors()` is the CPU mix for M3-16; note the GPU result can differ by 1/255 from `Color.lerp` at mid-fades (rounding): M3-16/M3-G must pick one rounding.
+- [x] **M3-10** Blend timeline editor UI.
+  - Done: Palette > Palette Blend… dialog: palette list (pick active, add copy, delete, rename), on/off, stop rows (palette, hold, fade, up/down/delete), loop length, timeline bar (click to scrub), time slider, Play/Pause. Every edit is one undo step (`PaletteSetCommand`).
 
 ### Editor UI
 - [ ] **M3-11** Cycle-range editor (right dock) for the selected layer and for the document set; add/remove (max 8), fields, mode, active; overlap flag.

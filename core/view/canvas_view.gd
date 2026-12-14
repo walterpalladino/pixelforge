@@ -5,6 +5,9 @@ extends Control
 ##
 ## Colour cycling: each layer view gets its uniforms for the cycling time (from
 ## the CycleClock) whenever the time, the cycling switch or any range changes.
+## Palette blending (time of day) works the same way: every palette has its own
+## texture, and each layer view gets the two palettes and the mix for that time.
+## With cycling switched off the canvas shows the active palette alone.
 ##
 ## The view fills its own rectangle with the whole document; whoever places it
 ## (canvas navigation, M0-20) sets its size to zoom and to correct the pixel aspect.
@@ -30,6 +33,8 @@ var palette_texture: PaletteTexture:
 
 var _document: Document = null
 var _palette_texture: PaletteTexture = PaletteTexture.new()
+## One texture per document palette, for blending.
+var _textures: Dictionary[Palette, PaletteTexture] = {}
 var _views: Dictionary[Layer, LayerView] = {}
 var _checker: ImageTexture = _make_checker(8)
 var _tiles: int = 1
@@ -53,6 +58,7 @@ func set_document(shown: Document) -> void:
 		_document.palette_changed.disconnect(_update_palette)
 		_document.size_changed.disconnect(_on_size_changed)
 		_document.ranges_changed.disconnect(refresh_cycling)
+		_document.blend_changed.disconnect(refresh_cycling)
 		_document.layer_ranges_changed.disconnect(_on_layer_changed)
 		_document.layer_properties_changed.disconnect(_on_layer_changed)
 	_document = shown
@@ -61,6 +67,7 @@ func set_document(shown: Document) -> void:
 		_document.palette_changed.connect(_update_palette)
 		_document.size_changed.connect(_on_size_changed)
 		_document.ranges_changed.connect(refresh_cycling)
+		_document.blend_changed.connect(refresh_cycling)
 		_document.layer_ranges_changed.connect(_on_layer_changed)
 		_document.layer_properties_changed.connect(_on_layer_changed)
 		custom_minimum_size = Vector2(_document.size)
@@ -114,10 +121,22 @@ func get_cycle_time() -> float:
 	return _cycle_time
 
 
-## Recomputes every layer's cycling uniforms.
+## Recomputes every layer's cycling and palette blend uniforms.
 func refresh_cycling() -> void:
 	for view: LayerView in _views.values():
 		_apply_cycling(view)
+
+
+## The palettes the canvas mixes now, or null when it shows the active palette alone.
+func get_shown_blend() -> PaletteBlend.Sample:
+	if _document == null or not _cycling_enabled:
+		return null
+	return _document.palette_blend.sample(_cycle_time)
+
+
+## The texture of one of the document's palettes, or null.
+func get_texture_for(palette: Palette) -> PaletteTexture:
+	return _textures.get(palette, null)
 
 
 ## Uploads every pending layer change now, instead of at the end of the frame.
@@ -157,6 +176,11 @@ func _sync_layers() -> void:
 func _apply_cycling(view: LayerView) -> void:
 	var ranges: Array[CycleRange] = CycleMath.effective_ranges(_document, view.layer, _cycling_enabled)
 	view.show_cycling(CycleMath.uniforms_at(ranges, _cycle_time))
+	var shown: PaletteBlend.Sample = get_shown_blend()
+	if shown == null or not _textures.has(shown.from) or not _textures.has(shown.to):
+		view.set_palettes(_palette_texture.texture, _palette_texture.texture, 0.0)
+	else:
+		view.set_palettes(_textures[shown.from].texture, _textures[shown.to].texture, shown.factor)
 
 
 func _on_layer_changed(layer: Layer) -> void:
@@ -168,8 +192,19 @@ func _on_size_changed(new_size: Vector2i) -> void:
 	custom_minimum_size = Vector2(new_size)
 
 
+## Uploads every palette (1 KB each) and drops textures of removed palettes.
 func _update_palette() -> void:
 	_palette_texture.update(_document.get_palette())
+	var palettes: Array[Palette] = _document.get_palettes()
+	for palette: Palette in _textures.keys():
+		if not palettes.has(palette):
+			_textures.erase(palette)
+	for palette: Palette in palettes:
+		if _textures.has(palette):
+			_textures[palette].update(palette)
+		else:
+			_textures[palette] = PaletteTexture.new(palette)
+	refresh_cycling()
 
 
 static func _make_checker(square: int) -> ImageTexture:

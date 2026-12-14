@@ -10,16 +10,24 @@ var texture: ImageTexture:
 	get:
 		return _texture
 
+## The picture last uploaded (reading the GPU texture back needs a real screen).
+var image: Image:
+	get:
+		return _image
+
 var _texture: ImageTexture = ImageTexture.new()
+var _image: Image
 
 
 func _init(palette: Palette = null) -> void:
-	_texture.set_image(build_image(palette))
+	_image = build_image(palette)
+	_texture.set_image(_image)
 
 
 ## Uploads the palette's colours. Call after every palette edit.
 func update(palette: Palette) -> void:
-	_texture.update(build_image(palette))
+	_image = build_image(palette)
+	_texture.update(_image)
 
 
 ## The 256×1 image the texture holds for a palette (null gives all black).

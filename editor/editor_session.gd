@@ -596,6 +596,137 @@ func set_palette_locked(on: bool) -> void:
 	_document.get_palette().locked = on
 
 
+# Palette set and blend (time of day) ------------------------------------------
+
+## Adds a copy of the active palette (a starting point for Dusk or Night: same
+## entries, so the picture still makes sense) and makes it active. One undo step.
+func add_palette() -> String:
+	if _tools.is_busy():
+		return PROBLEM_BUSY
+	commit_palette_edit()
+	if _document.palette_count() >= Document.MAX_PALETTES:
+		return "A document holds at most %d palettes." % Document.MAX_PALETTES
+	var copy: Palette = _document.get_palette().clone()
+	copy.locked = false
+	copy.name = unique_palette_name(copy.name)
+	var palettes: Array[Palette] = _document.get_palettes()
+	palettes.append(copy)
+	var command: PaletteSetCommand = PaletteSetCommand.new(_document, "Add Palette")
+	command.set_palettes(palettes, palettes.size() - 1)
+	return _push_palette_set(command)
+
+
+## Removes a palette and its blend stops. The last palette stays. One undo step.
+func remove_palette(at: int) -> String:
+	if _tools.is_busy():
+		return PROBLEM_BUSY
+	commit_palette_edit()
+	if _document.palette_count() <= 1:
+		return "A document needs at least one palette."
+	if at < 0 or at >= _document.palette_count():
+		return "There is no palette %d." % at
+	var palettes: Array[Palette] = _document.get_palettes()
+	var gone: Palette = palettes[at]
+	palettes.remove_at(at)
+	var active: int = _document.active_palette
+	if active > at or active >= palettes.size():
+		active -= 1
+	var command: PaletteSetCommand = PaletteSetCommand.new(_document, "Delete Palette")
+	command.set_palettes(palettes, maxi(0, active))
+	command.blend().remove_palette(gone)
+	return _push_palette_set(command)
+
+
+## Renames a palette (locked ones too). One undo step.
+func rename_palette(at: int, palette_name: String) -> String:
+	if at < 0 or at >= _document.palette_count():
+		return "There is no palette %d." % at
+	var cleaned: String = palette_name.strip_edges()
+	if cleaned.is_empty():
+		return "A palette needs a name."
+	var command: PaletteSetCommand = PaletteSetCommand.new(_document, "Rename Palette")
+	command.set_palette_name(_document.get_palette_at(at), cleaned)
+	return _push_palette_set(command)
+
+
+## Shows and edits another palette. A setting, not an undo step.
+func set_active_palette(at: int) -> String:
+	if _tools.is_busy():
+		return PROBLEM_BUSY
+	if at < 0 or at >= _document.palette_count():
+		return "There is no palette %d." % at
+	commit_palette_edit()
+	_document.active_palette = at
+	return ""
+
+
+## `base`, or `base N` with the lowest N from 2 that no palette uses.
+func unique_palette_name(base: String) -> String:
+	var used: Dictionary[String, bool] = {}
+	for palette: Palette in _document.get_palettes():
+		used[palette.name] = true
+	if not used.has(base):
+		return base
+	var stem: String = base
+	var match_number: RegEx = RegEx.create_from_string("^(.*) \\d+$")
+	var found: RegExMatch = match_number.search(base)
+	if found != null:
+		stem = found.get_string(1)
+	var number: int = 2
+	while used.has("%s %d" % [stem, number]):
+		number += 1
+	return "%s %d" % [stem, number]
+
+
+## Turns palette blending on or off. One undo step.
+func set_blend_enabled(on: bool) -> String:
+	var command: PaletteSetCommand = PaletteSetCommand.new(_document, "Blend On" if on else "Blend Off")
+	command.blend().enabled = on
+	return _push_palette_set(command)
+
+
+## Adds a stop for a palette at the end of the timeline. One undo step.
+func add_blend_stop(palette_at: int, hold: float = PaletteBlend.DEFAULT_HOLD,
+		fade: float = PaletteBlend.DEFAULT_FADE) -> String:
+	if palette_at < 0 or palette_at >= _document.palette_count():
+		return "There is no palette %d." % palette_at
+	if _document.palette_blend.is_full():
+		return "The timeline holds at most %d stops." % PaletteBlend.MAX_STOPS
+	var command: PaletteSetCommand = PaletteSetCommand.new(_document, "Add Blend Stop")
+	command.blend().add_stop(PaletteBlend.Stop.new(_document.get_palette_at(palette_at), hold, fade))
+	return _push_palette_set(command)
+
+
+func remove_blend_stop(at: int) -> String:
+	var command: PaletteSetCommand = PaletteSetCommand.new(_document, "Delete Blend Stop")
+	if not command.blend().remove_stop(at):
+		return "There is no stop %d." % at
+	return _push_palette_set(command)
+
+
+func move_blend_stop(from: int, to: int) -> String:
+	var command: PaletteSetCommand = PaletteSetCommand.new(_document, "Move Blend Stop")
+	if not command.blend().move_stop(from, to):
+		return "There is no stop to move there."
+	return _push_palette_set(command)
+
+
+## Changes a stop's palette, hold and fade (seconds). One undo step.
+func set_blend_stop(at: int, palette_at: int, hold: float, fade: float) -> String:
+	if palette_at < 0 or palette_at >= _document.palette_count():
+		return "There is no palette %d." % palette_at
+	var command: PaletteSetCommand = PaletteSetCommand.new(_document, "Edit Blend Stop")
+	if not command.blend().set_stop(at, PaletteBlend.Stop.new(_document.get_palette_at(palette_at), hold, fade)):
+		return "There is no stop %d." % at
+	return _push_palette_set(command)
+
+
+func _push_palette_set(command: PaletteSetCommand) -> String:
+	if command.changes_anything():
+		_undo_stack.push(command)
+	return ""
+
+
 ## Colours snapped to the active palette's bit depth.
 func _snapped(colors: PackedColorArray) -> PackedColorArray:
 	var bits: int = _document.get_palette().bit_depth
@@ -624,6 +755,7 @@ func _reorder_palette(order: PackedInt32Array, remap: bool, what: String) -> Str
 		PaletteOps.reordered(_document.get_palette().get_colors(), order), what)
 	if remap:
 		command.remap(PaletteOps.follow_table(order))
+		command.reorder_others(order)
 	return _push_palette(command)
 
 

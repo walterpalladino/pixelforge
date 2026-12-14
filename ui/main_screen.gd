@@ -22,7 +22,7 @@ const IMAGE_FILTER: String = "*.png, *.jpg, *.jpeg, *.webp, *.bmp, *.tga ; Image
 enum FileItem { NEW, OPEN, SAVE, SAVE_AS }
 enum ImageItem { RESIZE, FLIP_HORIZONTAL, FLIP_VERTICAL, ROTATE_CLOCKWISE, ROTATE_COUNTERCLOCKWISE }
 enum ViewItem { ASPECT_CORRECTION, PIXEL_GRID, CELL_GRID, CELL_COLOR, TILE_MODE }
-enum PaletteItem { EDIT, RAMP, IMPORT, EXPORT, FROM_IMAGE }
+enum PaletteItem { EDIT, RAMP, IMPORT, EXPORT, FROM_IMAGE, BLEND }
 enum LayerItem { NEW, DUPLICATE, DELETE, RENAME, MOVE_UP, MOVE_DOWN, MERGE_DOWN, FLATTEN, REFERENCE }
 
 ## The cell grid sizes offered in the View menu, by item id; the last item is Custom.
@@ -47,6 +47,9 @@ var layers_panel: LayersPanel:
 var palette_editor: PaletteEditor:
 	get:
 		return _palette_editor
+var blend_dialog: PaletteBlendDialog:
+	get:
+		return _blend_dialog
 var ramp_editor: RampEditor:
 	get:
 		return _ramp_editor
@@ -72,6 +75,7 @@ var _palette_menu: PopupMenu = PopupMenu.new()
 var _builtin_menu: PopupMenu = PopupMenu.new()
 var _palette_editor: PaletteEditor = PaletteEditor.new()
 var _ramp_editor: RampEditor = RampEditor.new()
+var _blend_dialog: PaletteBlendDialog = PaletteBlendDialog.new()
 var _from_image_dialog: PaletteFromImageDialog = PaletteFromImageDialog.new()
 var _palette_strip: PaletteStrip = PaletteStrip.new()
 var _clock: CycleClock = CycleClock.new()
@@ -362,6 +366,9 @@ func _build() -> void:
 	add_child(_palette_editor)
 	_ramp_editor.set_session(_session)
 	add_child(_ramp_editor)
+	_blend_dialog.set_session(_session)
+	_blend_dialog.set_clock(_clock)
+	add_child(_blend_dialog)
 	_from_image_dialog.set_session(_session)
 	_from_image_dialog.confirmed.connect(func() -> void: _report(_from_image_dialog.apply()))
 	add_child(_from_image_dialog)
@@ -432,6 +439,7 @@ func _build_palette_menu() -> void:
 	_palette_menu.name = "Palette"
 	_palette_menu.add_item("Edit Palette…", PaletteItem.EDIT)
 	_palette_menu.add_item("Ramp Editor…", PaletteItem.RAMP)
+	_palette_menu.add_item("Palette Blend…", PaletteItem.BLEND)
 	_palette_menu.add_separator()
 	_palette_menu.add_item("Import Palette…", PaletteItem.IMPORT)
 	_palette_menu.add_item("Export Palette…", PaletteItem.EXPORT)
@@ -465,6 +473,8 @@ func run_palette_item(item: PaletteItem) -> void:
 			_palette_export_dialog.popup_centered_ratio(0.6)
 		PaletteItem.FROM_IMAGE:
 			_palette_image_dialog.popup_centered_ratio(0.6)
+		PaletteItem.BLEND:
+			_blend_dialog.popup_centered()
 
 
 ## Makes the palette in a .pal, .gpl, .hex or .act file the active one. Returns

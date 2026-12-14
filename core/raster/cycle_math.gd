@@ -45,7 +45,7 @@ class LoopLength:
 		if capped:
 			return "The cycling loop is longer than %d frames; the export stops there." % MAX_LOOP_FRAMES
 		if rounded:
-			return "A cycle range does not loop on a whole frame; the loop is rounded."
+			return "A cycle range or the palette blend does not loop on a whole frame; the loop is rounded."
 		return ""
 
 
@@ -147,15 +147,20 @@ static func loop_seconds(cycle: CycleRange) -> float:
 	return loop_steps(cycle) / cycle.speed
 
 
-## The document's loop: the least common multiple of every range in use (each
-## rounded to whole frames), capped at MAX_LOOP_FRAMES.
-static func loop_length(ranges: Array[CycleRange]) -> LoopLength:
+## The document's loop: the least common multiple of every range in use and of
+## the palette blend's period, if any (each rounded to whole frames), capped at
+## MAX_LOOP_FRAMES.
+static func loop_length(ranges: Array[CycleRange], blend_seconds: float = 0.0) -> LoopLength:
 	var result: LoopLength = LoopLength.new()
-	var frames: int = 1
+	var periods: PackedFloat64Array = PackedFloat64Array()
 	for cycle: CycleRange in ranges:
-		if loop_steps(cycle) == 0:
-			continue
-		var exact: float = loop_seconds(cycle) * FRAME_RATE
+		if loop_steps(cycle) > 0:
+			periods.append(loop_seconds(cycle))
+	if blend_seconds > 0.0:
+		periods.append(blend_seconds)
+	var frames: int = 1
+	for seconds: float in periods:
+		var exact: float = seconds * FRAME_RATE
 		var whole: int = maxi(1, roundi(exact))
 		if absf(exact - whole) > 0.001:
 			result.rounded = true
@@ -166,6 +171,12 @@ static func loop_length(ranges: Array[CycleRange]) -> LoopLength:
 			break
 	result.frames = frames
 	return result
+
+
+## Seconds before the palette blend repeats, or 0 when it is off or does not change.
+static func blend_seconds(document: Document) -> float:
+	var blend: PaletteBlend = document.palette_blend
+	return blend.period() if blend.is_shown() and blend.count() > 1 else 0.0
 
 
 ## Every range in effect in the document: each visible layer's effective ranges,

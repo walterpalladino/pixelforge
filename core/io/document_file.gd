@@ -2,7 +2,8 @@ class_name DocumentFile
 extends RefCounted
 ## Saves and loads .pforge files: a ZIP holding
 ##
-## - document.json: size, palettes, indices, cycle ranges and layer properties;
+## - document.json: size, palettes, palette blend, indices, cycle ranges and
+##   layer properties;
 ## - layers/NNN.rg8: each layer's raw RG8 bytes (index, coverage), row by row,
 ##   numbered bottom first (the ZIP compresses them);
 ## - references/NNN.png: the truecolour picture of each Reference layer;
@@ -16,7 +17,6 @@ const THUMBNAIL_ENTRY: String = "thumbnail.png"
 const LAYER_FOLDER: String = "layers/"
 const REFERENCE_FOLDER: String = "references/"
 const APP: String = "PixelForge"
-const MAX_PALETTES: int = 64
 const NOT_A_DOCUMENT: String = "Not a PixelForge document."
 
 
@@ -98,6 +98,7 @@ static func to_json(document: Document) -> Dictionary:
 		"secondary_index": document.secondary_index,
 		"active_palette": document.active_palette,
 		"palettes": palettes,
+		"palette_blend": _blend_to_json(document),
 		"cycle_ranges": _ranges_to_json(document.cycle_ranges),
 		"layers": layers,
 	}
@@ -115,6 +116,18 @@ static func _palette_to_json(palette: Palette) -> Dictionary:
 		"bit_depth": palette.bit_depth,
 		"colors": colors,
 	}
+
+
+## Stops name their palette by its place in "palettes".
+static func _blend_to_json(document: Document) -> Dictionary:
+	var stops: Array[Dictionary] = []
+	for stop: PaletteBlend.Stop in document.palette_blend.get_stops():
+		stops.append({
+			"palette": document.index_of_palette(stop.palette),
+			"hold": stop.hold,
+			"fade": stop.fade,
+		})
+	return {"enabled": document.palette_blend.enabled, "stops": stops}
 
 
 static func _ranges_to_json(ranges: CycleRangeSet) -> Array[Dictionary]:
@@ -184,7 +197,7 @@ static func _from_json(text: String, zip: ZIPReader) -> LoadResult:
 		reader.get_int("width", Document.MIN_SIDE, Document.MAX_SIDE),
 		reader.get_int("height", Document.MIN_SIDE, Document.MAX_SIDE))
 	var palettes: Array[Palette] = []
-	for item: JsonReader in reader.children("palettes", MAX_PALETTES):
+	for item: JsonReader in reader.children("palettes", Document.MAX_PALETTES):
 		palettes.append(_read_palette(item))
 	if palettes.is_empty() and not reader.has_errors():
 		reader.fail("palettes", "must hold at least one palette")
@@ -201,6 +214,7 @@ static func _from_json(text: String, zip: ZIPReader) -> LoadResult:
 	document.primary_index = reader.get_int("primary_index", 0, 255)
 	document.secondary_index = reader.get_int("secondary_index", 0, 255)
 	_read_ranges(reader, document.cycle_ranges)
+	_read_blend(reader.child("palette_blend"), document)
 	var result: LoadResult = LoadResult.success(document)
 	var layers: Array[JsonReader] = reader.children("layers", Document.MAX_LAYERS)
 	for at: int in layers.size():
@@ -228,6 +242,15 @@ static func _read_palette(reader: JsonReader) -> Palette:
 		reader.fail("bit_depth", "must be one of %s" % [Palette.BIT_DEPTHS])
 	palette.locked = reader.get_bool("locked")
 	return palette
+
+
+static func _read_blend(reader: JsonReader, document: Document) -> void:
+	var blend: PaletteBlend = document.palette_blend
+	for item: JsonReader in reader.children("stops", PaletteBlend.MAX_STOPS):
+		var palette: Palette = document.get_palette_at(item.get_int("palette", 0, document.palette_count() - 1))
+		blend.add_stop(PaletteBlend.Stop.new(palette, item.get_float("hold", 0.0, PaletteBlend.MAX_SECONDS),
+			item.get_float("fade", 0.0, PaletteBlend.MAX_SECONDS)))
+	blend.enabled = reader.get_bool("enabled")
 
 
 static func _read_ranges(reader: JsonReader, into: CycleRangeSet) -> void:

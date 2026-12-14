@@ -14,6 +14,8 @@ signal layer_ranges_changed(layer: Layer)
 signal palette_changed
 ## The document's own cycle ranges changed.
 signal ranges_changed
+## The palette blend timeline (time of day) changed.
+signal blend_changed
 ## Pixel aspect, preset, background, primary or secondary index changed.
 signal properties_changed
 signal dirty_changed(dirty: bool)
@@ -26,6 +28,7 @@ const MAX_LAYERS: int = 32
 const MIN_PIXEL_ASPECT: float = 0.25
 const MAX_PIXEL_ASPECT: float = 4.0
 const DEFAULT_SIZE: Vector2i = Vector2i(320, 200)
+const MAX_PALETTES: int = 64
 
 ## Changed only by set_canvas(), which resizes every layer at once.
 var size: Vector2i:
@@ -79,6 +82,10 @@ var active_palette: int:
 var cycle_ranges: CycleRangeSet:
 	get:
 		return _cycle_ranges
+## The palette blend timeline (time of day) over the document's palettes.
+var palette_blend: PaletteBlend:
+	get:
+		return _palette_blend
 ## Where the document was last saved or opened from; empty if never saved.
 var file_path: String = ""
 var dirty: bool:
@@ -90,6 +97,7 @@ var _palettes: Array[Palette] = []
 var _active_palette: int = 0
 var _layers: Array[Layer] = []
 var _cycle_ranges: CycleRangeSet = CycleRangeSet.new()
+var _palette_blend: PaletteBlend = PaletteBlend.new()
 var _dirty: bool = false
 ## The callables connected to each layer's signals, to disconnect them again.
 var _layer_links: Dictionary[Layer, Array] = {}
@@ -100,6 +108,7 @@ func _init(canvas_size: Vector2i = DEFAULT_SIZE, palette: Palette = null) -> voi
 	_size = clamp_size(canvas_size)
 	_add_palette_silently(palette if palette != null else Palette.grayscale(16))
 	_cycle_ranges.changed.connect(_on_ranges_changed)
+	_palette_blend.changed.connect(_on_blend_changed)
 
 
 ## A new document with one Pixel layer named "Background".
@@ -133,9 +142,18 @@ func get_palette_at(at: int) -> Palette:
 	return _palettes[at]
 
 
+## The palettes, in order. Editing the list does not change the document.
+func get_palettes() -> Array[Palette]:
+	return _palettes.duplicate()
+
+
+func index_of_palette(palette: Palette) -> int:
+	return _palettes.find(palette)
+
+
 ## Adds a named palette, for palette blending (for example Day, Dusk, Night).
 func add_palette(palette: Palette) -> bool:
-	if palette == null or _palettes.has(palette):
+	if palette == null or _palettes.has(palette) or _palettes.size() >= MAX_PALETTES:
 		return false
 	_add_palette_silently(palette)
 	_on_palette_changed()
@@ -151,8 +169,31 @@ func remove_palette(at: int) -> Palette:
 	palette.changed.disconnect(_on_palette_changed)
 	if _active_palette >= _palettes.size() or _active_palette > at:
 		_active_palette = maxi(0, _active_palette - 1)
+	_palette_blend.remove_palette(palette)
 	_on_palette_changed()
 	return palette
+
+
+## Replaces the palette list and the active palette in one step (for palette
+## operations and their undo). Blend stops of palettes left out are dropped.
+## Refused when the list is empty, too long or repeats a palette.
+func set_palettes(palettes: Array[Palette], active: int) -> bool:
+	if palettes.is_empty() or palettes.size() > MAX_PALETTES:
+		return false
+	for at: int in palettes.size():
+		if palettes[at] == null or palettes.find(palettes[at]) != at:
+			return false
+	for palette: Palette in _palettes:
+		if not palettes.has(palette):
+			palette.changed.disconnect(_on_palette_changed)
+			_palette_blend.remove_palette(palette)
+	for palette: Palette in palettes:
+		if not _palettes.has(palette):
+			palette.changed.connect(_on_palette_changed)
+	_palettes = palettes.duplicate()
+	_active_palette = clampi(active, 0, _palettes.size() - 1)
+	_on_palette_changed()
+	return true
 
 
 # Layers -----------------------------------------------------------------------
@@ -338,6 +379,11 @@ func _on_palette_changed() -> void:
 func _on_ranges_changed() -> void:
 	mark_dirty()
 	ranges_changed.emit()
+
+
+func _on_blend_changed() -> void:
+	mark_dirty()
+	blend_changed.emit()
 
 
 ## `content` says whether the change is saved with the document and so makes it dirty.
