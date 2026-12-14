@@ -79,13 +79,13 @@ TweenVision (`../tweenvision`, MIT, same author, Godot 4.7, same static-typing r
 ## M0 — Foundations
 
 ### Project setup
-- [ ] **M0-01** Switch the renderer from Forward+ to **Compatibility** (`project.godot` currently has `"Forward Plus"`; GDD requires OpenGL 3.3 / ES 3.0). Copy TweenVision's `[debug]` settings that make untyped, inferred and unsafe declarations errors.
-- [ ] **M0-02** Remove the unneeded 3D physics setting (Jolt) and the untracked `new_script.gd` placeholder if not needed.
-- [ ] **M0-03** Window settings: 1280×720 minimum size, resizable, HiDPI-aware (`allow_hidpi`), stretch mode suited to an editor UI (`disabled` + manual UI scale rather than `canvas_items`).
-- [ ] **M0-04** Default texture filter = Nearest, mipmaps off, project-wide.
-- [ ] **M0-05** Create the folder layout (D-02), add `.gdignore` to `resources/`, and port `test_code_rules.gd` with PixelForge's layer table.
-- [ ] **M0-06** Copy `addons/gdUnit4` from TweenVision, enable the plugin, and confirm it works on Godot 4.8 (update GdUnit4 if not).
-- [ ] **M0-07** Port `tools/run_tests.sh` and `tools/check_scripts.gd` (import, compile every script, run tests headless, reports in `reports/`, non-zero exit on failure). Add `reports/` to `.gitignore`.
+- [x] **M0-01** Switch the renderer from Forward+ to **Compatibility** (`project.godot` currently has `"Forward Plus"`; GDD requires OpenGL 3.3 / ES 3.0). Copy TweenVision's `[debug]` settings that make untyped, inferred and unsafe declarations errors.
+- [x] **M0-02** Remove the unneeded 3D physics setting (Jolt) and the untracked `new_script.gd` placeholder if not needed.
+- [x] **M0-03** Window settings: 1280×720 minimum size, resizable, HiDPI-aware (`allow_hidpi`), stretch mode suited to an editor UI (`disabled` + manual UI scale rather than `canvas_items`).
+- [x] **M0-04** Default texture filter = Nearest, mipmaps off, project-wide.
+- [x] **M0-05** Create the folder layout (D-02), add `.gdignore` to `resources/`, and port `test_code_rules.gd` with PixelForge's layer table.
+- [x] **M0-06** Copy `addons/gdUnit4` from TweenVision, enable the plugin, and confirm it works on Godot 4.8 (update GdUnit4 if not).
+- [x] **M0-07** Port `tools/run_tests.sh` and `tools/check_scripts.gd` (import, compile every script, run tests headless, reports in `reports/`, non-zero exit on failure). Add `reports/` to `.gitignore`.
 
 ### Document model
 - [ ] **M0-08** `Palette` resource: `PackedColorArray colors` (2–256), `name`, `locked`, `bit_depth` (3/4/6/8).
