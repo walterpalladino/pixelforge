@@ -59,6 +59,7 @@ var _tool_options: ToolOptionsPanel = ToolOptionsPanel.new()
 var _layers_panel: LayersPanel = LayersPanel.new()
 var _layer_menu: PopupMenu = PopupMenu.new()
 var _palette_menu: PopupMenu = PopupMenu.new()
+var _builtin_menu: PopupMenu = PopupMenu.new()
 var _palette_editor: PaletteEditor = PaletteEditor.new()
 var _ramp_editor: RampEditor = RampEditor.new()
 var _reference_dialog: FileDialog = FileDialog.new()
@@ -382,7 +383,19 @@ func _build_palette_menu() -> void:
 	_palette_menu.add_item("Edit Palette…", PaletteItem.EDIT)
 	_palette_menu.add_item("Ramp Editor…", PaletteItem.RAMP)
 	_palette_menu.id_pressed.connect(func(id: int) -> void: run_palette_item(id as PaletteItem))
+	_palette_menu.add_separator()
+	_builtin_menu.name = "Builtin"
+	var builtins: Array[BuiltinPalettes.Entry] = BuiltinPalettes.all()
+	for at: int in builtins.size():
+		_builtin_menu.add_item(builtins[at].label, at)
+	_builtin_menu.id_pressed.connect(func(id: int) -> void: use_builtin_palette(builtins[id].id))
+	_palette_menu.add_submenu_node_item("Use Built-in Palette", _builtin_menu)
 	_menu_bar.add_child(_palette_menu)
+
+
+## Replaces the document's palette with a built-in one, reporting any problem.
+func use_builtin_palette(palette_id: StringName) -> void:
+	_report(_session.use_builtin_palette(palette_id))
 
 
 func run_palette_item(item: PaletteItem) -> void:

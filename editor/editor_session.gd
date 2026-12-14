@@ -92,9 +92,10 @@ func centre_symmetry_axis() -> void:
 	set_symmetry_axis(Vector2(_document.size) / 2.0)
 
 
-## Starts a new document with one empty layer. `preset` may be null for a custom size.
-func new_document(size: Vector2i, preset: CanvasPreset = null) -> void:
-	var made: Document = Document.create(size)
+## Starts a new document with one empty layer. `preset` may be null for a custom
+## size; `palette` null gives the default greys.
+func new_document(size: Vector2i, preset: CanvasPreset = null, palette: Palette = null) -> void:
+	var made: Document = Document.create(size, palette)
 	if preset != null:
 		made.preset_id = preset.id
 		made.pixel_aspect = preset.pixel_aspect
@@ -517,6 +518,30 @@ func set_palette_bit_depth(bits: int, snap_existing: bool) -> String:
 			colors[at] = Palette.snap(colors[at], bits)
 	var command: PaletteCommand = PaletteCommand.new(_document, colors, "Bit Depth %d" % bits)
 	command.set_bit_depth(bits)
+	return _push_palette(command)
+
+
+## Replaces the active palette with a built-in one, as one undo step. Allowed on a
+## locked palette: it swaps the palette rather than editing it. Indices keep their
+## numbers; pixels on entries past the new palette's end move to the nearest new
+## colour.
+func use_builtin_palette(palette_id: StringName) -> String:
+	if _tools.is_busy():
+		return PROBLEM_BUSY
+	commit_palette_edit()
+	var chosen: Palette = BuiltinPalettes.make(palette_id)
+	if chosen == null:
+		return "There is no built-in palette \"%s\"." % palette_id
+	var old_colors: PackedColorArray = _document.get_palette().get_colors()
+	var new_colors: PackedColorArray = chosen.get_colors()
+	var command: PaletteCommand = PaletteCommand.new(_document, new_colors, "Use %s" % chosen.name)
+	command.set_bit_depth(chosen.bit_depth)
+	command.set_identity(chosen.name, chosen.locked)
+	if new_colors.size() < old_colors.size():
+		var table: PackedByteArray = PaletteOps.identity_table()
+		for at: int in range(new_colors.size(), old_colors.size()):
+			table[at] = Oklab.nearest(old_colors[at], new_colors)
+		command.remap(table)
 	return _push_palette(command)
 
 

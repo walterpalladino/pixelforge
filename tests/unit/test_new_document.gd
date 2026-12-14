@@ -64,7 +64,7 @@ func test_dialog_sizes_stay_within_limits() -> void:
 func test_dialog_reports_the_choice() -> void:
 	var dialog: NewDocumentDialog = auto_free(NewDocumentDialog.new())
 	var seen: Array[String] = []
-	dialog.create_requested.connect(func(size: Vector2i, preset: CanvasPreset) -> void:
+	dialog.create_requested.connect(func(size: Vector2i, preset: CanvasPreset, _palette: Palette) -> void:
 		seen.append("%s %s" % [size, preset.id if preset != null else &"custom"]))
 	dialog.select_preset(&"qvga")
 	dialog.confirmed.emit()

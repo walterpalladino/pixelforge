@@ -1,6 +1,7 @@
 class_name PaletteCommand
 extends Command
-## A change to the active palette's colours (and maybe its size and bit depth),
+## A change to the active palette's colours (and maybe its size, bit depth, name
+## and lock, when another palette replaces it),
 ## and, when the edit moves colours between entries, the pixels that follow them:
 ## every layer's indices and the primary, secondary and background indices.
 ##
@@ -12,6 +13,13 @@ var _before: PackedColorArray
 var _after: PackedColorArray
 var _bits_before: int
 var _bits_after: int
+var _name_before: String
+var _name_after: String
+var _locked_before: bool
+var _locked_after: bool
+## Whether the name and lock change too. Otherwise they stay as they are when the
+## command runs (locking is a setting, not an undo step).
+var _replaces: bool = false
 var _label: String
 var _pictures: Array[LayersCommand.PictureChange] = []
 ## Primary, secondary and background index.
@@ -29,6 +37,10 @@ func _init(document: Document, after: PackedColorArray, what: String,
 	_after = after
 	_bits_before = _palette.bit_depth
 	_bits_after = _palette.bit_depth
+	_name_before = _palette.name
+	_name_after = _palette.name
+	_locked_before = _palette.locked
+	_locked_after = _palette.locked
 	_label = what
 	_indices_before = Vector3i(document.primary_index, document.secondary_index, document.background_index)
 	_indices_after = _indices_before
@@ -52,21 +64,29 @@ func set_bit_depth(bits: int) -> void:
 	_bits_after = bits
 
 
+## Takes the name and lock of another palette too (one replacing this one).
+func set_identity(palette_name: String, is_locked: bool) -> void:
+	_name_after = palette_name
+	_locked_after = is_locked
+	_replaces = true
+
+
 ## Whether applying changes anything.
 func changes_anything() -> bool:
-	return _before != _after or _bits_before != _bits_after or not _pictures.is_empty() \
+	return _before != _after or _bits_before != _bits_after \
+		or _name_before != _name_after or _locked_before != _locked_after or not _pictures.is_empty() \
 		or _indices_before != _indices_after
 
 
 func apply() -> void:
-	_set_palette(_after, _bits_after)
+	_set_palette(_after, _bits_after, _name_after, _locked_after)
 	for change: LayersCommand.PictureChange in _pictures:
 		change.layer.set_image(change.picture(change.after))
 	_set_indices(_indices_after)
 
 
 func revert() -> void:
-	_set_palette(_before, _bits_before)
+	_set_palette(_before, _bits_before, _name_before, _locked_before)
 	for change: LayersCommand.PictureChange in _pictures:
 		change.layer.set_image(change.picture(change.before))
 	_set_indices(_indices_before)
@@ -83,14 +103,17 @@ func label() -> String:
 	return _label
 
 
-func _set_palette(colors: PackedColorArray, bits: int) -> void:
-	var was_locked: bool = _palette.locked
+func _set_palette(colors: PackedColorArray, bits: int, palette_name: String, is_locked: bool) -> void:
+	if not _replaces:
+		palette_name = _palette.name
+		is_locked = _palette.locked
 	_palette.locked = false
 	# Colours go in at full depth: they were snapped when first made.
 	_palette.bit_depth = Palette.DEFAULT_BIT_DEPTH
 	_palette.set_colors(colors)
 	_palette.bit_depth = bits
-	_palette.locked = was_locked
+	_palette.name = palette_name
+	_palette.locked = is_locked
 
 
 func _set_indices(indices: Vector3i) -> void:
