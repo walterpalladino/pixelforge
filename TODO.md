@@ -176,14 +176,14 @@ TweenVision (`../tweenvision`, MIT, same author, Godot 4.7, same static-typing r
 - [x] **M2-05** Layer thumbnails in the panel.
 
 ### Palette core
-- [ ] **M2-06** Palette editor: edit entry in RGB, HSV and hex; respects `locked`.
-- [ ] **M2-07** Bit-depth snapping (3/4/6/8 bits per channel) on edits.
-- [ ] **M2-08** Swap/move entries: **reorder only** vs **reorder and remap** (remap updates every layer's indices).
-- [ ] **M2-09** Gradient spread between two entries (RGB and OKLab interpolation).
-- [ ] **M2-10** Find unused entries; merge duplicates (with remap); sort by hue or luminance (with remap).
-- [ ] **M2-11** Resize palette (2–256 entries).
-- [ ] **M2-12** All palette edits are undoable commands.
-- [ ] **M2-13** OKLab conversion utilities (shared with quantizer in M5) + tests.
+- [x] **M2-06** Palette editor: edit entry in RGB, HSV and hex; respects `locked`.
+- [x] **M2-07** Bit-depth snapping (3/4/6/8 bits per channel) on edits.
+- [x] **M2-08** Swap/move entries: **reorder only** vs **reorder and remap** (remap updates every layer's indices).
+- [x] **M2-09** Gradient spread between two entries (RGB and OKLab interpolation).
+- [x] **M2-10** Find unused entries; merge duplicates (with remap); sort by hue or luminance (with remap).
+- [x] **M2-11** Resize palette (2–256 entries).
+- [x] **M2-12** All palette edits are undoable commands.
+- [x] **M2-13** OKLab conversion utilities (shared with quantizer in M5) + tests.
 
 ### Ramp editor
 - [ ] **M2-14** Ramp editor: base colour, step count, hue shift per step (warm highlights / cool shadows), write into a run of entries; preview.

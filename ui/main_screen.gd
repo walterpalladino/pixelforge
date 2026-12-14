@@ -2,8 +2,8 @@ class_name MainScreen
 extends Control
 ## The editor's one window: a menu bar over the left dock (toolbox and tool
 ## options), the canvas area and the right dock (layers). Menus: File (New, Open,
-## Save, Save As), Image (canvas operations), Layer (layer operations) and View
-## (aspect correction, grids, tile mode).
+## Save, Save As), Image (canvas operations), Layer (layer operations), Palette
+## (the palette editor) and View (aspect correction, grids, tile mode).
 
 ## Smallest window the docks are laid out for, in screen pixels before UI scaling.
 const MIN_WINDOW_SIZE: Vector2i = Vector2i(1280, 720)
@@ -22,6 +22,7 @@ const IMAGE_FILTER: String = "*.png, *.jpg, *.jpeg, *.webp, *.bmp, *.tga ; Image
 enum FileItem { NEW, OPEN, SAVE, SAVE_AS }
 enum ImageItem { RESIZE, FLIP_HORIZONTAL, FLIP_VERTICAL, ROTATE_CLOCKWISE, ROTATE_COUNTERCLOCKWISE }
 enum ViewItem { ASPECT_CORRECTION, PIXEL_GRID, CELL_GRID, CELL_COLOR, TILE_MODE }
+enum PaletteItem { EDIT }
 enum LayerItem { NEW, DUPLICATE, DELETE, RENAME, MOVE_UP, MOVE_DOWN, MERGE_DOWN, FLATTEN, REFERENCE }
 
 ## The cell grid sizes offered in the View menu, by item id; the last item is Custom.
@@ -43,6 +44,9 @@ var tool_options: ToolOptionsPanel:
 var layers_panel: LayersPanel:
 	get:
 		return _layers_panel
+var palette_editor: PaletteEditor:
+	get:
+		return _palette_editor
 
 var _canvas_area: CanvasArea = CanvasArea.new()
 var _session: EditorSession = EditorSession.new(Document.create(Document.DEFAULT_SIZE))
@@ -51,6 +55,8 @@ var _toolbox: Toolbox = Toolbox.new()
 var _tool_options: ToolOptionsPanel = ToolOptionsPanel.new()
 var _layers_panel: LayersPanel = LayersPanel.new()
 var _layer_menu: PopupMenu = PopupMenu.new()
+var _palette_menu: PopupMenu = PopupMenu.new()
+var _palette_editor: PaletteEditor = PaletteEditor.new()
 var _reference_dialog: FileDialog = FileDialog.new()
 var _menu_bar: MenuBar = MenuBar.new()
 var _file_menu: PopupMenu = PopupMenu.new()
@@ -269,6 +275,7 @@ func _build() -> void:
 	_menu_bar.add_child(_file_menu)
 	_build_image_menu()
 	_build_layer_menu()
+	_build_palette_menu()
 	_build_view_menu()
 	column.add_child(_menu_bar)
 
@@ -314,6 +321,8 @@ func _build() -> void:
 	_discard_dialog.confirmed.connect(_on_discard_confirmed)
 	_discard_dialog.canceled.connect(func() -> void: _after_discard = Callable())
 	add_child(_discard_dialog)
+	_palette_editor.set_session(_session)
+	add_child(_palette_editor)
 	_reference_dialog.access = FileDialog.ACCESS_FILESYSTEM
 	_reference_dialog.filters = PackedStringArray([IMAGE_FILTER])
 	_reference_dialog.use_native_dialog = true
@@ -359,6 +368,19 @@ func _build_right_dock() -> Control:
 	_layers_panel.reference_requested.connect(run_layer_item.bind(LayerItem.REFERENCE))
 	dock.add_child(_layers_panel)
 	return dock
+
+
+func _build_palette_menu() -> void:
+	_palette_menu.name = "Palette"
+	_palette_menu.add_item("Edit Palette…", PaletteItem.EDIT)
+	_palette_menu.id_pressed.connect(func(id: int) -> void: run_palette_item(id as PaletteItem))
+	_menu_bar.add_child(_palette_menu)
+
+
+func run_palette_item(item: PaletteItem) -> void:
+	match item:
+		PaletteItem.EDIT:
+			_palette_editor.popup_centered()
 
 
 func _build_layer_menu() -> void:

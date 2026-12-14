@@ -40,6 +40,8 @@ var _tools: ToolManager = ToolManager.new()
 var _active_layer: Layer = null
 var _brush: BrushSettings = BrushSettings.new()
 var _symmetry: Symmetry = Symmetry.new()
+## The palette's colours before the colour edit being shown live, or empty.
+var _palette_edit_before: PackedColorArray = PackedColorArray()
 
 
 func _init(edited: Document) -> void:
@@ -56,6 +58,7 @@ func _init(edited: Document) -> void:
 ## Starts working on another document, with a fresh undo history.
 func set_document(edited: Document) -> void:
 	_tools.cancel()
+	_palette_edit_before = PackedColorArray()
 	if _document != null:
 		_document.layers_changed.disconnect(_on_layers_changed)
 		_document.size_changed.disconnect(_on_size_changed)
@@ -195,6 +198,7 @@ func release(pixel: Vector2i, button: Tool.Ink) -> void:
 func undo() -> bool:
 	if _tools.is_busy():
 		return false
+	commit_palette_edit()
 	var command: Command = _undo_stack.undo()
 	if command is LayersCommand:
 		set_active_layer((command as LayersCommand).active_before)
@@ -205,6 +209,7 @@ func undo() -> bool:
 func redo() -> bool:
 	if _tools.is_busy():
 		return false
+	commit_palette_edit()
 	var command: Command = _undo_stack.redo()
 	if command is LayersCommand:
 		set_active_layer((command as LayersCommand).active_after)
@@ -357,6 +362,180 @@ func solo_layer(layer: Layer) -> void:
 			alone = false
 	for other: Layer in _document.get_layers():
 		other.visible = alone or other == layer
+
+
+# Palette operations on the active palette: each is one undo step and returns
+# what stopped it, or "". "remap" makes pixels follow their colour to its new
+# entry, so the picture looks the same; without it pixels keep their index.
+
+const PROBLEM_LOCKED: String = "The palette is locked."
+
+
+## Shows a new colour for an entry at once, without an undo step yet: for colour
+## pickers that change continuously. commit_palette_edit() makes the undo step.
+func preview_palette_color(index: int, color: Color) -> String:
+	var palette: Palette = _document.get_palette()
+	if palette.locked:
+		return PROBLEM_LOCKED
+	if index < 0 or index >= palette.size():
+		return "There is no entry %d." % index
+	if _palette_edit_before.is_empty():
+		_palette_edit_before = palette.get_colors()
+	palette.set_color(index, color)
+	return ""
+
+
+## Turns the live colour edits since the last commit into one undo step.
+func commit_palette_edit() -> void:
+	if _palette_edit_before.is_empty():
+		return
+	var before: PackedColorArray = _palette_edit_before
+	_palette_edit_before = PackedColorArray()
+	var command: PaletteCommand = PaletteCommand.new(_document, _document.get_palette().get_colors(),
+		"Edit Colour", before)
+	if command.changes_anything():
+		_undo_stack.record(command)
+
+
+## Sets one entry's colour as one undo step (snapped to the bit depth).
+func set_palette_color(index: int, color: Color) -> String:
+	var problem: String = preview_palette_color(index, color)
+	commit_palette_edit()
+	return problem
+
+
+func move_palette_entry(from: int, to: int, remap: bool) -> String:
+	return _reorder_palette(PaletteOps.moved(_document.get_palette().size(), from, to), remap,
+		"Move Colour" if remap else "Move Colour (Pixels Stay)")
+
+
+func swap_palette_entries(a: int, b: int, remap: bool) -> String:
+	return _reorder_palette(PaletteOps.swapped(_document.get_palette().size(), a, b), remap,
+		"Swap Colours" if remap else "Swap Colours (Pixels Stay)")
+
+
+## Sorts entries `first` to `last`; pixels follow their colours.
+func sort_palette(first: int, last: int, key: PaletteOps.SortKey) -> String:
+	var colors: PackedColorArray = _document.get_palette().get_colors()
+	return _reorder_palette(PaletteOps.sorted(colors, first, last, key), true,
+		"Sort by Hue" if key == PaletteOps.SortKey.HUE else "Sort by Luminance")
+
+
+## The entries between `first` and `last` become a gradient between their colours.
+func spread_palette_gradient(first: int, last: int, in_oklab: bool) -> String:
+	var palette: Palette = _document.get_palette()
+	var problem: String = _palette_problem()
+	if problem.is_empty() and absi(last - first) < 2:
+		problem = "A gradient needs at least one entry between its two ends."
+	if not problem.is_empty():
+		return problem
+	return _push_palette(PaletteCommand.new(_document, PaletteOps.gradient(palette.get_colors(), first, last,
+		in_oklab), "Gradient (OKLab)" if in_oklab else "Gradient (RGB)"))
+
+
+## Points pixels that use a repeated colour at its first entry. The palette keeps
+## its entries: the repeats become unused. Allowed on a locked palette.
+func merge_duplicate_colors() -> String:
+	if _tools.is_busy():
+		return PROBLEM_BUSY
+	commit_palette_edit()
+	var palette: Palette = _document.get_palette()
+	var table: PackedByteArray = PaletteOps.duplicates_table(palette.get_colors())
+	if PaletteOps.is_identity(table):
+		return "No two entries share a colour."
+	var command: PaletteCommand = PaletteCommand.new(_document, palette.get_colors(), "Merge Duplicates")
+	command.remap(table)
+	if command.changes_anything():
+		_undo_stack.push(command)
+	return ""
+
+
+## The entries no opaque pixel of any layer uses.
+func unused_palette_entries() -> PackedInt32Array:
+	var pictures: Array[Image] = []
+	for layer: Layer in _document.get_layers():
+		if layer.kind != Layer.Kind.REFERENCE:
+			pictures.append(layer.get_image())
+	var used: PackedByteArray = PaletteOps.used_indices(pictures)
+	var unused: PackedInt32Array = PackedInt32Array()
+	for at: int in _document.get_palette().size():
+		if used[at] == 0:
+			unused.append(at)
+	return unused
+
+
+## Gives the palette `count` entries (2 to 256). New entries are black; pixels of
+## removed entries move to the closest remaining colour.
+func resize_palette(count: int) -> String:
+	var palette: Palette = _document.get_palette()
+	var problem: String = _palette_problem()
+	if problem.is_empty() and (count < Palette.MIN_SIZE or count > Palette.MAX_SIZE):
+		problem = "A palette has 2 to 256 entries."
+	if not problem.is_empty() or count == palette.size():
+		return problem
+	var colors: PackedColorArray = palette.get_colors()
+	var command: PaletteCommand
+	if count < colors.size():
+		command = PaletteCommand.new(_document, colors.slice(0, count), "Resize Palette")
+		command.remap(PaletteOps.shrink_table(colors, count))
+	else:
+		var grown: PackedColorArray = colors.duplicate()
+		for at: int in count - colors.size():
+			grown.append(Color.BLACK)
+		command = PaletteCommand.new(_document, grown, "Resize Palette")
+	return _push_palette(command)
+
+
+## Sets the bits per channel later edits snap to; `snap_existing` snaps every
+## colour now too.
+func set_palette_bit_depth(bits: int, snap_existing: bool) -> String:
+	var palette: Palette = _document.get_palette()
+	var problem: String = _palette_problem()
+	if problem.is_empty() and not Palette.BIT_DEPTHS.has(bits):
+		problem = "Bit depth must be 3, 4, 6 or 8."
+	if not problem.is_empty():
+		return problem
+	var colors: PackedColorArray = palette.get_colors()
+	if snap_existing:
+		for at: int in colors.size():
+			colors[at] = Palette.snap(colors[at], bits)
+	var command: PaletteCommand = PaletteCommand.new(_document, colors, "Bit Depth %d" % bits)
+	command.set_bit_depth(bits)
+	return _push_palette(command)
+
+
+## Locking is a setting, not an undo step.
+func set_palette_locked(on: bool) -> void:
+	commit_palette_edit()
+	_document.get_palette().locked = on
+
+
+func _palette_problem() -> String:
+	if _tools.is_busy():
+		return PROBLEM_BUSY
+	commit_palette_edit()
+	if _document.get_palette().locked:
+		return PROBLEM_LOCKED
+	return ""
+
+
+func _reorder_palette(order: PackedInt32Array, remap: bool, what: String) -> String:
+	var problem: String = _palette_problem()
+	if not problem.is_empty():
+		return problem
+	if order == PaletteOps.identity(order.size()):
+		return ""
+	var command: PaletteCommand = PaletteCommand.new(_document,
+		PaletteOps.reordered(_document.get_palette().get_colors(), order), what)
+	if remap:
+		command.remap(PaletteOps.follow_table(order))
+	return _push_palette(command)
+
+
+func _push_palette(command: PaletteCommand) -> String:
+	if command.changes_anything():
+		_undo_stack.push(command)
+	return ""
 
 
 ## "Layer N" with the lowest N from the layer count up that no layer uses.
