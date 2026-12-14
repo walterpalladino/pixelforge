@@ -26,3 +26,27 @@ static func line(from: Vector2i, to: Vector2i) -> Array[Vector2i]:
 			error += dx
 			at.y += sy
 	return points
+
+
+## Clean pixel ratios for Shift-constrained lines: across, down, 1:1, 1:2 and 1:3.
+const SNAP_STEPS: Array[Vector2i] = [Vector2i(1, 0), Vector2i(0, 1), Vector2i(1, 1), Vector2i(2, 1),
+	Vector2i(1, 2), Vector2i(3, 1), Vector2i(1, 3)]
+
+
+## Moves `to` onto the nearest line from `from` with a clean pixel ratio (see
+## SNAP_STEPS), a whole number of steps long, so every stair step is the same.
+static func snapped(from: Vector2i, to: Vector2i) -> Vector2i:
+	var delta: Vector2i = to - from
+	if delta == Vector2i.ZERO:
+		return to
+	var wanted: Vector2 = Vector2(delta.abs())
+	var best: Vector2i = SNAP_STEPS[0]
+	var best_angle: float = INF
+	for step: Vector2i in SNAP_STEPS:
+		var angle: float = absf(Vector2(step).angle_to(wanted))
+		if angle < best_angle:
+			best_angle = angle
+			best = step
+	# The number of steps whose end lies closest to the pointer.
+	var count: int = maxi(1, roundi(wanted.dot(Vector2(best)) / Vector2(best).length_squared()))
+	return from + Vector2i(best.x * signi(delta.x), best.y * signi(delta.y)) * count

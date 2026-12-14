@@ -359,3 +359,44 @@ func test_wrapped_rects_split_at_the_edges() -> void:
 	assert_int(Wrap.rect(Rect2i(-2, -2, 4, 4), canvas).size()).is_equal(4)
 	assert_int(FloodFill.area(Wrap.rect(Rect2i(-2, -2, 4, 4), canvas))).is_equal(16)
 	assert_array(Wrap.rect(Rect2i(-50, 3, 99, 1), canvas)).is_equal([Rect2i(0, 3, 10, 1)])
+
+
+# Brush moves, outlines and snapped lines ------------------------------------------
+
+func test_leading_offsets_cover_what_a_full_stamp_adds() -> void:
+	for shape: Brush.Shape in [Brush.Shape.SQUARE, Brush.Shape.ROUND, Brush.Shape.DIAMOND]:
+		for size: int in [1, 2, 5, 8]:
+			var whole: Array[Vector2i] = Brush.offsets(shape, size)
+			for step: Vector2i in [Vector2i(1, 0), Vector2i(-1, 1), Vector2i(0, -1), Vector2i(1, 1)]:
+				var expected: Array[Vector2i] = []
+				for offset: Vector2i in whole:
+					if not whole.has(offset + step):
+						expected.append(offset)
+				assert_array(Brush.leading(shape, size, step)).contains_exactly_in_any_order(expected)
+	assert_int(Brush.leading(Brush.Shape.SQUARE, 4, Vector2i(1, 0)).size()).is_equal(4)
+	assert_int(Brush.leading(Brush.Shape.SQUARE, 4, Vector2i.ZERO).size()).is_equal(16)
+	assert_int(Brush.leading(Brush.Shape.SQUARE, 4, Vector2i(3, 0)).size()).is_equal(16)
+
+
+func test_brush_outline_follows_pixel_edges() -> void:
+	var single: PackedVector2Array = Brush.outline(Brush.Shape.SQUARE, 1)
+	assert_int(single.size()).is_equal(8)
+	assert_bool(single.has(Vector2(0, 0)) and single.has(Vector2(1, 1))).is_true()
+	# A plus has 12 outer edges.
+	assert_int(Brush.outline(Brush.Shape.ROUND, 3).size()).is_equal(24)
+	assert_int(Brush.outline(Brush.Shape.SQUARE, 4).size()).is_equal(32)
+
+
+func test_snapped_lines() -> void:
+	var from: Vector2i = Vector2i(10, 10)
+	assert_that(Bresenham.snapped(from, Vector2i(20, 11))).is_equal(Vector2i(20, 10))
+	assert_that(Bresenham.snapped(from, Vector2i(9, 2))).is_equal(Vector2i(10, 2))
+	assert_that(Bresenham.snapped(from, Vector2i(15, 4))).is_equal(Vector2i(16, 4))
+	assert_that(Bresenham.snapped(from, Vector2i(-1, 15))).is_equal(Vector2i(0, 15))
+	assert_that(Bresenham.snapped(from, Vector2i(13, 19))).is_equal(Vector2i(13, 19))
+	assert_that(Bresenham.snapped(from, Vector2i(4, 12))).is_equal(Vector2i(4, 12))
+	assert_that(Bresenham.snapped(from, from)).is_equal(from)
+	# 2:1 lines step evenly: two across for each step down.
+	var line: Array[Vector2i] = Bresenham.line(from, Bresenham.snapped(from, Vector2i(18, 14)))
+	assert_array(line).is_equal([Vector2i(10, 10), Vector2i(11, 11), Vector2i(12, 11), Vector2i(13, 12),
+		Vector2i(14, 12), Vector2i(15, 13), Vector2i(16, 13), Vector2i(17, 14), Vector2i(18, 14)])

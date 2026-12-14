@@ -8,6 +8,8 @@ extends Control
 ##
 ## Left and right button strokes that are not pans go to the tools, as
 ## pointer_pressed, pointer_dragged and pointer_released, in document pixels.
+## The brush outline follows the pointer; the symmetry axes are moved by their
+## handles outside the document edge.
 
 signal zoom_changed(zoom: int)
 ## The document pixel under the mouse, and whether it lies inside the document.
@@ -16,6 +18,10 @@ signal cursor_moved(pixel: Vector2i, inside: bool)
 signal pointer_pressed(pixel: Vector2i, button: MouseButton)
 signal pointer_dragged(pixel: Vector2i)
 signal pointer_released(pixel: Vector2i, button: MouseButton)
+## The Shift or Alt key went down or up.
+signal modifiers_changed(shift: bool, alt: bool)
+## A symmetry handle was dragged; the axis in document pixels.
+signal symmetry_axis_dragged(axis: Vector2)
 
 const BACKGROUND: Color = Color(0.13, 0.13, 0.14)
 ## Pinch factor that counts as one zoom step.
@@ -34,6 +40,12 @@ var canvas: CanvasView:
 var grid: GridOverlay:
 	get:
 		return _grid
+var brush_cursor: BrushCursor:
+	get:
+		return _brush_cursor
+var symmetry_overlay: SymmetryOverlay:
+	get:
+		return _symmetry_overlay
 ## Whether the 3×3 tile preview is shown.
 var tile_mode: bool:
 	get:
@@ -46,6 +58,12 @@ var panning: bool:
 var _layout: CanvasLayout = CanvasLayout.new()
 var _canvas: CanvasView = CanvasView.new()
 var _grid: GridOverlay = GridOverlay.new()
+var _brush_cursor: BrushCursor = BrushCursor.new()
+var _symmetry_overlay: SymmetryOverlay = SymmetryOverlay.new()
+## The symmetry handle being dragged.
+var _axis_drag: SymmetryOverlay.Handle = SymmetryOverlay.Handle.NONE
+var _shift: bool = false
+var _alt: bool = false
 var _tile_mode: bool = false
 var _document: Document = null
 var _panning: bool = false
@@ -64,7 +82,10 @@ func _init() -> void:
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	add_child(_canvas)
 	add_child(_grid)
+	add_child(_symmetry_overlay)
+	add_child(_brush_cursor)
 	resized.connect(_on_resized)
+	_update_cursor()
 
 
 ## Shows a document, zoomed to fit and centred.
@@ -81,7 +102,7 @@ func set_document(shown: Document) -> void:
 		_document.size_changed.connect(_on_document_size_changed)
 		_layout.document_size = _document.size
 		_layout.pixel_aspect = _document.pixel_aspect
-		_grid.document_size = _document.size
+		_set_overlay_size(_document.size)
 	fit()
 
 
@@ -122,6 +143,16 @@ func set_zoom(new_zoom: int, anchor: Vector2) -> void:
 	_apply_layout(_layout.zoom != before)
 
 
+## Shows the active tool's brush under the pointer.
+func set_brush_cursor(brush_size: int, shape: Brush.Shape) -> void:
+	_brush_cursor.set_brush(brush_size, shape)
+
+
+func set_symmetry(mode: Symmetry.Mode, axis: Vector2) -> void:
+	_symmetry_overlay.mode = mode
+	_symmetry_overlay.axis = axis
+
+
 ## The document pixel under a point in this control's coordinates.
 func screen_to_pixel(screen_point: Vector2) -> Vector2i:
 	return _layout.to_pixel(screen_point)
@@ -132,6 +163,8 @@ func _draw() -> void:
 
 
 func _gui_input(event: InputEvent) -> void:
+	if event is InputEventWithModifiers:
+		_track_modifiers(event as InputEventWithModifiers)
 	if event is InputEventMouseButton:
 		_on_mouse_button(event as InputEventMouseButton)
 	elif event is InputEventMouseMotion:
@@ -147,6 +180,8 @@ func _gui_input(event: InputEvent) -> void:
 
 func _unhandled_key_input(event: InputEvent) -> void:
 	var key: InputEventKey = event as InputEventKey
+	if key != null:
+		_track_modifiers(key)
 	if key != null and key.keycode == PAN_KEY and not key.echo:
 		_pan_key_down = key.pressed
 		_update_cursor()
@@ -159,7 +194,11 @@ func _notification(what: int) -> void:
 		# The key release would be missed while another window has focus.
 		_pan_key_down = false
 		_panning = false
+		_axis_drag = SymmetryOverlay.Handle.NONE
+		_set_modifiers(false, false)
 		_update_cursor()
+	elif what == NOTIFICATION_MOUSE_EXIT:
+		_brush_cursor.shown = false
 
 
 func _on_mouse_button(button: InputEventMouseButton) -> void:
@@ -173,11 +212,18 @@ func _on_mouse_button(button: InputEventMouseButton) -> void:
 			_set_panning(button.pressed)
 			accept_event()
 		MOUSE_BUTTON_LEFT, MOUSE_BUTTON_RIGHT:
+			var on_overlay: Vector2 = button.position - _symmetry_overlay.position
 			if button.button_index == MOUSE_BUTTON_LEFT and button.pressed and _pan_key_down \
 					and _stroke_button == MOUSE_BUTTON_NONE:
 				_set_panning(true)
 			elif button.button_index == MOUSE_BUTTON_LEFT and not button.pressed and _panning:
 				_set_panning(false)
+			elif button.button_index == MOUSE_BUTTON_LEFT and button.pressed and _stroke_button == MOUSE_BUTTON_NONE \
+					and _symmetry_overlay.handle_at(on_overlay) != SymmetryOverlay.Handle.NONE:
+				_axis_drag = _symmetry_overlay.handle_at(on_overlay)
+			elif button.button_index == MOUSE_BUTTON_LEFT and not button.pressed \
+					and _axis_drag != SymmetryOverlay.Handle.NONE:
+				_axis_drag = SymmetryOverlay.Handle.NONE
 			elif button.pressed and _stroke_button == MOUSE_BUTTON_NONE and not _panning:
 				_stroke_button = button.button_index
 				pointer_pressed.emit(_layout.to_pixel(button.position), button.button_index)
@@ -192,9 +238,16 @@ func _on_mouse_motion(motion: InputEventMouseMotion) -> void:
 		_layout.pan_by(motion.relative)
 		_apply_layout(false)
 		accept_event()
+	if _axis_drag != SymmetryOverlay.Handle.NONE:
+		symmetry_axis_dragged.emit(
+			_symmetry_overlay.dragged_axis(_axis_drag, motion.position - _symmetry_overlay.position))
+		accept_event()
+		return
 	var pixel: Vector2i = _layout.to_pixel(motion.position)
 	if _stroke_button != MOUSE_BUTTON_NONE:
 		pointer_dragged.emit(pixel)
+	_brush_cursor.pixel = pixel
+	_brush_cursor.shown = not _panning and not _pan_key_down
 	cursor_moved.emit(pixel, _layout.contains_pixel(pixel))
 
 
@@ -212,13 +265,34 @@ func _set_panning(on: bool) -> void:
 	_update_cursor()
 
 
+func _track_modifiers(event: InputEventWithModifiers) -> void:
+	var shift_down: bool = event.shift_pressed
+	var alt_down: bool = event.alt_pressed
+	# A modifier key's own event reports the state before the press or release.
+	var key: InputEventKey = event as InputEventKey
+	if key != null and key.keycode == KEY_SHIFT:
+		shift_down = key.pressed
+	if key != null and key.keycode == KEY_ALT:
+		alt_down = key.pressed
+	_set_modifiers(shift_down, alt_down)
+
+
+func _set_modifiers(shift_down: bool, alt_down: bool) -> void:
+	if shift_down != _shift or alt_down != _alt:
+		_shift = shift_down
+		_alt = alt_down
+		modifiers_changed.emit(shift_down, alt_down)
+
+
 func _update_cursor() -> void:
 	if _panning:
 		mouse_default_cursor_shape = Control.CURSOR_DRAG
 	elif _pan_key_down:
 		mouse_default_cursor_shape = Control.CURSOR_MOVE
 	else:
-		mouse_default_cursor_shape = Control.CURSOR_ARROW
+		mouse_default_cursor_shape = Control.CURSOR_CROSS
+	if _panning or _pan_key_down:
+		_brush_cursor.shown = false
 
 
 ## Places the canvas view where the layout says. `zoomed` reports the new zoom.
@@ -232,8 +306,9 @@ func _apply_layout(zoomed: bool) -> void:
 	else:
 		_canvas.position = rect.position
 		_canvas.size = rect.size
-	_grid.position = rect.position
-	_grid.size = rect.size
+	for overlay: Control in [_grid, _symmetry_overlay, _brush_cursor]:
+		overlay.position = rect.position
+		overlay.size = rect.size
 	if zoomed:
 		zoom_changed.emit(_layout.zoom)
 
@@ -248,7 +323,7 @@ func _on_resized() -> void:
 ## Resized or rotated: same zoom, centred again.
 func _on_document_size_changed(new_size: Vector2i) -> void:
 	_layout.document_size = new_size
-	_grid.document_size = new_size
+	_set_overlay_size(new_size)
 	if size.x > 0.0 and size.y > 0.0:
 		_layout.center_in(size)
 	_apply_layout(false)
@@ -258,3 +333,9 @@ func _on_document_properties_changed() -> void:
 	if _layout.pixel_aspect != _document.pixel_aspect:
 		_layout.pixel_aspect = _document.pixel_aspect
 		_apply_layout(false)
+
+
+func _set_overlay_size(document_size: Vector2i) -> void:
+	_grid.document_size = document_size
+	_symmetry_overlay.document_size = document_size
+	_brush_cursor.document_size = document_size

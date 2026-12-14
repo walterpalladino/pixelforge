@@ -1,64 +1,71 @@
 class_name PencilTool
-extends Tool
-## Freehand drawing, 1 pixel wide for now (sizes, shapes and dithers come in M1).
-## Samples are joined with Bresenham lines, so fast strokes have no gaps. One
-## stroke is one undo step.
+extends StrokeTool
+## Freehand drawing with the shared brush: size, shape, solid, ordered dither or
+## spray. Samples are joined with Bresenham lines, so fast strokes have no gaps.
+## Pixel-perfect drops the L-shaped corners of 1-pixel strokes. One stroke is one
+## undo step.
 
-var _session: EditorSession = null
-var _stroke: PixelStroke = null
-var _index: int = 0
-var _last: Vector2i = Vector2i.ZERO
+const SHAPE_NAMES: PackedStringArray = ["Square", "Round", "Diamond"]
+const STYLE_NAMES: PackedStringArray = ["Solid", "Checker", "Bayer 2×2", "Bayer 4×4", "Spray"]
+
+var brush: BrushSettings = null
+
+var _random: RandomNumberGenerator = RandomNumberGenerator.new()
+var _perfect: PixelPerfect = null
 
 
-func _init() -> void:
+func _init(settings: BrushSettings) -> void:
 	id = &"pencil"
 	label = "Pencil"
 	key = KEY_B
+	brush = settings
 
 
-func press(session: EditorSession, pixel: Vector2i, button: Tool.Ink) -> void:
-	var layer: Layer = session.get_active_layer()
-	if layer == null or not layer.is_paintable():
-		return
-	_session = session
-	_stroke = PixelStroke.new(layer, session.tile_mode)
-	_index = Tool.index_for(session.document, button)
-	_last = pixel
-	_stroke.plot(pixel, _index)
-	_stroke.end_segment()
+func get_options() -> Array[ToolOption]:
+	var options: Array[ToolOption] = [
+		ToolOption.number("Size", brush, &"size", Brush.MIN_SIZE, Brush.MAX_SIZE, "px"),
+		ToolOption.choice("Shape", brush, &"shape", SHAPE_NAMES),
+		ToolOption.choice("Style", brush, &"style", STYLE_NAMES),
+		ToolOption.number("Density", brush, &"density", 0, 100, "%"),
+		ToolOption.toggle("Pixel-perfect", brush, &"pixel_perfect"),
+	]
+	return options
 
 
-func drag(pixel: Vector2i) -> void:
-	if _stroke == null or pixel == _last:
-		return
-	var points: Array[Vector2i] = Bresenham.line(_last, pixel)
+func cursor_size() -> int:
+	return brush.size
+
+
+func cursor_shape() -> Brush.Shape:
+	return brush.shape
+
+
+func _begin(pixel: Vector2i) -> void:
+	_random.randomize()
+	_perfect = PixelPerfect.new() if brush.pixel_perfect and brush.size == 1 else null
+	_trace([pixel], pixel, true)
+
+
+func _move(pixel: Vector2i) -> void:
 	# The first point was drawn by the previous sample.
-	for at: int in range(1, points.size()):
-		_stroke.plot(points[at], _index)
-	_stroke.end_segment()
-	_last = pixel
+	_trace(Bresenham.line(_last, pixel).slice(1), _last, false)
 
 
-func release(pixel: Vector2i) -> void:
-	if _stroke == null:
-		return
-	drag(pixel)
-	var command: PixelCommand = _stroke.finish(label)
-	if command != null:
-		_session.undo_stack.record(command)
-	_end()
+func _end_stroke() -> void:
+	if _perfect != null:
+		_trace_perfect(_perfect.finish())
+		_stroke.end_segment()
+		_perfect = null
 
 
-func cancel() -> void:
-	if _stroke != null:
-		_stroke.cancel()
-	_end()
+func _trace(points: Array[Vector2i], previous: Vector2i, full_first: bool) -> void:
+	if _perfect != null:
+		for point: Vector2i in points:
+			_trace_perfect(_perfect.push(point))
+	else:
+		_stamp_along(brush, points, previous, full_first, _random)
 
 
-func is_busy() -> bool:
-	return _stroke != null
-
-
-func _end() -> void:
-	_stroke = null
-	_session = null
+func _trace_perfect(ready: Array[Vector2i]) -> void:
+	for point: Vector2i in ready:
+		_stamp(brush, point, Vector2i.ZERO, _random, false)

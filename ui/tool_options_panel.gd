@@ -1,0 +1,129 @@
+class_name ToolOptionsPanel
+extends VBoxContainer
+## The active tool's settings, below the toolbox: one control per ToolOption, and
+## the symmetry settings for tools that mirror.
+
+## A setting changed (the canvas updates its brush outline).
+signal option_changed
+
+const SYMMETRY_NAMES: PackedStringArray = ["Off", "Horizontal", "Vertical", "Both"]
+
+var _session: EditorSession = null
+var _title: Label = Label.new()
+var _rows: VBoxContainer = VBoxContainer.new()
+var _symmetry_box: VBoxContainer = VBoxContainer.new()
+var _symmetry_mode: OptionButton = OptionButton.new()
+var _centre_axis: Button = Button.new()
+
+
+func _init() -> void:
+	name = "ToolOptions"
+	_title.name = "Title"
+	_title.theme_type_variation = &"HeaderSmall"
+	add_child(_title)
+	_rows.name = "Rows"
+	add_child(_rows)
+	_symmetry_box.name = "Symmetry"
+	add_child(_symmetry_box)
+	_symmetry_box.add_child(HSeparator.new())
+	_symmetry_box.add_child(_labelled("Symmetry", _symmetry_mode))
+	for at: int in SYMMETRY_NAMES.size():
+		_symmetry_mode.add_item(SYMMETRY_NAMES[at], at)
+	_symmetry_mode.item_selected.connect(_on_symmetry_selected)
+	_centre_axis.text = "Centre axis"
+	_centre_axis.pressed.connect(func() -> void: _session.centre_symmetry_axis())
+	_symmetry_box.add_child(_centre_axis)
+
+
+func set_session(session: EditorSession) -> void:
+	if _session != null:
+		_session.tools.tool_changed.disconnect(_on_tool_changed)
+		_session.symmetry_changed.disconnect(_sync_symmetry)
+	_session = session
+	session.tools.tool_changed.connect(_on_tool_changed)
+	session.symmetry_changed.connect(_sync_symmetry)
+	_on_tool_changed(session.tools.active_tool)
+	_sync_symmetry()
+
+
+## The controls for the shown options, in order (for tests).
+func get_option_controls() -> Array[Control]:
+	var controls: Array[Control] = []
+	for row: Node in _rows.get_children():
+		controls.append(row.get_child(row.get_child_count() - 1) as Control)
+	return controls
+
+
+func _on_tool_changed(tool: Tool) -> void:
+	for row: Node in _rows.get_children():
+		_rows.remove_child(row)
+		row.queue_free()
+	_title.text = tool.label if tool != null else ""
+	_symmetry_box.visible = tool != null and tool.uses_symmetry()
+	if tool == null:
+		return
+	for option: ToolOption in tool.get_options():
+		_rows.add_child(_row_for(option))
+
+
+func _row_for(option: ToolOption) -> Control:
+	match option.kind:
+		ToolOption.Kind.TOGGLE:
+			var check: CheckBox = CheckBox.new()
+			check.text = option.label
+			check.button_pressed = option.get_bool()
+			check.toggled.connect(_on_toggled.bind(option))
+			var row: HBoxContainer = HBoxContainer.new()
+			row.add_child(check)
+			return row
+		ToolOption.Kind.CHOICE:
+			var choices: OptionButton = OptionButton.new()
+			for at: int in option.choices.size():
+				choices.add_item(option.choices[at], at)
+			choices.select(option.get_int())
+			choices.item_selected.connect(_on_number.bind(option))
+			return _labelled(option.label, choices)
+		_:
+			var spin: SpinBox = SpinBox.new()
+			spin.min_value = option.min_value
+			spin.max_value = option.max_value
+			spin.step = 1.0
+			spin.rounded = true
+			spin.suffix = option.suffix
+			spin.value = option.get_int()
+			spin.value_changed.connect(_on_spin.bind(option))
+			return _labelled(option.label, spin)
+
+
+func _labelled(text: String, control: Control) -> HBoxContainer:
+	var row: HBoxContainer = HBoxContainer.new()
+	var label: Label = Label.new()
+	label.text = text
+	label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row.add_child(label)
+	control.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	control.focus_mode = Control.FOCUS_CLICK
+	row.add_child(control)
+	return row
+
+
+func _on_number(value: int, option: ToolOption) -> void:
+	option.set_int(value)
+	option_changed.emit()
+
+
+func _on_spin(value: float, option: ToolOption) -> void:
+	_on_number(roundi(value), option)
+
+
+func _on_toggled(on: bool, option: ToolOption) -> void:
+	option.set_bool(on)
+	option_changed.emit()
+
+
+func _on_symmetry_selected(at: int) -> void:
+	_session.set_symmetry_mode(at as Symmetry.Mode)
+
+
+func _sync_symmetry() -> void:
+	_symmetry_mode.select(_session.symmetry.mode)

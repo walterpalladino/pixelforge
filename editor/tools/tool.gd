@@ -16,6 +16,16 @@ var id: StringName = &""
 var label: String = ""
 ## The single key that selects the tool.
 var key: Key = KEY_NONE
+## Modifier keys held now: Shift constrains shapes, Alt draws them from the centre.
+var shift: bool:
+	get:
+		return _shift
+var alt: bool:
+	get:
+		return _alt
+
+var _shift: bool = false
+var _alt: bool = false
 
 
 func press(_session: EditorSession, _pixel: Vector2i, _button: Ink) -> void:
@@ -40,6 +50,44 @@ func is_busy() -> bool:
 	return false
 
 
+## Updates the modifier keys; tools showing a preview redraw it.
+func set_modifiers(shift_down: bool, alt_down: bool) -> void:
+	if shift_down == _shift and alt_down == _alt:
+		return
+	_shift = shift_down
+	_alt = alt_down
+	_modifiers_changed()
+
+
+## The settings the options panel shows for this tool.
+func get_options() -> Array[ToolOption]:
+	var none: Array[ToolOption] = []
+	return none
+
+
+## Whether the session's symmetry mirrors what this tool paints.
+func uses_symmetry() -> bool:
+	return false
+
+
+## The brush outline the canvas shows under the pointer.
+func cursor_size() -> int:
+	return 1
+
+
+func cursor_shape() -> Brush.Shape:
+	return Brush.Shape.SQUARE
+
+
+func _modifiers_changed() -> void:
+	pass
+
+
 ## The palette index a button paints with.
 static func index_for(document: Document, button: Ink) -> int:
 	return document.primary_index if button == Ink.PRIMARY else document.secondary_index
+
+
+## The index of the other button, which dithers and two-colour shapes mix in.
+static func other_index_for(document: Document, button: Ink) -> int:
+	return index_for(document, Ink.SECONDARY if button == Ink.PRIMARY else Ink.PRIMARY)

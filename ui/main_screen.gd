@@ -1,8 +1,9 @@
 class_name MainScreen
 extends Control
-## The editor's one window: a menu bar over the canvas area. Docks come in later
-## milestones. Menus: File (New, Open, Save, Save As), Image (canvas operations)
-## and View (aspect correction, grids, tile mode).
+## The editor's one window: a menu bar over the left dock (toolbox and tool
+## options) and the canvas area. More docks come in later milestones. Menus: File
+## (New, Open, Save, Save As), Image (canvas operations) and View (aspect
+## correction, grids, tile mode).
 
 ## Smallest window the docks are laid out for, in screen pixels before UI scaling.
 const MIN_WINDOW_SIZE: Vector2i = Vector2i(1280, 720)
@@ -12,6 +13,8 @@ const MAX_UI_SCALE: float = 2.0
 const APP_NAME: String = "PixelForge"
 const UNTITLED: String = "Untitled"
 const FILE_FILTER: String = "*.pforge ; PixelForge Document"
+## Width of the left dock, in screen pixels before UI scaling.
+const LEFT_DOCK_WIDTH: float = 210.0
 
 enum FileItem { NEW, OPEN, SAVE, SAVE_AS }
 enum ImageItem { RESIZE, FLIP_HORIZONTAL, FLIP_VERTICAL, ROTATE_CLOCKWISE, ROTATE_COUNTERCLOCKWISE }
@@ -27,10 +30,18 @@ var canvas_area: CanvasArea:
 var session: EditorSession:
 	get:
 		return _session
+var toolbox: Toolbox:
+	get:
+		return _toolbox
+var tool_options: ToolOptionsPanel:
+	get:
+		return _tool_options
 
 var _canvas_area: CanvasArea = CanvasArea.new()
 var _session: EditorSession = EditorSession.new(Document.create(Document.DEFAULT_SIZE))
 var _shown_document: Document = null
+var _toolbox: Toolbox = Toolbox.new()
+var _tool_options: ToolOptionsPanel = ToolOptionsPanel.new()
 var _menu_bar: MenuBar = MenuBar.new()
 var _file_menu: PopupMenu = PopupMenu.new()
 var _new_dialog: NewDocumentDialog = NewDocumentDialog.new()
@@ -214,11 +225,25 @@ func _build() -> void:
 	_build_view_menu()
 	column.add_child(_menu_bar)
 
-	_canvas_area.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	column.add_child(_canvas_area)
+	var body: HBoxContainer = HBoxContainer.new()
+	body.name = "Body"
+	body.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	body.add_theme_constant_override("separation", 0)
+	column.add_child(body)
+	body.add_child(_build_left_dock())
+	_canvas_area.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	body.add_child(_canvas_area)
 	_canvas_area.pointer_pressed.connect(_on_pointer_pressed)
 	_canvas_area.pointer_dragged.connect(_session.drag)
 	_canvas_area.pointer_released.connect(_on_pointer_released)
+	_canvas_area.modifiers_changed.connect(_session.tools.set_modifiers)
+	_canvas_area.symmetry_axis_dragged.connect(_session.set_symmetry_axis)
+	_session.symmetry_changed.connect(_on_symmetry_changed)
+	_session.tools.tool_changed.connect(_on_tool_changed)
+	_session.brush.changed.connect(_update_brush_cursor)
+	_tool_options.option_changed.connect(_update_brush_cursor)
+	_on_symmetry_changed()
+	_update_brush_cursor()
 
 	_new_dialog.create_requested.connect(_session.new_document)
 	add_child(_new_dialog)
@@ -250,6 +275,24 @@ func _build() -> void:
 	_cell_color_picker.color_changed.connect(func(color: Color) -> void: _canvas_area.grid.cell_color = color)
 	_cell_color_dialog.add_child(_cell_color_picker)
 	add_child(_cell_color_dialog)
+
+
+func _build_left_dock() -> Control:
+	var dock: PanelContainer = PanelContainer.new()
+	dock.name = "LeftDock"
+	dock.custom_minimum_size = Vector2(LEFT_DOCK_WIDTH, 0.0)
+	var scroll: ScrollContainer = ScrollContainer.new()
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	dock.add_child(scroll)
+	var stack: VBoxContainer = VBoxContainer.new()
+	stack.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll.add_child(stack)
+	_toolbox.set_tools(_session.tools)
+	stack.add_child(_toolbox)
+	stack.add_child(HSeparator.new())
+	_tool_options.set_session(_session)
+	stack.add_child(_tool_options)
+	return dock
 
 
 func _build_image_menu() -> void:
@@ -358,6 +401,19 @@ func _on_dirty_changed(_dirty: bool) -> void:
 func _update_title() -> void:
 	if is_inside_tree():
 		get_window().title = window_title()
+
+
+func _on_symmetry_changed() -> void:
+	_canvas_area.set_symmetry(_session.symmetry.mode, _session.symmetry.axis)
+
+
+func _on_tool_changed(_tool: Tool) -> void:
+	_update_brush_cursor()
+
+
+func _update_brush_cursor() -> void:
+	var tool: Tool = _session.tools.active_tool
+	_canvas_area.set_brush_cursor(tool.cursor_size(), tool.cursor_shape())
 
 
 func _on_pointer_pressed(pixel: Vector2i, button: MouseButton) -> void:

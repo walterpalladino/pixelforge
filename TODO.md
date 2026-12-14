@@ -149,20 +149,20 @@ TweenVision (`../tweenvision`, MIT, same author, Godot 4.7, same static-typing r
 - [x] **M1-16** Wrap-around coordinate mapping for tile mode.
 
 ### Tools
-- [ ] **M1-17** Pencil (B): size, shape, style (solid / ordered dither / spray), pixel-perfect.
-- [ ] **M1-18** Line (L): brush size/shape/style; Shift snaps to H, V, 1:1, 1:2, 1:3; live preview overlay.
-- [ ] **M1-19** Box (R): outline / filled / filled+outline; Shift = square, Alt = from centre.
-- [ ] **M1-20** Ellipse (O): outline / filled; Shift = circle, Alt = from centre.
-- [ ] **M1-21** Fill (G): solid, dither pattern, range gradient; contiguous/global.
-- [ ] **M1-22** Eraser (E): Pencil size/shape options; "erase only primary index"; sets coverage to 0.
-- [ ] **M1-23** Eyedropper (I, or Alt held with any tool): LMB → primary, RMB → secondary; raw index only.
-- [ ] **M1-24** All tools respect layer lock, alpha lock (and the selection mask once M4 lands).
-- [ ] **M1-25** Symmetry applies to Pencil, Line, Eraser, Box, Ellipse, Fill; movable axis handle on canvas.
-- [ ] **M1-26** Tool options panel per tool (left dock, below toolbox).
-- [ ] **M1-27** Brush cursor outline on canvas showing size/shape.
+- [x] **M1-17** Pencil (B): size, shape, style (solid / ordered dither / spray), pixel-perfect.
+- [x] **M1-18** Line (L): brush size/shape/style; Shift snaps to H, V, 1:1, 1:2, 1:3; live preview overlay.
+- [x] **M1-19** Box (R): outline / filled / filled+outline; Shift = square, Alt = from centre.
+- [x] **M1-20** Ellipse (O): outline / filled; Shift = circle, Alt = from centre.
+- [x] **M1-21** Fill (G): solid, dither pattern, range gradient; contiguous/global.
+- [x] **M1-22** Eraser (E): Pencil size/shape options; "erase only primary index"; sets coverage to 0.
+- [x] **M1-23** Eyedropper (I, or Alt held with any tool): LMB → primary, RMB → secondary; raw index only.
+- [x] **M1-24** All tools respect layer lock, alpha lock (and the selection mask once M4 lands).
+- [x] **M1-25** Symmetry applies to Pencil, Line, Eraser, Box, Ellipse, Fill; movable axis handle on canvas.
+- [x] **M1-26** Tool options panel per tool (left dock, below toolbox).
+- [x] **M1-27** Brush cursor outline on canvas showing size/shape.
 
 ### Gate M1
-- [ ] **M1-G** Unit tests for every rasterizer (line, brushes, dither, pixel-perfect, box, ellipse incl. even sizes, flood fill, range gradient, symmetry, wrap) pass.
+- [x] **M1-G** Unit tests for every rasterizer (line, brushes, dither, pixel-perfect, box, ellipse incl. even sizes, flood fill, range gradient, symmetry, wrap) pass.
 
 ---
 

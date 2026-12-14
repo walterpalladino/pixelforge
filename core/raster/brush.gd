@@ -13,6 +13,7 @@ const MIN_SIZE: int = 1
 const MAX_SIZE: int = 32
 
 static var _cache: Dictionary[int, Array] = {}
+static var _leading_cache: Dictionary[int, Array] = {}
 
 
 ## The offsets from the drawn point of every pixel the brush covers, row by row.
@@ -39,6 +40,48 @@ static func bounds(size: int) -> Rect2i:
 	var side: int = clampi(size, MIN_SIZE, MAX_SIZE)
 	var half: int = side >> 1
 	return Rect2i(-half, -half, side, side)
+
+
+## The offsets a brush newly covers when it moves one pixel by `step` (each axis
+## -1, 0 or 1): stamping only these along a line paints the same pixels as full
+## stamps, with far fewer writes. A zero or longer step gives the whole stamp.
+static func leading(shape: Shape, size: int, step: Vector2i) -> Array[Vector2i]:
+	if step == Vector2i.ZERO or absi(step.x) > 1 or absi(step.y) > 1:
+		return offsets(shape, size)
+	var side: int = clampi(size, MIN_SIZE, MAX_SIZE)
+	var key: int = (shape * 1000 + side) * 9 + (step.y + 1) * 3 + step.x + 1
+	if not _leading_cache.has(key):
+		var whole: Array[Vector2i] = offsets(shape, side)
+		var found: Array[Vector2i] = []
+		for offset: Vector2i in whole:
+			# Covered before the move when offset + step was part of the old stamp.
+			if not whole.has(offset + step):
+				found.append(offset)
+		_leading_cache[key] = found
+	var cached: Array[Vector2i] = []
+	cached.assign(_leading_cache[key])
+	return cached
+
+
+## The edges around the brush's pixels, as pairs of segment end points in pixel
+## units around the drawn point: pixel (x, y) spans (x, y) to (x + 1, y + 1).
+static func outline(shape: Shape, size: int) -> PackedVector2Array:
+	var pixels: Array[Vector2i] = offsets(shape, size)
+	var covered: Dictionary[Vector2i, bool] = {}
+	for pixel: Vector2i in pixels:
+		covered[pixel] = true
+	var segments: PackedVector2Array = PackedVector2Array()
+	for pixel: Vector2i in pixels:
+		var corner: Vector2 = Vector2(pixel)
+		if not covered.has(pixel + Vector2i.UP):
+			segments.append_array([corner, corner + Vector2.RIGHT])
+		if not covered.has(pixel + Vector2i.DOWN):
+			segments.append_array([corner + Vector2.DOWN, corner + Vector2.ONE])
+		if not covered.has(pixel + Vector2i.LEFT):
+			segments.append_array([corner, corner + Vector2.DOWN])
+		if not covered.has(pixel + Vector2i.RIGHT):
+			segments.append_array([corner + Vector2.RIGHT, corner + Vector2.ONE])
+	return segments
 
 
 static func _make(shape: Shape, side: int) -> Array[Vector2i]:
