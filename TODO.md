@@ -1,0 +1,364 @@
+# PixelForge — TODO
+
+Task list derived from [PixelForge GDD](resources/docs/PixelForge%20GDD.md) (Dec 14, 2026).
+Engine: Godot 4.8 stable (`GODOT_BIN` in [.claude/settings.json](.claude/settings.json), verified `4.8.stable.official.6b1d9928d`).
+
+Tasks are grouped by the GDD milestones (M0–M7, then Later). Each milestone ends with a **gate** that must pass before the next starts.
+Task IDs (`M1-07`) are for cross-referencing in commits and issues.
+
+**Coding rules (apply to every task):** GDScript with explicit static typing — no `:=`, no bare `var`, no `Variant`. Services are plain GDScript classes with no scene dependencies. Tools never touch the GPU; they change RG8 images and the palette only through commands.
+
+---
+
+## Decisions
+
+- [x] **D-01 Test framework: GdUnit4.** TweenVision (same author, same typing rules) already uses GdUnit4 6.2.3 with a headless runner, JUnit/HTML reports, golden-image tests and a code-rules suite. Reusing that setup is cheaper than starting with GUT, and GdUnit4 has typed asserts, scene runners and mocking.
+- [x] **D-02 Folder layout: TweenVision's layered layout**, adapted. A code-rules test enforces it: each layer may use only the layers below it, and `core/model`, `core/raster` and `core/io` may not use Nodes, which fits the GDD rule that services have no scene dependencies.
+
+  | Folder | Contents | May use |
+  | --- | --- | --- |
+  | `core/model/` | Document, Layer, Palette, CycleRange, SelectionMask, BrushStamp | nothing |
+  | `core/raster/` | Line, brush, dither, box, ellipse, flood fill, gradient, symmetry, wrap, quantizer, OKLab, cycle maths, compositor | model |
+  | `core/io/` | `.pforge`, image codecs, palette codecs, JSON reader/writer, migrations | model |
+  | `core/export/` | GIF animation, sprite sheet, Godot asset export (frames from the compositor) | model, raster, io |
+  | `core/view/` | Layer shader, LayerView, CanvasView, palette texture | model, raster |
+  | `core/targets/` | M7 retro target profiles (plug-in modules) | model, raster, io |
+  | `editor/` | Tools, commands, undo stack, selection, clipboard, session, CycleClock | core |
+  | `ui/` | Main screen, docks, panels, dialogs, theme, actions/shortcuts, settings, autosave | everything |
+  | `assets/` | Built-in palettes, fonts, icons, cursors | |
+  | `tests/unit`, `tests/support`, `tests/data`, `tests/golden` | Suites, builders and rigs, sample files, approved images | |
+  | `tools/` | `run_tests.sh`, `check_scripts.gd`, build scripts | |
+  | `resources/docs/` | GDD (add a `.gdignore`) | |
+
+- [ ] **D-03 `.pforge` `document.json` schema: kept open for the whole project.** It starts in M0 with a `format_version` field and a `MigrationChain` (port from TweenVision). Rule for every format change: raise the version, add a migration step, and add a file saved in the old version to `tests/data`. Each milestone that adds data (cycle ranges, palette blending, Text layers, target profiles) updates the schema under that rule.
+- [x] **D-04 Pixel UI font: reuse TweenVision's `tweenvision8.png`** (8×8 image-grid font, imported with Godot's `font_data_image` importer, 16×13 grid, Latin-1 plus some UI symbols). It is based on font8x8 (Daniel Hepper / Marcel Sondaar, IBM VGA fonts), which is **public domain**; ship `font8x8-LICENSE.txt` alongside it and list it in the licences dialog. It is also the first built-in bitmap font for the Text tool.
+- [x] **D-05 Fonts in `.pforge`:** a Text layer stores a **font reference plus a fallback**:
+  - Built-in fonts (the pixel font and Godot's default Sans) are stored by id.
+  - System fonts are stored by family name. If the font is missing on another machine, the layer keeps its last rasterized pixels and warns; it re-rasterizes with the default font only when the user edits the text.
+  - User TTF/OTF and BMFont files are **embedded** in the zip under `fonts/` (deduplicated by hash), so the document opens the same everywhere. The licence of the user's fonts is their responsibility; mention it in the Save dialog the first time.
+  - The last rasterized RG8 image of every Text layer is always saved, so the document looks right even when no font can be loaded.
+
+---
+
+## Reuse from TweenVision
+
+TweenVision (`../tweenvision`, MIT, same author, Godot 4.7, same static-typing rules) already has many of the pieces PixelForge needs. "Port" means copy, then adapt to PixelForge's model (RG8 instead of LA8, 256 colours at 8 bits per channel instead of 32 at 4 bits, PixelForge's naming). Check every ported file against Godot 4.8.
+
+| TweenVision file | Use in PixelForge | Task |
+| --- | --- | --- |
+| `addons/gdUnit4/`, `tools/run_tests.sh`, `tools/check_scripts.gd` | Test setup, headless runner, compile check of every script | M0-06, M0-07 |
+| `tests/unit/test_code_rules.gd` | Code rules: no `Variant` outside the JSON reader, no Nodes in the lower layers, layer dependencies | M0-05 |
+| `tests/support/golden.gd` | Golden-image comparisons (rasterizers, shader vs compositor) | M1-G, M3-G |
+| `project.godot` `[debug]` warnings set to error | Turns the typing rules into compile errors | M0-01 |
+| `core/io/json_reader.gd`, `json_writer.gd` | Typed, range-checked `document.json` I/O | M0-28, M0-29 |
+| `core/io/migration_chain.gd` | `.pforge` version upgrades | D-03 |
+| `core/io/movie_file.gd` | ZIP container pattern (entries, thumbnail) for `.pforge` | M0-28, M0-29 |
+| `core/engine/thumbnail.gd` | Document thumbnail | M0-28 |
+| `core/model/index_image.gd` | Indexed image helpers (switch from LA8 to RG8) | M0-09, M0-13 |
+| `core/view/indexed_canvas.gd` / `.gdshader`, `tools/check_palette_shader.gd` | Starting point for LayerView and the palette shader, plus a shader check against the palette | M0-15 to M0-17 |
+| `editor/command_stack.gd` | Undo/redo with a weight budget and saved-state tracking | M0-25, M0-26 |
+| `core/engine/scanline_rasterizer.gd` | Bresenham lines and scanline fill | M1-07, M1-11, M1-13 |
+| `core/engine/pattern_set.gd` | Ideas for dither and fill pattern tiles anchored to the canvas origin | M1-09 |
+| `core/engine/palette_cycler.gd`, `step_clock.gd`, `core/model/cycle_range.gd` | Reference for CycleRange and CycleClock. The GDD model differs (direction enum, Smooth mode, per layer, shader-based), so adapt rather than copy | M3-01, M3-02 |
+| `core/io/iff_form.gd`, `ilbm_reader.gd`, `tests/support/ilbm_builder.gd` | IFF chunk parser, ByteRun1, ILBM test builder. Extend from 5 to 8 bitplanes and add `CRNG`/`CCRT` and a writer | M5-06, M5-07 |
+| `core/io/color_picture.gd`, `picture_file.gd` | PNG/BMP/IFF picture loading into a colour table | M5-03, M5-08, M5-10 |
+| `core/export/gif_exporter.gd` | LZW GIF encoder (widen from 5-bit to 8-bit codes) | M5-05 |
+| `core/export/sprite_exporter.gd`, `exporter.gd`, `export_job.gd` | Sprite sheet + JSON, exporter base and background export job | M5-11 |
+| `core/io/palette_file.gd`, `editor/palette_editor.gd` | Palette file and palette-editing session patterns | M2-06, M2-17 to M2-20 |
+| `core/engine/text_font.gd`, `text_layout.gd`, `text_drawer.gd` | Text rasterizing through `TextServer`: glyphs are thresholded to 1-bit, with built-in plus system fonts, fallback for missing glyphs, and bold/italic | M4-12 to M4-17 |
+| `editor/clipboard.gd` | Clipboard pattern that outlives the document | M4-08 |
+| `ui/actions.gd` | Action registry with keys, for menus and shortcuts | M6-05, M6-06 |
+| `ui/app_settings.gd` | Preferences and recent files | M6-07, M6-11 |
+| `ui/autosave.gd` | Autosave every 120 s, keeps 5 copies, recovery marker | M6-09, M6-10 |
+| `ui/cursors.gd`, `ui/theme/app_theme.gd`, `ui/dialogs/licenses_dialog.gd` | Scaled cursors, theme recolouring, licences dialog | M6-07, M6-08, M6-16 |
+| `ui/dialogs/progress_dialog.gd`, `form_dialog.gd`, `number_dialog.gd` | Generic dialogs | M5, M6 |
+| `export_presets.cfg`, `tools/build_all.sh`, `packaging/` | Desktop export presets, build script, Linux `.desktop`/MIME, Windows file association | M6-13, M6-14 |
+
+---
+
+## M0 — Foundations
+
+### Project setup
+- [ ] **M0-01** Switch the renderer from Forward+ to **Compatibility** (`project.godot` currently has `"Forward Plus"`; GDD requires OpenGL 3.3 / ES 3.0). Copy TweenVision's `[debug]` settings that make untyped, inferred and unsafe declarations errors.
+- [ ] **M0-02** Remove the unneeded 3D physics setting (Jolt) and the untracked `new_script.gd` placeholder if not needed.
+- [ ] **M0-03** Window settings: 1280×720 minimum size, resizable, HiDPI-aware (`allow_hidpi`), stretch mode suited to an editor UI (`disabled` + manual UI scale rather than `canvas_items`).
+- [ ] **M0-04** Default texture filter = Nearest, mipmaps off, project-wide.
+- [ ] **M0-05** Create the folder layout (D-02), add `.gdignore` to `resources/`, and port `test_code_rules.gd` with PixelForge's layer table.
+- [ ] **M0-06** Copy `addons/gdUnit4` from TweenVision, enable the plugin, and confirm it works on Godot 4.8 (update GdUnit4 if not).
+- [ ] **M0-07** Port `tools/run_tests.sh` and `tools/check_scripts.gd` (import, compile every script, run tests headless, reports in `reports/`, non-zero exit on failure). Add `reports/` to `.gitignore`.
+
+### Document model
+- [ ] **M0-08** `Palette` resource: `PackedColorArray colors` (2–256), `name`, `locked`, `bit_depth` (3/4/6/8).
+- [ ] **M0-09** `Layer` model: `name`, `kind` (Pixel/Text/Reference), `visible`, `locked`, `alpha_lock`, `use_document_ranges`, `cycle_ranges: Array[CycleRange]` (max 8), `cycling_enabled`, `image: Image` (`FORMAT_RG8`, R = index, G = coverage 0/255).
+- [ ] **M0-10** `CycleRange` model: `start_index`, `end_index`, `speed` (0.1–60), `direction` (Forward/Reverse/Ping-pong), `mode` (Step/Smooth), `active`; validation/clamping.
+- [ ] **M0-11** `Document` model: size (8×8 to 1024×1024), PAR, preset id, palette(s), layers (max 32), document cycle ranges (max 8), background index, primary/secondary index, dirty flag, file path.
+- [ ] **M0-12** Signals on the model for changes (layer pixels changed + dirty rect, palette changed, layer list changed, ranges changed).
+- [ ] **M0-13** Pixel access helpers: `get_index(x,y)`, `get_coverage(x,y)`, `set_pixel(x,y,index,coverage)` respecting `locked` and `alpha_lock`.
+- [ ] **M0-14** Unit tests for the model (limits, validation, RG8 encoding).
+
+### Rendering
+- [ ] **M0-15** Palette GPU texture: 256×1 RGBA8 `ImageTexture` shared by all layer materials; rebuilt on any palette edit.
+- [ ] **M0-16** Layer shader (`canvas_item`) per the GDD sketch: RG8 sample, discard when coverage < 0.5, palette lookup via `texelFetch` (cycling uniforms present but zero in M0).
+- [ ] **M0-17** `LayerView` (`TextureRect`) with its own `ShaderMaterial` instance; uploads the RG8 `Image` to an `ImageTexture` on change (once per stroke segment, `update()` not recreate).
+- [ ] **M0-18** `CanvasView` node: child order = stacking order; syncs with the document's layer list.
+- [ ] **M0-19** Canvas checkerboard background for transparent areas.
+
+### Canvas navigation
+- [ ] **M0-20** Integer zoom 1×–32×; mouse wheel zooms around the cursor.
+- [ ] **M0-21** Pan with Space+drag and middle mouse.
+- [ ] **M0-22** Screen ↔ document coordinate conversion (accounting for zoom, pan and later PAR).
+
+### First tool, commands, undo
+- [ ] **M0-23** `Tool` base class / tool manager (input dispatch, primary = LMB, secondary = RMB, active tool switching by key).
+- [ ] **M0-24** Pencil 1 px with Bresenham interpolation between stroke samples (no gaps at speed).
+- [ ] **M0-25** Command pattern: `Command` base, `PixelCommand` storing dirty-rect bytes before/after, one command per stroke.
+- [ ] **M0-26** `UndoStack`: undo/redo, ≥100 steps, memory budget (default 256 MB) trimming oldest entries.
+- [ ] **M0-27** Ctrl/Cmd+Z, Ctrl/Cmd+Shift+Z (and Ctrl+Y) shortcuts.
+
+### Native file format
+- [ ] **M0-28** `.pforge` writer via `ZIPPacker`: `document.json`, palette data, raw RG8 layer bytes, cycle ranges, thumbnail PNG.
+- [ ] **M0-29** `.pforge` reader via `ZIPReader` with format-version check and error reporting.
+- [ ] **M0-30** New document dialog (presets + custom size) — minimal version; full preset list in M1/M2.
+- [ ] **M0-31** Minimal File menu: New, Open, Save, Save As.
+
+### Gate M0
+- [ ] **M0-G** Automated test: draw → save → reload → layers are byte-identical (and palette identical).
+
+---
+
+## M1 — Drawing tools
+
+### Canvas & resolutions (from GDD "Canvas & resolutions")
+- [ ] **M1-01** Full preset list (C64 multicolour/hires, ZX Spectrum, VGA 13h/Amiga NTSC, Amiga PAL, QVGA, 16:9 low, EGA/CGA hires, Amiga hires interlaced, VGA, 16:9 medium, SVGA/XGA) with sizes, PAR and Low/Medium group.
+- [ ] **M1-02** Aspect correction: stretch one axis on screen by PAR; on by default for non-square presets; toggle in View menu.
+- [ ] **M1-03** Pixel grid (visible from 4× zoom).
+- [ ] **M1-04** Cell grid: 8×8, 4×8, 16×16, custom; toggle and colour.
+- [ ] **M1-05** Canvas ops: resize with anchor (9-point), flip H/V, rotate 90° CW/CCW (whole document), all undoable. (Crop to selection lands in M4.)
+- [ ] **M1-06** Tile mode: strokes wrap at canvas edges; 3×3 repeated preview.
+
+### Raster services (pure GDScript, unit-tested)
+- [ ] **M1-07** Bresenham line rasterizer.
+- [ ] **M1-08** Brush shapes: square, round, diamond, sizes 1–32; 1-bit stamps cached per size and shape.
+- [ ] **M1-09** Dither patterns: checker, Bayer 2×2, Bayer 4×4 (mix primary/secondary); spray style.
+- [ ] **M1-10** Pixel-perfect filter for 1 px strokes (remove L-shaped corners).
+- [ ] **M1-11** Rectangle rasterizer: outline, filled, filled + outline in secondary; line width = brush size.
+- [ ] **M1-12** Ellipse rasterizer: Zingl's bounding-box integer algorithm (handles even sizes), outline/filled, line width = brush size.
+- [ ] **M1-13** Scanline flood fill: contiguous and global.
+- [ ] **M1-14** Range gradient fill: dithered linear and radial gradient across a palette range.
+- [ ] **M1-15** Symmetry transform: horizontal, vertical, both, around a movable axis.
+- [ ] **M1-16** Wrap-around coordinate mapping for tile mode.
+
+### Tools
+- [ ] **M1-17** Pencil (B): size, shape, style (solid / ordered dither / spray), pixel-perfect.
+- [ ] **M1-18** Line (L): brush size/shape/style; Shift snaps to H, V, 1:1, 1:2, 1:3; live preview overlay.
+- [ ] **M1-19** Box (R): outline / filled / filled+outline; Shift = square, Alt = from centre.
+- [ ] **M1-20** Ellipse (O): outline / filled; Shift = circle, Alt = from centre.
+- [ ] **M1-21** Fill (G): solid, dither pattern, range gradient; contiguous/global.
+- [ ] **M1-22** Eraser (E): Pencil size/shape options; "erase only primary index"; sets coverage to 0.
+- [ ] **M1-23** Eyedropper (I, or Alt held with any tool): LMB → primary, RMB → secondary; raw index only.
+- [ ] **M1-24** All tools respect layer lock, alpha lock (and the selection mask once M4 lands).
+- [ ] **M1-25** Symmetry applies to Pencil, Line, Eraser, Box, Ellipse, Fill; movable axis handle on canvas.
+- [ ] **M1-26** Tool options panel per tool (left dock, below toolbox).
+- [ ] **M1-27** Brush cursor outline on canvas showing size/shape.
+
+### Gate M1
+- [ ] **M1-G** Unit tests for every rasterizer (line, brushes, dither, pixel-perfect, box, ellipse incl. even sizes, flood fill, range gradient, symmetry, wrap) pass.
+
+---
+
+## M2 — Layers & palette
+
+### Layers
+- [ ] **M2-01** Layer operations: add, duplicate, delete, reorder (drag), merge down, flatten visible, rename — all undoable.
+- [ ] **M2-02** 32-layer limit with UI feedback.
+- [ ] **M2-03** Layers panel: visibility, lock, alpha lock, cycling switch; Alt-click visibility = solo.
+- [ ] **M2-04** Reference layer: load truecolour image, display-only opacity slider, never exported, tools cannot paint on it.
+- [ ] **M2-05** Layer thumbnails in the panel.
+
+### Palette core
+- [ ] **M2-06** Palette editor: edit entry in RGB, HSV and hex; respects `locked`.
+- [ ] **M2-07** Bit-depth snapping (3/4/6/8 bits per channel) on edits.
+- [ ] **M2-08** Swap/move entries: **reorder only** vs **reorder and remap** (remap updates every layer's indices).
+- [ ] **M2-09** Gradient spread between two entries (RGB and OKLab interpolation).
+- [ ] **M2-10** Find unused entries; merge duplicates (with remap); sort by hue or luminance (with remap).
+- [ ] **M2-11** Resize palette (2–256 entries).
+- [ ] **M2-12** All palette edits are undoable commands.
+- [ ] **M2-13** OKLab conversion utilities (shared with quantizer in M5) + tests.
+
+### Ramp editor
+- [ ] **M2-14** Ramp editor: base colour, step count, hue shift per step (warm highlights / cool shadows), write into a run of entries; preview.
+
+### Built-in palettes
+- [ ] **M2-15** Data files for: Game Boy (4), CGA mode 4 palette 1 high (4), ZX Spectrum (16), C64 Pepto (16), C64 Colodore (16), EGA default (16), PICO-8 (16), DB16, DB32, Amstrad CPC (27), NES 2C02 usable (54), VGA default mode 13h (256).
+- [ ] **M2-16** Palette chooser in New Document and Palette menu; C64 variant chosen per document.
+
+### Palette files
+- [ ] **M2-17** Import/export JASC `.pal`.
+- [ ] **M2-18** Import/export GIMP `.gpl`.
+- [ ] **M2-19** Import/export Lospec `.hex`.
+- [ ] **M2-20** Import/export Adobe `.act`.
+- [ ] **M2-21** "Palette from image" (uses quantizer; may be finished in M5).
+- [ ] **M2-22** Unit tests for each palette codec (round trip).
+
+### Palette strip (bottom dock)
+- [ ] **M2-23** Palette strip with all swatches; LMB sets primary, RMB sets secondary; primary/secondary swatch display; swap key (X).
+
+---
+
+## M3 — Palette animation (colour cycling)
+
+### Core
+- [ ] **M3-01** `CycleClock` autoload: owns document time `t`; play, pause, step frame, scrub.
+- [ ] **M3-02** `compute_offset(r, t)` exactly per the GDD (Forward, Reverse, Ping-pong) + unit tests.
+- [ ] **M3-03** Smooth mode: next-step offset and fractional part of `t * speed`; Step mode passes fraction 0.
+- [ ] **M3-04** Per-frame push of `range_count`, `range_start/end/offset/next_offset/frac` uniforms to each LayerView; shader never uses `TIME`.
+- [ ] **M3-05** Resolve effective ranges per layer: document ranges vs own ranges (`use_document_ranges`), skip inactive, respect `cycling_enabled` and the global toggle.
+- [ ] **M3-06** Overlap rule: first range wins; detect overlaps for the editor.
+- [ ] **M3-07** Loop length: `len/speed` (ping-pong `2(len−1)/speed`); document loop = LCM of active ranges, capped at 600 frames with a warning.
+
+### Palette blending (time of day)
+- [ ] **M3-08** Multiple named palettes per document (e.g. Day, Dusk, Night) on a blend timeline.
+- [ ] **M3-09** `CycleClock` computes current/next palette + blend factor; shader mixes `palette_a`/`palette_b`.
+- [ ] **M3-10** Blend timeline editor UI.
+
+### Editor UI
+- [ ] **M3-11** Cycle-range editor (right dock) for the selected layer and for the document set; add/remove (max 8), fields, mode, active; overlap flag.
+- [ ] **M3-12** Range brackets over the palette strip; drag bracket ends to edit.
+- [ ] **M3-13** Tab toggles cycling for the whole document; per-layer switch in the layers panel.
+- [ ] **M3-14** Playback controls (bottom): play, pause, step, scrub slider, current time / loop length.
+- [ ] **M3-15** Drawing while cycling: tools always write/pick raw indices (test with eyedropper).
+
+### CPU compositor
+- [ ] **M3-16** CPU export compositor: evaluates each layer's cycle offsets (and palette blend) at time `t`, composites visible non-Reference layers → RGBA or indexed image; must match the shader exactly.
+- [ ] **M3-17** Tests comparing compositor output to expected frames for each direction and mode.
+
+### Gate M3
+- [ ] **M3-G** Pause and scrub show frames identical to playback at the same `t` (automated capture comparison of viewport vs compositor).
+
+---
+
+## M4 — Selection, brushes & text
+
+### Selection
+- [ ] **M4-01** 1-bit selection mask model; marching-ants display.
+- [ ] **M4-02** Select by colour (W): contiguous/global, tolerance in index steps (0 = exact, ±n); Shift add, Alt subtract, Shift+Alt intersect.
+- [ ] **M4-03** Select all / deselect / invert.
+- [ ] **M4-04** All tools clip to the selection mask.
+- [ ] **M4-05** Floating selection: move lifts pixels; commit / cancel.
+- [ ] **M4-06** Selection actions: cut, copy, paste (as floating), delete, fill, replace index, flip, rotate 90°.
+- [ ] **M4-07** Crop document to selection.
+- [ ] **M4-08** Internal clipboard (indices + coverage) and system clipboard image export (RGBA).
+
+### Custom brush
+- [ ] **M4-09** "Make brush" from selection (keeps transparent pixels) → stamp.
+- [ ] **M4-10** Brush transforms: flip H/V, rotate 90°, double / halve size.
+- [ ] **M4-11** Custom brush usable by Pencil, Line, Box, Ellipse.
+
+### Text
+- [ ] **M4-12** Font sources: built-in pixel font (D-04) and Godot Sans, system fonts, user TTF/OTF, BMFont `.fnt`, image-grid bitmap font. Embed user font files in `.pforge` (D-05).
+- [ ] **M4-13** Disable antialiasing, hinting, subpixel positioning on fonts.
+- [ ] **M4-14** Text rasterizer: coverage ≥ 50% → primary index, nothing else written. **Design note:** the GDD says to render in a `SubViewport` and read it back with `get_image()`. TweenVision's `TextFont` instead reads glyphs straight from `TextServer` and thresholds them on the CPU. That needs no scene and no GPU round trip, so it runs in headless tests and fits the layering rule. Recommended: port TweenVision's approach and update the GDD.
+- [ ] **M4-14b** Missing-font handling: keep the stored pixels, show a warning, and fall back to the default font when the text is edited.
+- [ ] **M4-15** Text tool (T): font, size px, letter/line spacing, optional outline in secondary; on-canvas text overlay while editing.
+- [ ] **M4-16** Output mode: rasterize on Enter, or create a Text layer.
+- [ ] **M4-17** Text layer: stores string, font, size, spacing, position; re-rasterizes on change; convert to Pixel layer.
+- [ ] **M4-18** Tests for flood-fill selection, tolerance, mask ops and brush transforms.
+
+---
+
+## M5 — Import & export
+
+### Codecs (custom, unit-tested)
+- [ ] **M5-01** PNG indexed reader: parse chunks, `PLTE`, `tRNS`, keep palette order; zlib via `PackedByteArray.decompress` (DEFLATE).
+- [ ] **M5-02** PNG indexed writer: `PLTE` + `tRNS`, CRC32, zlib stream; test header meets PNG requirements.
+- [ ] **M5-03** PNG RGBA import (via `Image.load`, then quantize) and export flattened or per layer (`save_png`).
+- [ ] **M5-04** GIF LZW decoder: first frame or all frames.
+- [ ] **M5-05** GIF LZW encoder: static, and animated with cycling baked (frames from compositor, loop length + cap).
+- [ ] **M5-06** ILBM/IFF reader: `BMHD`, `CMAP`, `BODY` (ByteRun1), `CRNG` / `CCRT` → document ranges.
+- [ ] **M5-07** ILBM/IFF writer with `CRNG`; warn and offer to bake when layer ranges are incompatible.
+- [ ] **M5-08** BMP 8-bit reader/writer.
+- [ ] **M5-09** PCX 8-bit reader/writer (RLE).
+- [ ] **M5-10** JPG, WebP, TGA import via `Image.load` + quantize.
+- [ ] **M5-11** Sprite-sheet export: cycle frames as PNG strip or grid.
+
+### Quantizing & truecolour import
+- [ ] **M5-12** Nearest-colour mapping in OKLab.
+- [ ] **M5-13** Dithering: none, ordered (Bayer 4×4), Floyd–Steinberg.
+- [ ] **M5-14** Median cut to N colours (2–256), optionally keeping locked entries.
+- [ ] **M5-15** Truecolour import dialog: mode, dithering, live before/after preview, new document or new layer.
+
+### Export behaviour
+- [ ] **M5-16** Transparency fill warning with fill-index picker (default: background index) for BMP, PCX, Spectrum/C64, and GIF/indexed PNG when all 256 entries are used.
+- [ ] **M5-17** Smooth ranges export as Step, palette blending exports a chosen palette or baked frames — each with a warning.
+- [ ] **M5-18** Reference layers excluded from all exports.
+
+### Godot asset export
+- [ ] **M5-19** Write index texture (RG8 PNG), each palette as 256×1 PNG, the layer shader, a `.tres` ShaderMaterial with cycle ranges, and a small `CycleClock` script; verify it animates in a sample Godot project.
+
+### Gate M5
+- [ ] **M5-G** Every format round-trips through the app without changing a pixel or palette entry (automated tests per format).
+
+---
+
+## M6 — Polish & release
+
+### UI shell (can start earlier; finalised here)
+- [ ] **M6-01** Main window layout: top menu bar (File, Edit, Image, Layer, Palette, Select, View, Help); left toolbox (two icon columns) + options; centre canvas; right layers + cycle editor + 1× preview; bottom palette strip + playback; status bar.
+- [ ] **M6-02** 1× preview window with aspect correction (always corrected).
+- [ ] **M6-03** Status bar: cursor x,y, index and RGB under cursor, zoom, selection size.
+- [ ] **M6-04** Tool icons (pixel art).
+
+### Shortcuts & preferences
+- [ ] **M6-05** Action registry: every action has an id and a rebindable shortcut.
+- [ ] **M6-06** Shortcut editor with conflict detection; save to `user://`.
+- [ ] **M6-07** Preferences: UI scale 100–200%, dark theme (default), optional pixel UI font, undo memory budget, autosave interval, grid colours.
+- [ ] **M6-08** Dark theme resource.
+
+### Safety
+- [ ] **M6-09** Autosave to `user://autosave/` every 2 minutes.
+- [ ] **M6-10** Crash recovery on start (offer to restore autosaves).
+- [ ] **M6-11** Recent files list.
+- [ ] **M6-12** Confirmation before closing unsaved documents (window close + New/Open).
+
+### Release
+- [ ] **M6-13** Export presets for Windows, Linux, macOS (Compatibility renderer).
+- [ ] **M6-14** macOS signing/notarization plan; app icons per platform.
+- [ ] **M6-15** Performance check: 1024×1024, 32 layers, stroke latency and memory (~19 MB at 640×480×32).
+- [ ] **M6-16** User documentation / Help menu (shortcuts list, about).
+- [ ] **M6-17** Licences dialog (port from TweenVision): PixelForge licence, Godot and its third-party licences, font8x8 public-domain notice, GdUnit4 is dev-only and not shipped.
+
+---
+
+## M7 — Retro targets (after v1)
+
+### Framework
+- [ ] **M7-01** Target profile plug-in module interface: resolution, locked palette, per-cell rules, native exporters.
+- [ ] **M7-02** Clash overlay: outline offending cells in red while drawing.
+- [ ] **M7-03** Strict mode: tools refuse writes that break the current cell.
+- [ ] **M7-04** Auto-fix: best colours per cell by pixel count, remap rest to nearest allowed.
+- [ ] **M7-05** Attribute view framework.
+
+### ZX Spectrum (first)
+- [ ] **M7-06** Profile: 256×192, 8×8 cells, 1 ink + 1 paper, shared BRIGHT bit.
+- [ ] **M7-07** FLASH attribute: swap ink/paper every 16 frames, driven by `CycleClock`.
+- [ ] **M7-08** Attribute view/editor (ink/paper/bright/flash).
+- [ ] **M7-09** `.scr` import/export (6,912 bytes: 6,144 bitmap + 768 attributes) + round-trip test.
+
+### C64
+- [ ] **M7-10** Hires bitmap profile: 320×200, 8×8 cell 2 of 16 colours; Art Studio export (bitmap + screen RAM).
+- [ ] **M7-11** Multicolour bitmap profile: 160×200 double-wide, 4×8 cell 3 free + 1 global background; Koala export (10,003 bytes).
+- [ ] **M7-12** Sprite profile: 24×21 hires / 12×21 multicolour; 64-byte sprite blocks.
+- [ ] **M7-13** Screen RAM / colour RAM attribute view.
+- [ ] **M7-14** Emulator round-trip verification procedure (documented).
+
+---
+
+## Later (deferred in GDD)
+
+- [ ] **L-01** Frame animation with onion skin.
+- [ ] **L-02** CRT preview shader (preview window only).
+- [ ] **L-03** Deluxe Paint keymap preset.
+- [ ] **L-04** Reduce colours (remove N entries, remap to nearest kept).
+- [ ] **L-05** Headless batch export (`.pforge` → PNG/GIF from command line).
+- [ ] **L-06** Lospec palette browser.
+- [ ] **L-07** Further target profiles: Amstrad CPC, MSX, Amiga OCS.

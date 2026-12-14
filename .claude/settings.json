@@ -4,7 +4,11 @@
   },
   "permissions": {
     "allow": [
-      "Bash(\"/Users/walterpalladino/prg/Godot_v4.8-stable_macos.arm64.app/Contents/MacOS/Godot\" --version)"
+      "Bash(\"/Users/walterpalladino/prg/Godot_v4.8-stable_macos.arm64.app/Contents/MacOS/Godot\" --version)",
+      "Read(//Users/walterpalladino/prg/godot-ws/tweenvision/**)"
+    ],
+    "additionalDirectories": [
+      "/Users/walterpalladino/prg/godot-ws/tweenvision"
     ]
   }
 }
