@@ -2,7 +2,8 @@ class_name LayerRow
 extends PanelContainer
 ## One layer in the layers panel: visibility, lock, alpha lock and cycling
 ## switches, a thumbnail and the name; for Reference layers, an opacity slider.
-## Icons replace the letter buttons with the UI theme (M6).
+## The switches are pixel icons; the active row takes the theme's selected look
+## (ItemList's "selected" box and text colour), so it follows the UI theme.
 ##
 ## The switches write the layer at once (they are not undo steps). Clicks, drags,
 ## renames and the visibility button go to the panel through signals.
@@ -14,8 +15,6 @@ signal visibility_clicked(row: LayerRow, alt: bool)
 signal rename_submitted(row: LayerRow, new_name: String)
 
 const THUMBNAIL_BOX: Vector2i = Vector2i(36, 36)
-const ACTIVE_COLOR: Color = Color(0.3, 0.45, 0.7, 0.55)
-const DROP_COLOR: Color = Color(1.0, 0.8, 0.2, 0.9)
 
 var layer: Layer:
 	get:
@@ -33,6 +32,8 @@ var _name: Label = Label.new()
 var _name_edit: LineEdit = LineEdit.new()
 var _opacity: HSlider = HSlider.new()
 var _style: StyleBoxFlat = StyleBoxFlat.new()
+var _active: bool = false
+var _applying: bool = false
 var _alt_down: bool = false
 var _drop_line: int = 0
 
@@ -51,14 +52,14 @@ func _init(shown: Layer) -> void:
 	line.mouse_filter = Control.MOUSE_FILTER_PASS
 	column.add_child(line)
 
-	_add_switch(line, _eye, "Eye", "V", "Visible (Alt-click: show only this layer)")
+	_add_switch(line, _eye, "Eye", &"eye", "Visible (Alt-click: show only this layer)")
 	_eye.gui_input.connect(_on_eye_input)
 	_eye.pressed.connect(func() -> void: visibility_clicked.emit(self, _alt_down))
-	_add_switch(line, _lock, "Lock", "L", "Locked: no edits")
+	_add_switch(line, _lock, "Lock", &"lock", "Locked: no edits")
 	_lock.toggled.connect(func(on: bool) -> void: _layer.locked = on)
-	_add_switch(line, _alpha_lock, "AlphaLock", "A", "Alpha lock: paint only on opaque pixels")
+	_add_switch(line, _alpha_lock, "AlphaLock", &"alpha_lock", "Alpha lock: paint only on opaque pixels")
 	_alpha_lock.toggled.connect(func(on: bool) -> void: _layer.alpha_lock = on)
-	_add_switch(line, _cycling, "Cycling", "C", "Colour cycling on this layer")
+	_add_switch(line, _cycling, "Cycling", &"cycling", "Colour cycling on this layer")
 	_cycling.toggled.connect(func(on: bool) -> void: _layer.cycling_enabled = on)
 
 	_thumbnail.name = "Thumbnail"
@@ -121,7 +122,12 @@ func get_thumbnail() -> Image:
 
 
 func set_active(on: bool) -> void:
-	_style.bg_color = ACTIVE_COLOR if on else Color.TRANSPARENT
+	_active = on
+	_apply_active()
+
+
+func is_active() -> bool:
+	return _active
 
 
 ## Marks where a dragged layer would land: -1 above this row, 1 below, 0 none.
@@ -153,19 +159,38 @@ func _gui_input(event: InputEvent) -> void:
 		row_input.emit(self, event)
 
 
+func _notification(what: int) -> void:
+	# Setting the overrides below sends this again: skip that echo.
+	if what == NOTIFICATION_THEME_CHANGED and not _applying:
+		_apply_active()
+
+
 func _draw() -> void:
 	if _drop_line != 0:
 		var y: float = 0.0 if _drop_line < 0 else size.y
-		draw_line(Vector2(0.0, y), Vector2(size.x, y), DROP_COLOR, 2.0)
+		draw_line(Vector2(0.0, y), Vector2(size.x, y), get_theme_color(&"font_color", &"Label"), 2.0)
 
 
-func _add_switch(line: HBoxContainer, button: Button, button_name: String, letter: String, tip: String) -> void:
+## The selected look of the theme, or a clear row; the name takes the matching ink.
+func _apply_active() -> void:
+	_applying = true
+	if _active and has_theme_stylebox(&"selected", &"ItemList"):
+		add_theme_stylebox_override(&"panel", get_theme_stylebox(&"selected", &"ItemList"))
+		_name.add_theme_color_override(&"font_color", get_theme_color(&"font_selected_color", &"ItemList"))
+	else:
+		add_theme_stylebox_override(&"panel", _style)
+		_name.remove_theme_color_override(&"font_color")
+	_applying = false
+
+
+func _add_switch(line: HBoxContainer, button: Button, button_name: String, icon_id: StringName, tip: String) -> void:
 	button.name = button_name
-	button.text = letter
+	button.icon = AppTheme.icon(icon_id)
+	button.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	button.tooltip_text = tip
 	button.toggle_mode = true
 	button.focus_mode = Control.FOCUS_NONE
-	button.custom_minimum_size = Vector2(22.0, 0.0)
+	button.custom_minimum_size = Vector2(16.0, 0.0)
 	line.add_child(button)
 
 

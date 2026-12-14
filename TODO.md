@@ -37,6 +37,12 @@ Task IDs (`M1-07`) are for cross-referencing in commits and issues.
   - System fonts are stored by family name. If the font is missing on another machine, the layer keeps its last rasterized pixels and warns; it re-rasterizes with the default font only when the user edits the text.
   - User TTF/OTF and BMFont files are **embedded** in the zip under `fonts/` (deduplicated by hash), so the document opens the same everywhere. The licence of the user's fonts is their responsibility; mention it in the Save dialog the first time.
   - The last rasterized RG8 image of every Text layer is always saved, so the document looks right even when no font can be loaded.
+- [x] **D-06 Look: Amiga-era retro theme, inspired by Deluxe Paint** (reference screenshots in `resources/deluxe_paint/`). Decided 2026-12-14:
+  - The retro theme is the **default**; the dark theme stays as an option in Preferences.
+  - **Keep PixelForge's docks** (toolbox and options left, layers and cycle editor right, palette strip and playback at the bottom), restyled; do not move to Deluxe Paint's single right-hand column.
+  - Style: light grey menu and title bars, black workspace around the canvas, 1-px black outlines with light/dark edges, square corners, no gradients, the pixel UI font (D-04) at whole-number scales, inverted highlight for the selected tool and menu item, 1-bit pixel-art icons.
+  - Icons and art are **our own**, drawn in that spirit; nothing is copied from Deluxe Paint (names, icons, fonts or screens).
+  - Done in its own section (Retro look, below) **before the M3 editor UI**, so the many new panels of M3–M4 are built in the final style instead of being restyled later.
 
 ---
 
@@ -220,6 +226,19 @@ TweenVision (`../tweenvision`, MIT, same author, Godot 4.7, same static-typing r
 - [x] **M3-06** Overlap rule: first range wins; detect overlaps for the editor.
 - [x] **M3-07** Loop length: `len/speed` (ping-pong `2(len−1)/speed`); document loop = LCM of active ranges, capped at 600 frames with a warning.
 
+### Retro look (D-06; before the editor UI)
+- [x] **M3-L1** App theme in code (port TweenVision's `ui/theme/app_theme.gd` pattern): light grey bars, black workspace, 1-px black outlines with light/dark bevel edges, square corners, no gradients, pixel UI font at whole-number scales; applied to the whole window and every dialog. No colours hard-coded outside the theme.
+  - Done: `ui/theme/app_theme.gd` + `ui/theme/retro.tres` (ported from TweenVision, MIT), set on MainScreen so every dialog and menu inherits it; Retro default, Dark built from the same code. Flat 1-px outlines, no bevels yet. Hard-coded colours left on purpose: canvas overlays and the swatch/palette-grid markers, which sit over any colour and need fixed black-and-white contrast.
+- [x] **M3-L2** Pixel-art icons (own art, 1-bit, 16×16 drawn at whole-number scales) for the current tools (pencil, line, box, ellipse, fill, eraser, eyedropper) and for symmetry, tile mode, undo and the layer buttons; toolbox as two icon columns with tooltips; selected tool shown inverted.
+  - Done: `tools/make_icons.py` draws the art into `assets/icons/ui/` (tools 16×16; switches, layer buttons, symmetry, anchors, swap, move 12×10); `AppTheme.icon(id)` loads them. Undo and tile mode have no buttons yet (menu items only): their icons come with M6-04.
+- [x] **M3-L3** Restyle the custom-drawn widgets to match: palette strip (1-px black gaps, primary/secondary pair), colour-pair swap button, layer rows and their V/L/A/C toggles, tool option rows, gradient guide and symmetry handles, brush cursor.
+  - Done: palette strip with dark 1-px gaps and swap icon, layer rows (icon switches, active row uses the theme's selected look), symmetry options with icons. Gradient guide, symmetry handles and brush cursor keep their fixed high-contrast colours (they sit over artwork).
+- [x] **M3-L4** Restyle the menu bar and dialogs (New Document, Palette editor, Ramp, Palette from Image, resize, cell size): text menus with inverted highlight, outlined buttons, retro sliders and option buttons.
+  - Done: menu bar in a full-width Strip; ColorPicker shrunk through theme constants so the palette editor fits 640×360; status labels use theme text; palette-editor move and resize-anchor buttons use icons (the font has no arrow glyphs).
+- [x] **M3-L5** Check: screenshots of the main screen and every dialog at 100% and 200% UI scale, reviewed against `resources/deluxe_paint/`; a test that every built control takes the app theme (no stray default styles).
+  - Done: screenshots of the main screen and all six dialogs at 100% and 200%; `tests/unit/test_app_theme.gd` (10) checks every built control takes the theme, icons are present, and every label/button/option text has glyphs in the pixel font.
+- [ ] **M3-L6** Review bevels (wanted; not urgent): the theme now uses flat 1-px black outlines. Try Deluxe Paint-style light top/left and dark bottom/right edges on buttons, panels and fields (pressed state inverts the bevel), in both Retro and Dark; compare against `resources/deluxe_paint/` and keep it only if it reads better at 100% and 200%.
+
 ### Palette blending (time of day)
 - [ ] **M3-08** Multiple named palettes per document (e.g. Day, Dusk, Night) on a blend timeline.
 - [ ] **M3-09** `CycleClock` computes current/next palette + blend factor; shader mixes `palette_a`/`palette_b`.
@@ -310,13 +329,13 @@ TweenVision (`../tweenvision`, MIT, same author, Godot 4.7, same static-typing r
 - [ ] **M6-01** Main window layout: top menu bar (File, Edit, Image, Layer, Palette, Select, View, Help); left toolbox (two icon columns) + options; centre canvas; right layers + cycle editor + 1× preview; bottom palette strip + playback; status bar.
 - [ ] **M6-02** 1× preview window with aspect correction (always corrected).
 - [ ] **M6-03** Status bar: cursor x,y, index and RGB under cursor, zoom, selection size.
-- [ ] **M6-04** Tool icons (pixel art).
+- [ ] **M6-04** Icons for the tools and buttons added after the retro look (selection, custom brush, text, cycle editor, playback), in the M3-L2 style.
 
 ### Shortcuts & preferences
 - [ ] **M6-05** Action registry: every action has an id and a rebindable shortcut.
 - [ ] **M6-06** Shortcut editor with conflict detection; save to `user://`.
-- [ ] **M6-07** Preferences: UI scale 100–200%, dark theme (default), optional pixel UI font, undo memory budget, autosave interval, grid colours.
-- [ ] **M6-08** Dark theme resource.
+- [ ] **M6-07** Preferences: UI scale 100–200%, theme (retro by default, D-06, or dark), optional pixel UI font, undo memory budget, autosave interval, grid colours.
+- [ ] **M6-08** Dark theme as the alternative to the retro theme, built from the same theme code.
 
 ### Safety
 - [ ] **M6-09** Autosave to `user://autosave/` every 2 minutes.

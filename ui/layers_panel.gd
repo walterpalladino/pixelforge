@@ -130,7 +130,10 @@ func row_at(global_point: Vector2) -> LayerRow:
 func _add_button(bar: HFlowContainer, id: StringName, text: String, tip: String, action: Callable) -> void:
 	var button: Button = Button.new()
 	button.name = String(id)
-	button.text = text
+	# The pixel icon when there is one; the short label otherwise.
+	button.icon = AppTheme.icon(StringName("layer_" + String(id)))
+	if button.icon == null:
+		button.text = text
 	button.tooltip_text = tip
 	button.focus_mode = Control.FOCUS_NONE
 	button.pressed.connect(action)

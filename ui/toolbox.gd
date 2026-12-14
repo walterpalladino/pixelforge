@@ -1,7 +1,8 @@
 class_name Toolbox
 extends GridContainer
 ## The tool buttons, in two columns. One button per tool, pressed for the active
-## tool; the tooltip names the tool and its key. Icons come with the UI theme (M6).
+## tool; the tooltip names the tool and its key. Each button shows the tool's
+## pixel icon (assets/icons/ui/<id>.png), or its label when there is none.
 
 var _tools: ToolManager = null
 var _buttons: Dictionary[StringName, Button] = {}
@@ -25,7 +26,11 @@ func set_tools(tools: ToolManager) -> void:
 	for tool: Tool in tools.get_tools():
 		var button: Button = Button.new()
 		button.name = String(tool.id)
-		button.text = tool.label
+		button.icon = AppTheme.icon(tool.id)
+		if button.icon != null:
+			button.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		else:
+			button.text = tool.label
 		button.tooltip_text = "%s (%s)" % [tool.label, OS.get_keycode_string(tool.key)]
 		button.toggle_mode = true
 		button.button_group = _group

@@ -4,7 +4,9 @@ extends ConfirmationDialog
 
 signal resize_requested(size: Vector2i, anchor: Vector2i)
 
-const ARROWS: Array[String] = ["↖", "↑", "↗", "←", "•", "→", "↙", "↓", "↘"]
+## The anchor buttons' pixel icons, row by row from the top left.
+const ANCHOR_ICONS: Array[StringName] = [&"anchor_nw", &"anchor_n", &"anchor_ne", &"anchor_w", &"anchor_c",
+	&"anchor_e", &"anchor_sw", &"anchor_s", &"anchor_se"]
 
 var _width: SpinBox = SpinBox.new()
 var _height: SpinBox = SpinBox.new()
@@ -36,10 +38,11 @@ func _init() -> void:
 	grid.columns = 3
 	for at: int in 9:
 		var button: Button = Button.new()
-		button.text = ARROWS[at]
+		button.icon = AppTheme.icon(ANCHOR_ICONS[at])
+		button.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		button.toggle_mode = true
 		button.button_group = _anchor_group
-		button.custom_minimum_size = Vector2(32, 32)
+		button.custom_minimum_size = Vector2(20, 20)
 		_anchors.append(button)
 		grid.add_child(button)
 	column.add_child(grid)

@@ -62,8 +62,8 @@ func _init() -> void:
 	_remap.tooltip_text = "On: pixels follow their colour, the picture looks the same.\n" \
 		+ "Off: pixels keep their index, so the picture changes."
 	order.add_child(_remap)
-	_add_button(order, &"move_left", "◀", "Move the entry left", func() -> void: _move_selected(-1))
-	_add_button(order, &"move_right", "▶", "Move the entry right", func() -> void: _move_selected(1))
+	_add_button(order, &"move_left", "", "Move the entry left", func() -> void: _move_selected(-1))
+	_add_button(order, &"move_right", "", "Move the entry right", func() -> void: _move_selected(1))
 	_add_button(order, &"swap", "Swap", "Swap the two ends of the range", _swap_range_ends)
 
 	var spread: HBoxContainer = _row(left)
@@ -108,7 +108,6 @@ func _init() -> void:
 	_locked.toggled.connect(func(on: bool) -> void: _session.set_palette_locked(on))
 	left.add_child(_locked)
 	_status.name = "Status"
-	_status.add_theme_color_override("font_color", Color(1.0, 0.75, 0.4))
 	left.add_child(_status)
 
 	_picker.edit_alpha = false
@@ -265,6 +264,8 @@ func _add_button(row: HBoxContainer, id: StringName, text: String, tip: String, 
 	var button: Button = Button.new()
 	button.name = String(id)
 	button.text = text
+	if text.is_empty():
+		button.icon = AppTheme.icon(id)
 	button.tooltip_text = tip
 	button.pressed.connect(action)
 	row.add_child(button)

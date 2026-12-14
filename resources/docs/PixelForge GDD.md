@@ -301,7 +301,7 @@ One main window with fixed docks around a central canvas; every action has a reb
 - Autosave to `user://autosave/` every 2 minutes, plus crash recovery on start.
 - Recent files list; confirmation before closing unsaved documents.
 
-**Look:** dark theme by default, UI scale 100–200%, optional pixel UI font.
+**Look:** an Amiga-era retro theme by default, in the spirit of Deluxe Paint (light grey bars, black workspace, 1-px outlines, pixel font and 1-bit pixel-art icons, all our own art); a dark theme as an option; UI scale 100–200%.
 
 ## Architecture
 

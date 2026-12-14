@@ -97,7 +97,6 @@ func _init() -> void:
 	_write.pressed.connect(write)
 	column.add_child(_write)
 	_status.name = "Status"
-	_status.add_theme_color_override("font_color", Color(1.0, 0.75, 0.4))
 	column.add_child(_status)
 
 

@@ -281,6 +281,8 @@ static func ink_for(button: MouseButton) -> Tool.Ink:
 
 
 func _build() -> void:
+	# Dialogs and menus are children, so they take the theme too.
+	theme = AppTheme.named(AppTheme.DEFAULT)
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	var column: VBoxContainer = VBoxContainer.new()
 	column.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -300,7 +302,12 @@ func _build() -> void:
 	_build_layer_menu()
 	_build_palette_menu()
 	_build_view_menu()
-	column.add_child(_menu_bar)
+	# The bar spans the window, so the menu colour runs the full width.
+	var menu_strip: PanelContainer = PanelContainer.new()
+	menu_strip.name = "MenuStrip"
+	menu_strip.theme_type_variation = &"Strip"
+	menu_strip.add_child(_menu_bar)
+	column.add_child(menu_strip)
 
 	var body: HBoxContainer = HBoxContainer.new()
 	body.name = "Body"

@@ -7,6 +7,8 @@ extends VBoxContainer
 signal option_changed
 
 const SYMMETRY_NAMES: PackedStringArray = ["Off", "Horizontal", "Vertical", "Both"]
+const SYMMETRY_ICONS: Array[StringName] = [&"symmetry_none", &"symmetry_horizontal", &"symmetry_vertical",
+	&"symmetry_both"]
 
 var _session: EditorSession = null
 ## The options shown, in row order.
@@ -30,7 +32,7 @@ func _init() -> void:
 	_symmetry_box.add_child(HSeparator.new())
 	_symmetry_box.add_child(_labelled("Symmetry", _symmetry_mode))
 	for at: int in SYMMETRY_NAMES.size():
-		_symmetry_mode.add_item(SYMMETRY_NAMES[at], at)
+		_symmetry_mode.add_icon_item(AppTheme.icon(SYMMETRY_ICONS[at]), SYMMETRY_NAMES[at], at)
 	_symmetry_mode.item_selected.connect(_on_symmetry_selected)
 	_centre_axis.text = "Centre axis"
 	_centre_axis.pressed.connect(func() -> void: _session.centre_symmetry_axis())

@@ -1,0 +1,216 @@
+class_name AppTheme
+extends RefCounted
+## The editor's themes (D-06). Each is retro.tres with its colours exchanged: the
+## file is drawn in one set of base colours, and every style box, colour and icon
+## that uses one of them takes the theme's colour for that role instead.
+##
+## Ported from TweenVision's AppTheme. "Retro" (the default) is the Amiga-era
+## look: light grey bars and buttons, black writing, white fields, selection shown
+## inverted, a black workspace. "Dark" is its night version, offered in
+## Preferences (M6-07, M6-08).
+
+const DEFAULT: String = "Retro"
+const DARK: String = "Dark"
+## What each of a theme's four colours is for, in the order of Colors.list().
+const ROLES: Array[String] = ["Menu", "Text", "Background", "Accent"]
+const BASE: Theme = preload("res://ui/theme/retro.tres")
+
+## The base colours retro.tres is drawn in (menu, text, background, accent and
+## the surround), and the colour of disabled things in it.
+const _BASE_COLORS: Array[Color] = [Color8(232, 200, 168), Color8(32, 16, 8), Color8(246, 224, 198),
+	Color8(228, 140, 68), Color8(70, 60, 52)]
+const _FADED: Color = Color8(176, 136, 100)
+## Menu, text, background, accent and the area around the canvas.
+const _THEMES: Dictionary[String, Array] = {
+	DEFAULT: [Color8(170, 170, 170), Color8(0, 0, 0), Color8(255, 255, 255), Color8(0, 0, 0), Color8(0, 0, 0)],
+	DARK: [Color8(68, 68, 68), Color8(238, 238, 238), Color8(24, 24, 24), Color8(102, 136, 187), Color8(12, 12, 12)],
+}
+## The lowest contrast for text, from the web's accessibility rules.
+const _READABLE: float = 4.5
+const _HOVERED: Array[String] = ["font_hover_color", "icon_hover_color"]
+## Writing that is on the background colour, not on the menu colour.
+const _ON_BACKGROUND: Dictionary[String, Array] = {
+	"Button": _HOVERED,
+	"CellButton": _HOVERED,
+	"FlatButton": _HOVERED,
+	"OptionButton": _HOVERED,
+	"MenuBar": _HOVERED,
+	"ItemList": ["font_color"],
+	"LineEdit": ["font_color", "caret_color"],
+	"ProgressBar": ["font_color"],
+	"TextEdit": ["font_color", "font_readonly_color"],
+	"TooltipLabel": ["font_color"],
+	"Tree": ["font_color"],
+}
+## Writing that is on the accent colour.
+const _ON_ACCENT: Dictionary[String, Array] = {
+	"LineEdit": ["font_selected_color"],
+	"TitleLabel": ["font_color"],
+	"Window": ["title_color"],
+}
+
+## The pictures of the icons in retro.tres.
+static var _pictures: Dictionary[Texture2D, Image] = {}
+static var _made: Dictionary[String, Theme] = {}
+
+
+## The colours of one theme.
+class Colors:
+	extends RefCounted
+
+	var menu: Color
+	var text: Color
+	var background: Color
+	var accent: Color
+	## Around the canvas.
+	var surround: Color
+
+	## From four colours in the order of ROLES, and the surround.
+	static func from_list(colors: Array[Color]) -> Colors:
+		var made: Colors = Colors.new()
+		made.menu = colors[0]
+		made.text = colors[1]
+		made.background = colors[2]
+		made.accent = colors[3]
+		made.surround = colors[4] if colors.size() > 4 else colors[1]
+		return made
+
+	func list() -> Array[Color]:
+		return [menu, text, background, accent, surround]
+
+	## For what is disabled.
+	func faded() -> Color:
+		return menu.lerp(text, 0.4)
+
+	## The text colour, or whichever colour reads best if that one is too close.
+	func ink_on(paper: Color) -> Color:
+		if AppTheme.contrast(text, paper) >= _READABLE:
+			return text
+		var best: Color = text
+		for color: Color in list():
+			if AppTheme.contrast(color, paper) > AppTheme.contrast(best, paper):
+				best = color
+		return best
+
+
+## The pixel icon assets/icons/ui/<id>.png, or null when there is none. The art
+## is white on clear, so the button's icon colours tint it with the theme.
+static func icon(id: StringName) -> Texture2D:
+	var path: String = "res://assets/icons/ui/%s.png" % id
+	if not ResourceLoader.exists(path):
+		return null
+	return load(path) as Texture2D
+
+
+static func names() -> Array[String]:
+	return _THEMES.keys()
+
+
+static func colors_of(theme_name: String) -> Colors:
+	var colors: Array[Color] = []
+	colors.assign(_THEMES[theme_name] if _THEMES.has(theme_name) else _THEMES[DEFAULT])
+	return Colors.from_list(colors)
+
+
+## From 1 for the same brightness to 21 for black and white.
+static func contrast(a: Color, b: Color) -> float:
+	var first: float = _brightness(a) + 0.05
+	var second: float = _brightness(b) + 0.05
+	return maxf(first, second) / minf(first, second)
+
+
+## The theme with this name (the default for an unknown one), made once.
+static func named(theme_name: String) -> Theme:
+	var key: String = theme_name if _THEMES.has(theme_name) else DEFAULT
+	if not _made.has(key):
+		_made[key] = make(colors_of(key))
+	return _made[key]
+
+
+static func make(colors: Colors) -> Theme:
+	var made: Theme = BASE.duplicate()
+	_exchange_colors(made, colors)
+	_exchange_boxes(made, colors)
+	_exchange_icons(made, colors)
+	return made
+
+
+static func _exchange_colors(made: Theme, colors: Colors) -> void:
+	for type: String in BASE.get_color_type_list():
+		for color_name: String in BASE.get_color_list(type):
+			made.set_color(color_name, type, _exchange(BASE.get_color(color_name, type), colors, colors.text))
+	for type: String in _ON_BACKGROUND:
+		for color_name: String in _ON_BACKGROUND[type]:
+			made.set_color(color_name, type, colors.ink_on(colors.background))
+	for type: String in _ON_ACCENT:
+		for color_name: String in _ON_ACCENT[type]:
+			made.set_color(color_name, type, colors.ink_on(colors.accent))
+	made.set_color("font_placeholder_color", "LineEdit",
+			colors.background.lerp(colors.ink_on(colors.background), 0.5))
+
+
+static func _exchange_boxes(made: Theme, colors: Colors) -> void:
+	# Some boxes are used more than once.
+	var copies: Dictionary[StyleBox, StyleBox] = {}
+	for type: String in BASE.get_stylebox_type_list():
+		for box_name: String in BASE.get_stylebox_list(type):
+			var box: StyleBox = BASE.get_stylebox(box_name, type)
+			if not copies.has(box):
+				var copy: StyleBox = box.duplicate()
+				var flat: StyleBoxFlat = copy as StyleBoxFlat
+				if flat != null:
+					flat.bg_color = _exchange(flat.bg_color, colors, colors.text)
+					flat.border_color = _exchange(flat.border_color, colors, colors.text)
+				var line: StyleBoxLine = copy as StyleBoxLine
+				if line != null:
+					line.color = _exchange(line.color, colors, colors.text)
+				copies[box] = copy
+			made.set_stylebox(box_name, type, copies[box])
+
+
+static func _exchange_icons(made: Theme, colors: Colors) -> void:
+	for type: String in BASE.get_icon_type_list():
+		var ink: Color = colors.text
+		if type == "FileDialog":
+			ink = colors.ink_on(colors.background)
+		elif type == "Window":
+			ink = colors.ink_on(colors.accent)
+		for icon_name: String in BASE.get_icon_list(type):
+			made.set_icon(icon_name, type, _colored(BASE.get_icon(icon_name, type), colors, ink))
+
+
+static func _colored(icon: Texture2D, colors: Colors, ink: Color) -> Texture2D:
+	if not _pictures.has(icon):
+		var original: Image = icon.get_image()
+		original.convert(Image.FORMAT_RGBA8)
+		_pictures[icon] = original
+	var picture: Image = _pictures[icon].duplicate() as Image
+	for y: int in picture.get_height():
+		for x: int in picture.get_width():
+			var color: Color = picture.get_pixel(x, y)
+			# What cannot be seen still bleeds into the edges when the icon is scaled.
+			var new_color: Color = ink
+			if color.a > 0.0:
+				new_color = _exchange(Color(color, 1.0), colors, ink)
+			picture.set_pixel(x, y, Color(new_color, color.a))
+	return ImageTexture.create_from_image(picture)
+
+
+## The new colour for one of retro.tres. Colours with no role stay as they are.
+static func _exchange(color: Color, colors: Colors, ink: Color) -> Color:
+	var changes: Dictionary[int, Color] = {
+		Color.BLACK.to_rgba32(): ink,
+		_BASE_COLORS[1].to_rgba32(): ink,
+		_BASE_COLORS[0].to_rgba32(): colors.menu,
+		_BASE_COLORS[2].to_rgba32(): colors.background,
+		_BASE_COLORS[3].to_rgba32(): colors.accent,
+		_BASE_COLORS[4].to_rgba32(): colors.surround,
+		_FADED.to_rgba32(): colors.faded(),
+	}
+	# Compared as whole numbers, because the file's colours are rounded.
+	return changes.get(color.to_rgba32(), color)
+
+
+static func _brightness(color: Color) -> float:
+	var linear: Color = color.srgb_to_linear()
+	return 0.2126 * linear.r + 0.7152 * linear.g + 0.0722 * linear.b

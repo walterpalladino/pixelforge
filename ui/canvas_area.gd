@@ -23,6 +23,7 @@ signal modifiers_changed(shift: bool, alt: bool)
 ## A symmetry handle was dragged; the axis in document pixels.
 signal symmetry_axis_dragged(axis: Vector2)
 
+## Around the canvas when no theme says otherwise (the theme's CanvasArea/surround).
 const BACKGROUND: Color = Color(0.13, 0.13, 0.14)
 ## Pinch factor that counts as one zoom step.
 const MAGNIFY_STEP: float = 0.25
@@ -171,7 +172,10 @@ func screen_to_pixel(screen_point: Vector2) -> Vector2i:
 
 
 func _draw() -> void:
-	draw_rect(Rect2(Vector2.ZERO, size), BACKGROUND)
+	var surround: Color = BACKGROUND
+	if has_theme_color(&"surround", &"CanvasArea"):
+		surround = get_theme_color(&"surround", &"CanvasArea")
+	draw_rect(Rect2(Vector2.ZERO, size), surround)
 
 
 func _gui_input(event: InputEvent) -> void:

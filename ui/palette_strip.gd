@@ -31,7 +31,7 @@ func _init() -> void:
 	margins.add_child(row)
 	row.add_child(_pair)
 	_swap.name = "Swap"
-	_swap.text = "⇄"
+	_swap.icon = AppTheme.icon(&"swap")
 	_swap.tooltip_text = "Swap primary and secondary (X)"
 	_swap.focus_mode = Control.FOCUS_NONE
 	_swap.size_flags_vertical = Control.SIZE_SHRINK_CENTER
@@ -158,8 +158,14 @@ class Swatches:
 	func _draw() -> void:
 		if palette == null:
 			return
+		# Swatches sit in the theme's dark surround, Deluxe Paint style.
+		var gap: Color = Color.BLACK
+		if has_theme_color(&"surround", &"CanvasArea"):
+			gap = get_theme_color(&"surround", &"CanvasArea")
 		for index: int in palette.size():
-			draw_rect(cell_rect(index).grow(-1.0), palette.get_color(index))
+			var rect: Rect2 = cell_rect(index)
+			draw_rect(rect, gap)
+			draw_rect(rect.grow(-1.0), palette.get_color(index))
 		# Secondary: a dashed frame; primary: a solid frame on top.
 		var second: Rect2 = cell_rect(secondary).grow(-1.0)
 		var corners: PackedVector2Array = [second.position, Vector2(second.end.x, second.position.y),
