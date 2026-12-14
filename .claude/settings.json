@@ -1,0 +1,10 @@
+{
+  "env": {
+    "GODOT_BIN": "/Users/walterpalladino/prg/Godot_v4.8-stable_macos.arm64.app/Contents/MacOS/Godot"
+  },
+  "permissions": {
+    "allow": [
+      "Bash(\"/Users/walterpalladino/prg/Godot_v4.8-stable_macos.arm64.app/Contents/MacOS/Godot\" --version)"
+    ]
+  }
+}

@@ -1,0 +1,43 @@
+# Godot 4+ specific ignores
+.godot/
+.nomedia
+
+/android/
+
+
+# Godot-specific ignores
+.import/
+export.cfg
+export_credentials.cfg
+
+# Imported translations (automatically generated from CSV files)
+*.translation
+
+# Mono-specific ignores
+.mono/
+data_*/
+mono_crash.*.json
+
+
+# Miscellaneous
+.DS_Store
+
+
+# Export builds
+/build/
+/export/
+
+# Editor settings with machine-specific paths
+.vscode/
+
+# Test reports (JUnit XML, failed golden images) and local logs
+/reports/
+*.log
+
+# Local, machine-specific test fixtures (downloaded suites, local.cfg)
+/tests/fixtures/
+
+
+
+# Claude Code personal settings (machine-specific paths such as GODOT_BIN)
+.claude/settings.local.json
