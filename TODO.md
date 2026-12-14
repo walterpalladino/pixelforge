@@ -97,11 +97,11 @@ TweenVision (`../tweenvision`, MIT, same author, Godot 4.7, same static-typing r
 - [x] **M0-14** Unit tests for the model (limits, validation, RG8 encoding).
 
 ### Rendering
-- [ ] **M0-15** Palette GPU texture: 256×1 RGBA8 `ImageTexture` shared by all layer materials; rebuilt on any palette edit.
-- [ ] **M0-16** Layer shader (`canvas_item`) per the GDD sketch: RG8 sample, discard when coverage < 0.5, palette lookup via `texelFetch` (cycling uniforms present but zero in M0).
-- [ ] **M0-17** `LayerView` (`TextureRect`) with its own `ShaderMaterial` instance; uploads the RG8 `Image` to an `ImageTexture` on change (once per stroke segment, `update()` not recreate).
-- [ ] **M0-18** `CanvasView` node: child order = stacking order; syncs with the document's layer list.
-- [ ] **M0-19** Canvas checkerboard background for transparent areas.
+- [x] **M0-15** Palette GPU texture: 256×1 RGBA8 `ImageTexture` shared by all layer materials; rebuilt on any palette edit.
+- [x] **M0-16** Layer shader (`canvas_item`) per the GDD sketch: RG8 sample, discard when coverage < 0.5, palette lookup via `texelFetch` (cycling uniforms present but zero in M0).
+- [x] **M0-17** `LayerView` (`TextureRect`) with its own `ShaderMaterial` instance; uploads the RG8 `Image` to an `ImageTexture` on change (once per stroke segment, `update()` not recreate).
+- [x] **M0-18** `CanvasView` node: child order = stacking order; syncs with the document's layer list.
+- [x] **M0-19** Canvas checkerboard background for transparent areas.
 
 ### Canvas navigation
 - [ ] **M0-20** Integer zoom 1×–32×; mouse wheel zooms around the cursor.
