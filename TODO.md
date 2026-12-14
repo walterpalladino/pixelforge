@@ -193,12 +193,12 @@ TweenVision (`../tweenvision`, MIT, same author, Godot 4.7, same static-typing r
 - [x] **M2-16** Palette chooser in New Document and Palette menu; C64 variant chosen per document.
 
 ### Palette files
-- [ ] **M2-17** Import/export JASC `.pal`.
-- [ ] **M2-18** Import/export GIMP `.gpl`.
-- [ ] **M2-19** Import/export Lospec `.hex`.
-- [ ] **M2-20** Import/export Adobe `.act`.
-- [ ] **M2-21** "Palette from image" (uses quantizer; may be finished in M5).
-- [ ] **M2-22** Unit tests for each palette codec (round trip).
+- [x] **M2-17** Import/export JASC `.pal`.
+- [x] **M2-18** Import/export GIMP `.gpl`.
+- [x] **M2-19** Import/export Lospec `.hex`.
+- [x] **M2-20** Import/export Adobe `.act`.
+- [x] **M2-21** "Palette from image" (uses quantizer; may be finished in M5). *(Median cut in OKLab is done; M5-14 adds keeping locked entries.)*
+- [x] **M2-22** Unit tests for each palette codec (round trip).
 
 ### Palette strip (bottom dock)
 - [ ] **M2-23** Palette strip with all swatches; LMB sets primary, RMB sets secondary; primary/secondary swatch display; swap key (X).

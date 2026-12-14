@@ -522,19 +522,57 @@ func set_palette_bit_depth(bits: int, snap_existing: bool) -> String:
 
 
 ## Replaces the active palette with a built-in one, as one undo step. Allowed on a
-## locked palette: it swaps the palette rather than editing it. Indices keep their
-## numbers; pixels on entries past the new palette's end move to the nearest new
-## colour.
+## locked palette: it swaps the palette rather than editing it.
 func use_builtin_palette(palette_id: StringName) -> String:
 	if _tools.is_busy():
 		return PROBLEM_BUSY
-	commit_palette_edit()
 	var chosen: Palette = BuiltinPalettes.make(palette_id)
 	if chosen == null:
 		return "There is no built-in palette \"%s\"." % palette_id
+	return replace_palette(chosen, "Use %s" % chosen.name)
+
+
+## Replaces the active palette with the one in a .pal, .gpl, .hex or .act file.
+## The new palette is unlocked, at 8 bits per channel.
+func import_palette(path: String) -> String:
+	if _tools.is_busy():
+		return PROBLEM_BUSY
+	var contents: PaletteFile.Contents = PaletteFile.read(path)
+	if not contents.error.is_empty():
+		return contents.error
+	return replace_palette(Palette.new(contents.colors, contents.name), "Import Palette")
+
+
+## Saves the active palette in the format of the path's extension.
+func export_palette(path: String) -> String:
+	commit_palette_edit()
+	return PaletteFile.write(_document.get_palette(), path)
+
+
+## Replaces the active palette with up to `count` colours picked from a picture.
+func palette_from_image(picture: Image, count: int, palette_name: String) -> String:
+	if _tools.is_busy():
+		return PROBLEM_BUSY
+	if picture == null or picture.is_empty():
+		return "There is no picture to take colours from."
+	var colors: PackedColorArray = Quantizer.palette_for(picture, count)
+	if colors.is_empty():
+		return "The picture has no opaque pixels."
+	while colors.size() < Palette.MIN_SIZE:
+		colors.append(Color.BLACK)
+	return replace_palette(Palette.new(colors, palette_name), "Palette from Image")
+
+
+## Replaces the active palette with `chosen` (colours, size, bit depth, name and
+## lock), as one undo step. Indices keep their numbers; pixels on entries past the
+## new palette's end move to the nearest new colour.
+func replace_palette(chosen: Palette, what: String) -> String:
+	if _tools.is_busy():
+		return PROBLEM_BUSY
+	commit_palette_edit()
 	var old_colors: PackedColorArray = _document.get_palette().get_colors()
 	var new_colors: PackedColorArray = chosen.get_colors()
-	var command: PaletteCommand = PaletteCommand.new(_document, new_colors, "Use %s" % chosen.name)
+	var command: PaletteCommand = PaletteCommand.new(_document, new_colors, what)
 	command.set_bit_depth(chosen.bit_depth)
 	command.set_identity(chosen.name, chosen.locked)
 	if new_colors.size() < old_colors.size():

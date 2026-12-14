@@ -22,7 +22,7 @@ const IMAGE_FILTER: String = "*.png, *.jpg, *.jpeg, *.webp, *.bmp, *.tga ; Image
 enum FileItem { NEW, OPEN, SAVE, SAVE_AS }
 enum ImageItem { RESIZE, FLIP_HORIZONTAL, FLIP_VERTICAL, ROTATE_CLOCKWISE, ROTATE_COUNTERCLOCKWISE }
 enum ViewItem { ASPECT_CORRECTION, PIXEL_GRID, CELL_GRID, CELL_COLOR, TILE_MODE }
-enum PaletteItem { EDIT, RAMP }
+enum PaletteItem { EDIT, RAMP, IMPORT, EXPORT, FROM_IMAGE }
 enum LayerItem { NEW, DUPLICATE, DELETE, RENAME, MOVE_UP, MOVE_DOWN, MERGE_DOWN, FLATTEN, REFERENCE }
 
 ## The cell grid sizes offered in the View menu, by item id; the last item is Custom.
@@ -50,6 +50,9 @@ var palette_editor: PaletteEditor:
 var ramp_editor: RampEditor:
 	get:
 		return _ramp_editor
+var from_image_dialog: PaletteFromImageDialog:
+	get:
+		return _from_image_dialog
 
 var _canvas_area: CanvasArea = CanvasArea.new()
 var _session: EditorSession = EditorSession.new(Document.create(Document.DEFAULT_SIZE))
@@ -62,6 +65,10 @@ var _palette_menu: PopupMenu = PopupMenu.new()
 var _builtin_menu: PopupMenu = PopupMenu.new()
 var _palette_editor: PaletteEditor = PaletteEditor.new()
 var _ramp_editor: RampEditor = RampEditor.new()
+var _from_image_dialog: PaletteFromImageDialog = PaletteFromImageDialog.new()
+var _palette_import_dialog: FileDialog = FileDialog.new()
+var _palette_export_dialog: FileDialog = FileDialog.new()
+var _palette_image_dialog: FileDialog = FileDialog.new()
 var _reference_dialog: FileDialog = FileDialog.new()
 var _menu_bar: MenuBar = MenuBar.new()
 var _file_menu: PopupMenu = PopupMenu.new()
@@ -331,6 +338,25 @@ func _build() -> void:
 	add_child(_palette_editor)
 	_ramp_editor.set_session(_session)
 	add_child(_ramp_editor)
+	_from_image_dialog.set_session(_session)
+	_from_image_dialog.confirmed.connect(func() -> void: _report(_from_image_dialog.apply()))
+	add_child(_from_image_dialog)
+	for dialog: FileDialog in [_palette_import_dialog, _palette_export_dialog, _palette_image_dialog]:
+		dialog.access = FileDialog.ACCESS_FILESYSTEM
+		dialog.use_native_dialog = true
+		add_child(dialog)
+	_palette_import_dialog.file_mode = FileDialog.FILE_MODE_OPEN_FILE
+	_palette_import_dialog.title = "Import Palette"
+	_palette_import_dialog.filters = PackedStringArray(["*.pal, *.gpl, *.hex, *.act ; Palette files"])
+	_palette_import_dialog.file_selected.connect(import_palette_from)
+	_palette_export_dialog.file_mode = FileDialog.FILE_MODE_SAVE_FILE
+	_palette_export_dialog.title = "Export Palette"
+	_palette_export_dialog.filters = PaletteFile.FILTERS
+	_palette_export_dialog.file_selected.connect(export_palette_to)
+	_palette_image_dialog.file_mode = FileDialog.FILE_MODE_OPEN_FILE
+	_palette_image_dialog.title = "Palette from Image"
+	_palette_image_dialog.filters = PackedStringArray([IMAGE_FILTER])
+	_palette_image_dialog.file_selected.connect(open_palette_image)
 	_reference_dialog.access = FileDialog.ACCESS_FILESYSTEM
 	_reference_dialog.filters = PackedStringArray([IMAGE_FILTER])
 	_reference_dialog.use_native_dialog = true
@@ -382,6 +408,10 @@ func _build_palette_menu() -> void:
 	_palette_menu.name = "Palette"
 	_palette_menu.add_item("Edit Palette…", PaletteItem.EDIT)
 	_palette_menu.add_item("Ramp Editor…", PaletteItem.RAMP)
+	_palette_menu.add_separator()
+	_palette_menu.add_item("Import Palette…", PaletteItem.IMPORT)
+	_palette_menu.add_item("Export Palette…", PaletteItem.EXPORT)
+	_palette_menu.add_item("Palette from Image…", PaletteItem.FROM_IMAGE)
 	_palette_menu.id_pressed.connect(func(id: int) -> void: run_palette_item(id as PaletteItem))
 	_palette_menu.add_separator()
 	_builtin_menu.name = "Builtin"
@@ -404,6 +434,41 @@ func run_palette_item(item: PaletteItem) -> void:
 			_palette_editor.popup_centered()
 		PaletteItem.RAMP:
 			open_ramp_editor(_palette_editor.grid.selected)
+		PaletteItem.IMPORT:
+			_palette_import_dialog.popup_centered_ratio(0.6)
+		PaletteItem.EXPORT:
+			_palette_export_dialog.current_file = _session.document.get_palette().name.validate_filename() + ".gpl"
+			_palette_export_dialog.popup_centered_ratio(0.6)
+		PaletteItem.FROM_IMAGE:
+			_palette_image_dialog.popup_centered_ratio(0.6)
+
+
+## Makes the palette in a .pal, .gpl, .hex or .act file the active one. Returns
+## the problem reported, or an empty string.
+func import_palette_from(path: String) -> String:
+	var problem: String = _session.import_palette(path)
+	_report(problem)
+	return problem
+
+
+## Returns the problem reported, or an empty string.
+func export_palette_to(path: String) -> String:
+	var problem: String = _session.export_palette(path)
+	_report(problem)
+	return problem
+
+
+## Reads a picture and shows the Palette from Image dialog for it. Returns the
+## problem reported, or an empty string.
+func open_palette_image(path: String) -> String:
+	var picture: Image = Image.load_from_file(path)
+	if picture == null or picture.is_empty():
+		var problem: String = "\"%s\" could not be read as a picture." % path.get_file()
+		_report(problem)
+		return problem
+	_from_image_dialog.prepare(picture, path.get_file().get_basename())
+	_from_image_dialog.popup_centered()
+	return ""
 
 
 ## Opens the ramp editor for a ramp starting at entry `first`.
