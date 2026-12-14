@@ -8,6 +8,8 @@ extends RefCounted
 ## the centre).
 
 signal tool_changed(tool: Tool)
+## A stroke started, moved, ended or was abandoned.
+signal stroke_changed
 
 var active_tool: Tool:
 	get:
@@ -90,11 +92,13 @@ func press(session: EditorSession, pixel: Vector2i, button: Tool.Ink) -> void:
 	_stroke_tool = tool_for_press()
 	_stroke_tool.set_modifiers(_shift, _alt)
 	_stroke_tool.press(session, pixel, button)
+	stroke_changed.emit()
 
 
 func drag(pixel: Vector2i) -> void:
 	if _pressed:
 		_stroke_tool.drag(pixel)
+		stroke_changed.emit()
 
 
 ## Ends the stroke if `button` is the one that started it.
@@ -103,6 +107,7 @@ func release(pixel: Vector2i, button: Tool.Ink) -> void:
 		_pressed = false
 		_stroke_tool.release(pixel)
 		_stroke_tool = null
+		stroke_changed.emit()
 
 
 ## Abandons the stroke under way, if any.
@@ -111,6 +116,16 @@ func cancel() -> void:
 		_pressed = false
 		_stroke_tool.cancel()
 		_stroke_tool = null
+		stroke_changed.emit()
+
+
+## The guide of the stroke under way (see Tool.guide_points), or nothing.
+func guide_points() -> PackedVector2Array:
+	return _stroke_tool.guide_points() if _pressed else PackedVector2Array()
+
+
+func guide_is_radial() -> bool:
+	return _pressed and _stroke_tool.guide_is_radial()
 
 
 ## Whether a stroke is under way.

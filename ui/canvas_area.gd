@@ -46,6 +46,9 @@ var brush_cursor: BrushCursor:
 var symmetry_overlay: SymmetryOverlay:
 	get:
 		return _symmetry_overlay
+var gradient_guide: GradientGuide:
+	get:
+		return _gradient_guide
 ## Whether the 3×3 tile preview is shown.
 var tile_mode: bool:
 	get:
@@ -60,6 +63,7 @@ var _canvas: CanvasView = CanvasView.new()
 var _grid: GridOverlay = GridOverlay.new()
 var _brush_cursor: BrushCursor = BrushCursor.new()
 var _symmetry_overlay: SymmetryOverlay = SymmetryOverlay.new()
+var _gradient_guide: GradientGuide = GradientGuide.new()
 ## The symmetry handle being dragged.
 var _axis_drag: SymmetryOverlay.Handle = SymmetryOverlay.Handle.NONE
 var _shift: bool = false
@@ -83,6 +87,7 @@ func _init() -> void:
 	add_child(_canvas)
 	add_child(_grid)
 	add_child(_symmetry_overlay)
+	add_child(_gradient_guide)
 	add_child(_brush_cursor)
 	resized.connect(_on_resized)
 	_update_cursor()
@@ -151,6 +156,13 @@ func set_brush_cursor(brush_size: int, shape: Brush.Shape) -> void:
 func set_symmetry(mode: Symmetry.Mode, axis: Vector2) -> void:
 	_symmetry_overlay.mode = mode
 	_symmetry_overlay.axis = axis
+
+
+## Shows a gradient guide (start and end in document coordinates), or hides it
+## for empty points.
+func set_gradient_guide(points: PackedVector2Array, radial: bool) -> void:
+	_gradient_guide.radial = radial
+	_gradient_guide.points = points
 
 
 ## The document pixel under a point in this control's coordinates.
@@ -306,7 +318,7 @@ func _apply_layout(zoomed: bool) -> void:
 	else:
 		_canvas.position = rect.position
 		_canvas.size = rect.size
-	for overlay: Control in [_grid, _symmetry_overlay, _brush_cursor]:
+	for overlay: Control in [_grid, _symmetry_overlay, _gradient_guide, _brush_cursor]:
 		overlay.position = rect.position
 		overlay.size = rect.size
 	if zoomed:
@@ -338,4 +350,5 @@ func _on_document_properties_changed() -> void:
 func _set_overlay_size(document_size: Vector2i) -> void:
 	_grid.document_size = document_size
 	_symmetry_overlay.document_size = document_size
+	_gradient_guide.document_size = document_size
 	_brush_cursor.document_size = document_size

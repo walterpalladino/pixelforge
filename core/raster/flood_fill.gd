@@ -3,12 +3,20 @@ extends RefCounted
 ## Finds the region a fill (or a select by colour) covers, as row runs.
 ##
 ## A pixel matches the start pixel when both are transparent, or both are opaque
-## with indices at most `tolerance` apart (0 = the same index). Contiguous regions
+## with indices at most `tolerance` apart (0 = the same index). When the start
+## pixel's index lies in `run` (first and last index, either order), every index
+## of the run matches too: a range gradient fill started on an earlier gradient
+## covers all of it, not just the scattered pixels of one index. Contiguous regions
 ## grow through the four side neighbours with a scanline stack, so each row is
 ## scanned once per run; global regions take every matching pixel.
 
 
-static func region(picture: Image, start: Vector2i, contiguous: bool, tolerance: int = 0) -> Array[Rect2i]:
+## No index run (see region()).
+const NO_RUN: Vector2i = Vector2i(-1, -1)
+
+
+static func region(picture: Image, start: Vector2i, contiguous: bool, tolerance: int = 0,
+		run: Vector2i = NO_RUN) -> Array[Rect2i]:
 	var runs: Array[Rect2i] = []
 	var size: Vector2i = picture.get_size()
 	if not Rect2i(Vector2i.ZERO, size).has_point(start):
@@ -17,7 +25,12 @@ static func region(picture: Image, start: Vector2i, contiguous: bool, tolerance:
 	var at: int = (start.y * size.x + start.x) * 2
 	var target_index: int = data[at]
 	var target_opaque: bool = data[at + 1] != 0
-	var matches: PackedByteArray = _matches(data, target_index, target_opaque, maxi(0, tolerance))
+	var low: int = mini(run.x, run.y)
+	var high: int = maxi(run.x, run.y)
+	if not target_opaque or run == NO_RUN or target_index < low or target_index > high:
+		low = 256
+		high = -1
+	var matches: PackedByteArray = _matches(data, target_index, target_opaque, maxi(0, tolerance), low, high)
 	if contiguous:
 		return _contiguous(matches, size, start)
 	for y: int in size.y:
@@ -42,7 +55,9 @@ static func area(runs: Array[Rect2i]) -> int:
 
 
 ## One byte per pixel: 1 where the pixel matches.
-static func _matches(data: PackedByteArray, target_index: int, target_opaque: bool, tolerance: int) -> PackedByteArray:
+## Opaque indices from `low` to `high` match as well (none when low > high).
+static func _matches(data: PackedByteArray, target_index: int, target_opaque: bool, tolerance: int,
+		low: int, high: int) -> PackedByteArray:
 	var matches: PackedByteArray = PackedByteArray()
 	@warning_ignore("integer_division")
 	matches.resize(data.size() / 2)
@@ -50,7 +65,8 @@ static func _matches(data: PackedByteArray, target_index: int, target_opaque: bo
 		var opaque: bool = data[pixel * 2 + 1] != 0
 		if opaque != target_opaque:
 			continue
-		if not opaque or absi(data[pixel * 2] - target_index) <= tolerance:
+		var index: int = data[pixel * 2]
+		if not opaque or absi(index - target_index) <= tolerance or (index >= low and index <= high):
 			matches[pixel] = 1
 	return matches
 

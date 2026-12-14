@@ -79,6 +79,17 @@ func cursor_shape() -> Brush.Shape:
 	return Brush.Shape.SQUARE
 
 
+## The guide the canvas draws during a stroke, in document coordinates: the start
+## and end points, or nothing.
+func guide_points() -> PackedVector2Array:
+	return PackedVector2Array()
+
+
+## Whether the guide is a radius (drawn with its circle) rather than a line.
+func guide_is_radial() -> bool:
+	return false
+
+
 func _modifiers_changed() -> void:
 	pass
 

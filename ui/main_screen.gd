@@ -313,6 +313,7 @@ func _build() -> void:
 	_canvas_area.pointer_released.connect(_on_pointer_released)
 	_canvas_area.modifiers_changed.connect(_session.tools.set_modifiers)
 	_canvas_area.symmetry_axis_dragged.connect(_session.set_symmetry_axis)
+	_session.tools.stroke_changed.connect(_update_gradient_guide)
 	_session.symmetry_changed.connect(_on_symmetry_changed)
 	_session.tools.tool_changed.connect(_on_tool_changed)
 	_session.brush.changed.connect(_update_brush_cursor)
@@ -639,6 +640,11 @@ func _on_tool_changed(_tool: Tool) -> void:
 func _update_brush_cursor() -> void:
 	var tool: Tool = _session.tools.active_tool
 	_canvas_area.set_brush_cursor(tool.cursor_size(), tool.cursor_shape())
+
+
+## Shows the guide of the stroke under way, if it has one.
+func _update_gradient_guide() -> void:
+	_canvas_area.set_gradient_guide(_session.tools.guide_points(), _session.tools.guide_is_radial())
 
 
 func _on_pointer_pressed(pixel: Vector2i, button: MouseButton) -> void:

@@ -6,13 +6,18 @@ extends StrokeTool
 ##
 ## A range gradient runs from the button's index to the other one, through every
 ## index between them. Drag from the press point to set its direction and length
-## (linear) or radius (radial); the fill follows the pointer until release.
+## (linear) or radius (radial); the fill follows the pointer until release. Until
+## the pointer is MIN_GRADIENT_LENGTH from the press point nothing is painted (a
+## gradient that short is one hard band), so holding still or a slight wobble
+## leaves the layer as it was, and so does a release there.
 
 enum Style { SOLID, CHECKER, BAYER_2, BAYER_4, LINEAR_GRADIENT, RADIAL_GRADIENT }
 
 const STYLE_NAMES: PackedStringArray = ["Solid", "Checker", "Bayer 2×2", "Bayer 4×4", "Linear gradient",
 	"Radial gradient"]
 const REGION_NAMES: PackedStringArray = ["Contiguous", "Global"]
+## In document pixels.
+const MIN_GRADIENT_LENGTH: float = 2.0
 
 var style: Style = Style.SOLID
 ## Share of the button's index in Bayer dithers, in percent.
@@ -31,6 +36,8 @@ var tolerance: int = 0:
 var _runs: Array[Rect2i] = []
 ## The clicked pixel on the canvas (wrapped in tile mode).
 var _origin: Vector2i = Vector2i.ZERO
+## The gradient's start and end, for the canvas guide.
+var _guide: PackedVector2Array = PackedVector2Array()
 
 
 func _init() -> void:
@@ -58,19 +65,38 @@ func _begin(pixel: Vector2i) -> void:
 	_origin = Wrap.point(pixel, layer.get_size()) if _session.tile_mode else pixel
 	_runs.clear()
 	if layer.has_point(_origin.x, _origin.y):
-		_runs = FloodFill.region(_stroke.get_snapshot(), _origin, region == 0, tolerance)
-	_fill(pixel)
+		var run: Vector2i = Vector2i(_ink(), _other_ink()) if is_gradient() else FloodFill.NO_RUN
+		_runs = FloodFill.region(_stroke.get_snapshot(), _origin, region == 0, tolerance, run)
+	if is_gradient():
+		var start: Vector2 = Vector2(_origin) + Vector2(0.5, 0.5)
+		_guide = PackedVector2Array([start, start])
+	else:
+		_fill(pixel)
 
 
 func _move(pixel: Vector2i) -> void:
 	if is_gradient():
 		_stroke.restore()
-		_fill(pixel)
+		if Vector2(pixel - _start).length() >= MIN_GRADIENT_LENGTH:
+			_fill(pixel)
+		else:
+			_guide[1] = _guide[0]
 
 
 func _end() -> void:
 	_runs.clear()
+	_guide = PackedVector2Array()
 	super()
+
+
+## The gradient's start and end while a gradient fill is being dragged (none
+## when the press found nothing to fill).
+func guide_points() -> PackedVector2Array:
+	return _guide if is_busy() and not _runs.is_empty() else PackedVector2Array()
+
+
+func guide_is_radial() -> bool:
+	return style == Style.RADIAL_GRADIENT
 
 
 func _fill(pointer: Vector2i) -> void:
@@ -82,7 +108,8 @@ func _fill(pointer: Vector2i) -> void:
 				_stroke.paint_run(run, ink)
 		Style.LINEAR_GRADIENT, Style.RADIAL_GRADIENT:
 			var start: Vector2 = Vector2(_origin) + Vector2(0.5, 0.5)
-			var gradient: RangeGradient = RangeGradient.new(start, start + Vector2(pointer - _start), ink, other,
+			_guide = PackedVector2Array([start, start + Vector2(pointer - _start)])
+			var gradient: RangeGradient = RangeGradient.new(start, _guide[1], ink, other,
 				style == Style.RADIAL_GRADIENT)
 			for run: Rect2i in _runs:
 				var indices: PackedByteArray = PackedByteArray()
