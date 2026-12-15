@@ -386,6 +386,7 @@ TweenVision (`../tweenvision`, MIT, same author, Godot 4.7, same static-typing r
 - [ ] **M6-05** Action registry: every action has an id and a rebindable shortcut.
 - [ ] **M6-06** Shortcut editor with conflict detection; save to `user://`.
 - [ ] **M6-07** Preferences: UI scale 100–200%, theme (retro by default, D-06, or dark), optional pixel UI font, undo memory budget, autosave interval, grid colours.
+  - Started early (asked for): `ui/app_settings.gd` (`AppSettings`, `user://settings.json`, bad values give defaults; read only when the app runs, so tests keep the defaults) and Edit > Preferences… (`ui/dialogs/preferences_dialog.gd`) with the trackpad scroll speed, 10–300 % of `CanvasArea.PAN_GESTURE_SPEED` (shown at once, saved on OK, Cancel goes back). The settings above go in the same place.
 - [ ] **M6-08** Dark theme as the alternative to the retro theme, built from the same theme code.
 
 ### Safety

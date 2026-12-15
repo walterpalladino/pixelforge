@@ -4,7 +4,7 @@ extends Control
 ##
 ## - Mouse wheel: zoom in and out around the cursor (integer 1× to 32×).
 ## - Middle mouse drag, or Space + left drag: pan.
-## - Trackpad: two-finger scroll pans, pinch zooms.
+## - Trackpad: two-finger scroll pans (at `pan_speed`), pinch zooms.
 ##
 ## Left and right button strokes that are not pans go to the tools, as
 ## pointer_pressed, pointer_dragged and pointer_released, in document pixels.
@@ -27,10 +27,13 @@ signal symmetry_axis_dragged(axis: Vector2)
 const BACKGROUND: Color = Color(0.13, 0.13, 0.14)
 ## Pinch factor that counts as one zoom step.
 const MAGNIFY_STEP: float = 0.25
-## Screen pixels per unit of trackpad scroll.
+## Screen pixels per unit of trackpad scroll, at the standard speed.
 const PAN_GESTURE_SPEED: float = 8.0
 ## The key held to pan with the left button. Rebindable once shortcuts exist (M6-05).
 const PAN_KEY: Key = KEY_SPACE
+
+## Two-finger scrolling speed, 1 being PAN_GESTURE_SPEED (AppSettings.pan_speed).
+var pan_speed: float = 1.0
 
 var layout: CanvasLayout:
 	get:
@@ -207,7 +210,7 @@ func _gui_input(event: InputEvent) -> void:
 		_on_mouse_motion(event as InputEventMouseMotion)
 	elif event is InputEventPanGesture:
 		var gesture: InputEventPanGesture = event as InputEventPanGesture
-		_layout.pan_by(-gesture.delta * PAN_GESTURE_SPEED)
+		_layout.pan_by(-gesture.delta * PAN_GESTURE_SPEED * pan_speed)
 		_apply_layout(false)
 		accept_event()
 	elif event is InputEventMagnifyGesture:

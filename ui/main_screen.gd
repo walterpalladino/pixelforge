@@ -29,7 +29,7 @@ const EXPORT_TITLES: Dictionary[FileItem, String] = {
 enum FileItem { NEW, OPEN, SAVE, SAVE_AS, IMPORT, EXPORT, EXPORT_RGBA, EXPORT_LAYERS, EXPORT_ANIMATED_GIF,
 	EXPORT_SPRITE_STRIP, EXPORT_SPRITE_GRID, EXPORT_GODOT }
 enum ImageItem { RESIZE, FLIP_HORIZONTAL, FLIP_VERTICAL, ROTATE_CLOCKWISE, ROTATE_COUNTERCLOCKWISE, CROP }
-enum EditItem { UNDO, REDO, CUT, COPY, PASTE, DELETE, FILL, REPLACE_INDEX }
+enum EditItem { UNDO, REDO, CUT, COPY, PASTE, DELETE, FILL, REPLACE_INDEX, PREFERENCES }
 enum BrushItem { MAKE, FLIP_HORIZONTAL, FLIP_VERTICAL, ROTATE_CLOCKWISE, ROTATE_COUNTERCLOCKWISE, DOUBLE, HALVE,
 	BUILTIN }
 enum SelectItem { ALL, NONE, INVERT, FLIP_HORIZONTAL, FLIP_VERTICAL, ROTATE_CLOCKWISE, ROTATE_COUNTERCLOCKWISE,
@@ -131,6 +131,7 @@ var _pending_time: float = 0.0
 ## The name exports start from: the imported picture's, else the document's.
 var _export_name: String = ""
 var _error_dialog: AcceptDialog = AcceptDialog.new()
+var _preferences_dialog: PreferencesDialog = PreferencesDialog.new()
 var _discard_dialog: ConfirmationDialog = ConfirmationDialog.new()
 var _image_menu: PopupMenu = PopupMenu.new()
 var _edit_menu: PopupMenu = PopupMenu.new()
@@ -162,7 +163,16 @@ func _ready() -> void:
 	var window: Window = get_window()
 	window.min_size = MIN_WINDOW_SIZE
 	window.content_scale_factor = ui_scale_for(DisplayServer.screen_get_scale(window.current_screen))
+	# Only the app itself reads the user's preferences; tests keep the defaults.
+	if get_tree().current_scene == self:
+		AppSettings.load_file()
+	apply_settings()
 	_update_title()
+
+
+## Puts AppSettings into effect.
+func apply_settings() -> void:
+	_canvas_area.pan_speed = AppSettings.pan_speed
 
 
 ## Tab would move the keyboard focus before _unhandled_key_input saw it: take it
@@ -506,6 +516,9 @@ func run_edit_item(item: EditItem) -> void:
 			_report(_session.fill_selection(document.primary_index))
 		EditItem.REPLACE_INDEX:
 			_report(_session.replace_index(document.secondary_index, document.primary_index))
+		EditItem.PREFERENCES:
+			_preferences_dialog.prepare()
+			_preferences_dialog.popup_centered()
 
 
 ## Making and changing the custom brush. Problems are reported.
@@ -1076,6 +1089,11 @@ func _build_edit_menu() -> void:
 	_brush_menu.about_to_popup.connect(_sync_brush_menu)
 	_brush_menu.id_pressed.connect(func(id: int) -> void: run_brush_item(id as BrushItem))
 	_edit_menu.add_submenu_node_item("Brush", _brush_menu)
+	_edit_menu.add_separator()
+	_edit_menu.add_item("Preferences…", EditItem.PREFERENCES)
+	_preferences_dialog.name = "Preferences"
+	_preferences_dialog.previewed.connect(func() -> void: _canvas_area.pan_speed = _preferences_dialog.get_pan_speed())
+	add_child(_preferences_dialog)
 	_edit_menu.about_to_popup.connect(_sync_edit_menu)
 	_edit_menu.id_pressed.connect(func(id: int) -> void: run_edit_item(id as EditItem))
 	_menu_bar.add_child(_edit_menu)
