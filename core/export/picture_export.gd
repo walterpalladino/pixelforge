@@ -10,7 +10,11 @@ extends RefCounted
 ## - PNG and GIF get one extra palette entry for them while the palette has fewer
 ##   than 256 colours;
 ## - otherwise (BMP, PCX, or a full palette) they are filled with `fill_index`,
-##   with a warning.
+##   with a warning. fill_reason() tells beforehand, so the user can pick the index.
+##
+## Palette blending: indexed exports either bake it (`palette` = BAKED, each frame
+## with the palette of its time) or use one of the document's palettes throughout
+## (`palette` = its number), leaving the blend out. Either way they warn.
 ##
 ## ILBM writes the document's cycle ranges as CRNG chunks, over the picture with
 ## cycling stopped, when every layer cycles the same way (see ilbm_cycling());
@@ -22,6 +26,8 @@ extends RefCounted
 const MAX_SHEET_SIDE: int = 16384
 ## Shortest GIF frame, in hundredths of a second: viewers slow down anything shorter.
 const SHORTEST_DELAY: int = 2
+## `palette` value: the colours as the canvas shows them, the blend included.
+const BAKED: int = -1
 
 
 class Outcome:
@@ -50,21 +56,46 @@ class IlbmCycling:
 
 
 ## The indexed frame at `t`: the stacked indices (Smooth ranges as Step) and the
-## palette of that time, at the document palette's length.
-static func frame_at(document: Document, t: float, enabled: bool = true) -> IndexedPicture:
+## palette of that time (or document palette number `palette`), at that palette's length.
+static func frame_at(document: Document, t: float, enabled: bool = true, palette: int = BAKED) -> IndexedPicture:
 	var picture: IndexedPicture = IndexedPicture.new()
 	picture.size = document.size
 	picture.pixels = FrameCompositor.indexed_at(document, t, enabled)
-	var count: int = maxi(document.get_palette().size(), picture.highest_index() + 1)
-	picture.colors = FrameCompositor.palette_at(document, t, enabled).slice(0, count)
+	var source: Palette = _chosen(document, palette)
+	var count: int = maxi(source.size(), picture.highest_index() + 1)
+	picture.colors = _colors_at(document, t, enabled, palette).slice(0, count)
 	picture.pixel_aspect = document.pixel_aspect
 	return picture
 
 
+## Whether the document's palette blend changes the colours, so indexed exports
+## must bake it or pick one palette.
+static func blends(document: Document) -> bool:
+	return CycleMath.blend_seconds(document) > 0.0 or (document.palette_blend.is_shown()
+		and document.palette_blend.get_stop(0).palette != document.get_palette())
+
+
+## Why transparent pixels would be filled in a `format` file, or "" when they are
+## kept or there are none. `palette` as in write_picture().
+static func fill_reason(document: Document, format: PictureFile.Format, palette: int = BAKED) -> String:
+	if format == PictureFile.Format.ILBM:
+		return ""
+	var picture: IndexedPicture = frame_at(document, 0.0, false, palette)
+	if not picture.has_transparency():
+		return ""
+	var format_name: String = PictureFile.NAMES[format]
+	if not PictureFile.needs_transparent_entry(format):
+		return "%s cannot keep transparent pixels." % format_name
+	if picture.colors.size() >= Palette.MAX_SIZE:
+		return "All 256 colours are in use, so the %s has no entry left for transparency." % format_name
+	return ""
+
+
 ## An indexed picture file (format by extension) of the frame at `t`. For ILBM,
-## `cycling` writes the cycle ranges when the layers allow it.
+## `cycling` writes the cycle ranges when the layers allow it. `palette`: BAKED,
+## or the number of the document palette to use instead of the blend.
 static func write_picture(document: Document, path: String, t: float, fill_index: int,
-		cycling: bool = true) -> Outcome:
+		cycling: bool = true, palette: int = BAKED) -> Outcome:
 	var outcome: Outcome = Outcome.new()
 	var format: int = PictureFile.format_for(path)
 	if format < 0:
@@ -73,12 +104,13 @@ static func write_picture(document: Document, path: String, t: float, fill_index
 	var picture: IndexedPicture = null
 	var cycles: IlbmCycling = ilbm_cycling(document)
 	if format == PictureFile.Format.ILBM and cycling and cycles.problems.is_empty():
-		picture = frame_at(document, 0.0, false)
+		# The picture with cycling stopped, in the colours of `t`.
+		picture = frame_at(document, 0.0, false, palette)
+		picture.colors = _colors_at(document, t, true, palette).slice(0, picture.colors.size())
 		picture.ranges = cycles.ranges
 	else:
-		picture = frame_at(document, t)
-	for warning: String in FrameCompositor.warnings(document):
-		outcome.warn(warning)
+		picture = frame_at(document, t, true, palette)
+	_warn_indexed(document, palette, outcome)
 	var pictures: Array[IndexedPicture] = [picture]
 	_settle_transparency(pictures, format as PictureFile.Format, fill_index, outcome)
 	_save(PictureFile.encode(picture, format as PictureFile.Format), path, outcome)
@@ -133,17 +165,17 @@ static func layer_rgba(document: Document, layer: Layer, t: float) -> Image:
 
 
 ## The cycling loop as an animated GIF: one frame per change, each shown as long
-## as the canvas shows it (in GIF's hundredths of a second).
-static func write_animated_gif(document: Document, path: String, fill_index: int) -> Outcome:
+## as the canvas shows it (in GIF's hundredths of a second). `palette` as in
+## write_picture(); with one palette the loop leaves the blend out.
+static func write_animated_gif(document: Document, path: String, fill_index: int, palette: int = BAKED) -> Outcome:
 	var outcome: Outcome = Outcome.new()
-	var loop: CycleMath.LoopLength = loop_of(document)
+	var loop: CycleMath.LoopLength = loop_of(document, palette == BAKED)
 	outcome.warn(loop.warning())
-	for warning: String in FrameCompositor.warnings(document):
-		outcome.warn(warning)
+	_warn_indexed(document, palette, outcome)
 	var frames: Array[IndexedPicture] = []
 	var starts: PackedInt32Array = PackedInt32Array()
 	for step: int in loop.frames:
-		var picture: IndexedPicture = frame_at(document, float(step) / CycleMath.FRAME_RATE)
+		var picture: IndexedPicture = frame_at(document, float(step) / CycleMath.FRAME_RATE, true, palette)
 		var now: int = _hundredths(step)
 		if not frames.is_empty():
 			var last: IndexedPicture = frames[frames.size() - 1]
@@ -225,8 +257,9 @@ static func columns_for(count: int, size: Vector2i) -> int:
 	return columns
 
 
-static func loop_of(document: Document) -> CycleMath.LoopLength:
-	return CycleMath.loop_length(CycleMath.ranges_in_use(document), CycleMath.blend_seconds(document))
+static func loop_of(document: Document, blended: bool = true) -> CycleMath.LoopLength:
+	return CycleMath.loop_length(CycleMath.ranges_in_use(document),
+		CycleMath.blend_seconds(document) if blended else 0.0)
 
 
 ## The ranges an ILBM can carry. Every visible layer must cycle the same way:
@@ -238,6 +271,8 @@ static func ilbm_cycling(document: Document) -> IlbmCycling:
 	for layer: Layer in document.get_layers():
 		if layer.visible and layer.kind != Layer.Kind.REFERENCE:
 			shown.append(layer)
+	if shown.is_empty():
+		return result
 	var all_document: bool = true
 	for layer: Layer in shown:
 		if not layer.use_document_ranges or not layer.cycling_enabled:
@@ -293,6 +328,9 @@ static func _settle_transparency(pictures: Array[IndexedPicture], format: Pictur
 			+ "transparent pixels were filled with index %d." % fill_index)
 	else:
 		outcome.warn("%s cannot keep transparent pixels: they were filled with index %d." % [format_name, fill_index])
+	var last: int = pictures[0].colors.size() - 1
+	if fill_index > last:
+		outcome.warn("Index %d is past the palette's end, so it shows as black." % fill_index)
 	for picture: IndexedPicture in pictures:
 		var data: PackedByteArray = picture.pixels.get_data()
 		for at: int in range(0, data.size(), 2):
@@ -300,6 +338,31 @@ static func _settle_transparency(pictures: Array[IndexedPicture], format: Pictur
 				data[at] = fill_index
 				data[at + 1] = IndexImage.OPAQUE
 		picture.pixels = Image.create_from_data(picture.size.x, picture.size.y, false, IndexImage.FORMAT, data)
+
+
+## What indexed frames cannot hold, for the choice of `palette`.
+static func _warn_indexed(document: Document, palette: int, outcome: Outcome) -> void:
+	for warning: String in FrameCompositor.warnings(document):
+		if palette == BAKED or not warning.begins_with("Palette blending"):
+			outcome.warn(warning)
+	if palette != BAKED and blends(document):
+		outcome.warn("Palette blending was left out: the file uses the \"%s\" palette throughout."
+			% _chosen(document, palette).name)
+
+
+static func _chosen(document: Document, palette: int) -> Palette:
+	return document.get_palette() if palette == BAKED else document.get_palette_at(palette)
+
+
+## The 256 colours of `t`: the blend's mix, or document palette `palette` padded with black.
+static func _colors_at(document: Document, t: float, enabled: bool, palette: int) -> PackedColorArray:
+	if palette == BAKED:
+		return FrameCompositor.palette_at(document, t, enabled)
+	var colors: PackedColorArray = document.get_palette_at(palette).get_colors()
+	colors.resize(FrameCompositor.WIDTH)
+	for index: int in range(document.get_palette_at(palette).size(), FrameCompositor.WIDTH):
+		colors[index] = Color.BLACK
+	return colors
 
 
 static func _save(bytes: PackedByteArray, path: String, outcome: Outcome) -> void:

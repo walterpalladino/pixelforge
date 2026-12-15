@@ -202,12 +202,12 @@ static func blend_seconds(document: Document) -> float:
 	return blend.period() if blend.is_shown() and blend.count() > 1 else 0.0
 
 
-## Every range in effect in the document: each visible layer's effective ranges,
+## Every range in effect in the document: each visible Pixel and Text layer's effective ranges,
 ## without repeats (layers sharing the document set count it once).
 static func ranges_in_use(document: Document) -> Array[CycleRange]:
 	var found: Array[CycleRange] = []
 	for layer: Layer in document.get_layers():
-		if not layer.visible:
+		if not layer.visible or layer.kind == Layer.Kind.REFERENCE:
 			continue
 		for cycle: CycleRange in effective_ranges(document, layer):
 			if not found.has(cycle):

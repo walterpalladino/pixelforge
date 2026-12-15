@@ -120,7 +120,13 @@ var _frames_dialog: ConfirmationDialog = ConfirmationDialog.new()
 var _pending_import: String = ""
 ## Asks what to do when an ILBM cannot keep the document's cycling.
 var _ilbm_dialog: ConfirmationDialog = ConfirmationDialog.new()
+## Asks for the fill index and the palette when an indexed export needs them.
+var _choices_dialog: ExportChoicesDialog = ExportChoicesDialog.new()
+## The indexed export waiting for the dialogs above.
 var _pending_export: String = ""
+var _pending_animated: bool = false
+var _pending_cycling: bool = true
+var _pending_time: float = 0.0
 ## The name exports start from: the imported picture's, else the document's.
 var _export_name: String = ""
 var _error_dialog: AcceptDialog = AcceptDialog.new()
@@ -368,9 +374,13 @@ func finish_import(path: String, all_frames: bool) -> String:
 
 
 ## Runs the export chosen in the File menu (`_export_kind`) to `path`, adding the
-## extension when it is missing. An ILBM that cannot keep the cycling asks first.
-## Returns the problem reported, or "".
+## extension when it is missing. An ILBM that cannot keep the cycling asks first,
+## and indexed exports ask for the fill index and palette when they need them
+## (see export_indexed()). Returns the problem reported, or "".
 func export_to(path: String) -> String:
+	# The file dialog emits before it closes; it must let go for the next dialog.
+	if _export_dialog.visible:
+		_export_dialog.hide()
 	var t: float = _clock.time
 	var problem: String = ""
 	match _export_kind:
@@ -383,13 +393,13 @@ func export_to(path: String) -> String:
 					+ "cycling? An animated GIF can keep the cycling instead."
 				_ilbm_dialog.popup_centered()
 				return ""
-			problem = _session.export_picture(full, t)
+			return export_indexed(full, false, true)
 		FileItem.EXPORT_RGBA:
 			problem = _session.export_rgba_png(_with(path, ".png"), t)
 		FileItem.EXPORT_LAYERS:
 			problem = _session.export_layer_pngs(_with(path, ".png"), t)
 		FileItem.EXPORT_ANIMATED_GIF:
-			problem = _session.export_animated_gif(_with(path, ".gif"))
+			return export_indexed(_with(path, ".gif"), true, true)
 		FileItem.EXPORT_SPRITE_STRIP, FileItem.EXPORT_SPRITE_GRID:
 			problem = _session.export_sprite_sheet(_with(path, ".png"), _export_kind == FileItem.EXPORT_SPRITE_GRID)
 	return _finish_export(problem)
@@ -397,7 +407,31 @@ func export_to(path: String) -> String:
 
 ## Saves the ILBM waiting in `_pending_export` without its cycling.
 func export_without_cycling() -> String:
-	return _finish_export(_session.export_picture(_pending_export, _clock.time, false))
+	return export_indexed(_pending_export, false, false)
+
+
+## Exports the indexed picture (or the animated GIF when `animated`) to `path`,
+## first asking for the fill index and the palette when the export needs them
+## (only when shown on screen; otherwise it takes the defaults).
+func export_indexed(path: String, animated: bool, cycling: bool) -> String:
+	_pending_export = path
+	_pending_animated = animated
+	_pending_cycling = cycling
+	_pending_time = _clock.time
+	var format: PictureFile.Format = PictureFile.Format.GIF if animated \
+		else PictureFile.format_for(path) as PictureFile.Format
+	if _choices_dialog.prepare(_session, format) and is_inside_tree():
+		_choices_dialog.popup_centered()
+		return ""
+	return run_pending_export(-1, PictureExport.BAKED)
+
+
+## Runs the export waiting in `_pending_export` with these choices.
+func run_pending_export(fill_index: int, palette: int) -> String:
+	if _pending_animated:
+		return _finish_export(_session.export_animated_gif(_pending_export, fill_index, palette))
+	return _finish_export(_session.export_picture(_pending_export, _pending_time, _pending_cycling, fill_index,
+		palette))
 
 
 func _finish_export(problem: String) -> String:
@@ -807,6 +841,10 @@ func _build() -> void:
 		_ilbm_dialog.hide()
 		run_file_item(FileItem.EXPORT_ANIMATED_GIF))
 	add_child(_ilbm_dialog)
+	_choices_dialog.name = "ExportChoices"
+	_choices_dialog.confirmed.connect(func() -> void:
+		run_pending_export(_choices_dialog.get_fill_index(), _choices_dialog.get_palette()))
+	add_child(_choices_dialog)
 	_font_cell_dialog.title = "Font Cell Size"
 	_font_cell_dialog.size_chosen.connect(func(cell: Vector2i) -> void: finish_font_load(_pending_font, cell))
 	add_child(_font_cell_dialog)

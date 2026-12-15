@@ -228,14 +228,17 @@ func place_conversion(conversion: PictureImport.Conversion, target: PictureImpor
 
 # Export: see PictureExport. Each returns what went wrong, or an empty string;
 # `export_warnings` then holds what the file could not keep. Transparent pixels
-# that a format cannot keep take the document's background index.
+# that a format cannot keep take `fill_index` (by default the document's background
+# index; see export_fill_reason()). With a palette blend, `palette` picks baking it
+# (PictureExport.BAKED) or one document palette (see export_blends()).
 
 ## An indexed picture (PNG, GIF, ILBM, BMP or PCX by extension) of the frame at
 ## `t`. ILBM keeps the cycle ranges when `cycling` and the layers allow it (see
 ## ilbm_problems()).
-func export_picture(path: String, t: float, cycling: bool = true) -> String:
+func export_picture(path: String, t: float, cycling: bool = true, fill_index: int = -1,
+		palette: int = PictureExport.BAKED) -> String:
 	_settle_for_export()
-	return _finish_export(PictureExport.write_picture(_document, path, t, _document.background_index, cycling))
+	return _finish_export(PictureExport.write_picture(_document, path, t, _fill(fill_index), cycling, palette))
 
 
 ## The frame at `t` as an RGBA PNG.
@@ -251,9 +254,9 @@ func export_layer_pngs(path: String, t: float) -> String:
 
 
 ## The cycling loop as an animated GIF.
-func export_animated_gif(path: String) -> String:
+func export_animated_gif(path: String, fill_index: int = -1, palette: int = PictureExport.BAKED) -> String:
 	_settle_for_export()
-	return _finish_export(PictureExport.write_animated_gif(_document, path, _document.background_index))
+	return _finish_export(PictureExport.write_animated_gif(_document, path, _fill(fill_index), palette))
 
 
 ## The cycling loop as a PNG sprite strip or grid, with a JSON file beside it.
@@ -265,6 +268,21 @@ func export_sprite_sheet(path: String, grid: bool) -> String:
 ## Why an ILBM cannot keep the document's cycling; empty when it can.
 func ilbm_problems() -> PackedStringArray:
 	return PictureExport.ilbm_cycling(_document).problems
+
+
+## Why a `format` file would fill transparent pixels with an index; "" when not.
+func export_fill_reason(format: PictureFile.Format, palette: int = PictureExport.BAKED) -> String:
+	_settle_for_export()
+	return PictureExport.fill_reason(_document, format, palette)
+
+
+## Whether indexed exports must bake the palette blend or pick one palette.
+func export_blends() -> bool:
+	return PictureExport.blends(_document)
+
+
+func _fill(fill_index: int) -> int:
+	return _document.background_index if fill_index < 0 else fill_index
 
 
 func _settle_for_export() -> void:
