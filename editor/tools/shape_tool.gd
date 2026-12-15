@@ -42,6 +42,23 @@ func _draw_shape(_from: Vector2i, _to: Vector2i) -> void:
 	pass
 
 
+func cursor_outline() -> PackedVector2Array:
+	return brush.custom.outline() if brush.uses_custom() else super()
+
+
+## Whether outlines are drawn by stamping the custom brush along them.
+func _stamps_outline() -> bool:
+	return brush.uses_custom()
+
+
+## Stamps the custom brush at every point, in order.
+func _stamp_points(points: Array[Vector2i]) -> void:
+	var random: RandomNumberGenerator = RandomNumberGenerator.new()
+	random.seed = _seed
+	for point: Vector2i in points:
+		_stamp(brush, point, Vector2i.ZERO, random, false)
+
+
 ## Paints runs of one index.
 func _paint_runs(runs: Array[Rect2i], index: int) -> void:
 	for run: Rect2i in runs:

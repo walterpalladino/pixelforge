@@ -7,7 +7,9 @@ extends RefCounted
 ## below and right of the middle. Shapes are tuned for pixel art: round 3 is a
 ## plus, round 4 a 4×4 square with its corners cut.
 
-enum Shape { SQUARE, ROUND, DIAMOND }
+## CUSTOM paints with a captured stamp (BrushStamp), which the brush settings
+## hold; here it stands for a square, for whoever asks without the stamp.
+enum Shape { SQUARE, ROUND, DIAMOND, CUSTOM }
 
 const MIN_SIZE: int = 1
 const MAX_SIZE: int = 32

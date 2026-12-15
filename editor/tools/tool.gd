@@ -91,6 +91,12 @@ func cursor_shape() -> Brush.Shape:
 	return Brush.Shape.SQUARE
 
 
+## The outline itself, as edge segment pairs around the pointer pixel (see
+## Brush.outline()). Tools with a custom brush show its shape.
+func cursor_outline() -> PackedVector2Array:
+	return Brush.outline(cursor_shape(), cursor_size())
+
+
 ## The guide the canvas draws during a stroke, in document coordinates: the start
 ## and end points, or nothing.
 func guide_points() -> PackedVector2Array:

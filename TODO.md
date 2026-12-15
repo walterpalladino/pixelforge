@@ -292,9 +292,12 @@ TweenVision (`../tweenvision`, MIT, same author, Godot 4.7, same static-typing r
   - Done: `editor/clipboard.gd` (RG8 pixels, mask, origin) belongs to the session, so it survives opening another document. Godot 4.8 has no `DisplayServer.clipboard_set_image()`, so `ui/system_clipboard.gd` saves `user://clipboard.png` (palette colours, unselected and transparent pixels clear) and hands it to osascript (macOS), PowerShell (Windows) or wl-copy/xclip (Linux) in the background; skipped in headless runs. **Not yet checked by hand** on any platform's real clipboard.
 
 ### Custom brush
-- [ ] **M4-09** "Make brush" from selection (keeps transparent pixels) → stamp.
-- [ ] **M4-10** Brush transforms: flip H/V, rotate 90°, double / halve size.
-- [ ] **M4-11** Custom brush usable by Pencil, Line, Box, Ellipse.
+- [x] **M4-09** "Make brush" from selection (keeps transparent pixels) → stamp.
+  - Done: `core/model/brush_stamp.gd` (RG8 indices + coverage; transparent and unselected pixels stay in the rectangle as holes that paint nothing; drawn point in the middle as for built-in brushes). Edit > Brush > Make Brush from Selection (Ctrl+B) captures the selection on the active layer, or the floating pixels, sets the shared brush's new **Custom** shape and picks the Pencil unless a brush tool is active. The brush is a setting, not an undo step, and is not saved with the document.
+- [x] **M4-10** Brush transforms: flip H/V, rotate 90°, double / halve size.
+  - Done: Edit > Brush menu, plus Use Built-in Brush (back to Square, the stamp kept). Double makes 2×2 blocks (sides up to 1024); halve takes each 2×2 block's first opaque pixel, so 1-pixel lines survive. No single-key shortcuts yet (DPaint's keys clash with X = swap colours; rebindable keys come with M6-05).
+- [x] **M4-11** Custom brush usable by Pencil, Line, Box, Ellipse.
+  - Done: Pencil and Line stamp the whole brush at every point (newest stamp on top). Box and Ellipse outlines stamp it along the 1-pixel border (`Shapes.rectangle_path()`, clockwise; `Shapes.ellipse_points()`); filled shapes ignore the brush, Filled + outline fills inside and then stamps. New "Colours" option (Pencil, Line): Own colours, or the button's index with the dither/spray style. Selection clipping, symmetry, locks and tile mode apply as for built-in brushes. The brush cursor shows the stamp's outline (`Tool.cursor_outline()`). The Eraser keeps the built-in shapes only. Tests in `tests/unit/test_custom_brush.gd` (also cover the brush-transform part of M4-18).
 
 ### Text
 - [ ] **M4-12** Font sources: built-in pixel font (D-04) and Godot Sans, system fonts, user TTF/OTF, BMFont `.fnt`, image-grid bitmap font. Embed user font files in `.pforge` (D-05).

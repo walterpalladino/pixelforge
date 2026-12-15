@@ -36,7 +36,12 @@ func _init() -> void:
 
 
 func set_brush(brush_size: int, shape: Brush.Shape) -> void:
-	_outline = Brush.outline(shape, brush_size)
+	set_outline(Brush.outline(shape, brush_size))
+
+
+## Any outline: edge segment pairs around the drawn point (a custom brush's).
+func set_outline(segments: PackedVector2Array) -> void:
+	_outline = segments
 	queue_redraw()
 
 

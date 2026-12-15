@@ -22,6 +22,8 @@ const COPY: StringName = &"copy"
 const PASTE: StringName = &"paste"
 ## Clears the selected pixels (Delete or Backspace).
 const DELETE: StringName = &"delete"
+## Captures the selection as the custom brush (Ctrl+B).
+const MAKE_BRUSH: StringName = &"make_brush"
 ## Drops the floating selection where it is (Enter).
 const COMMIT: StringName = &"commit"
 
@@ -56,6 +58,8 @@ static func action_for(event: InputEventKey) -> StringName:
 				return COPY
 			KEY_V:
 				return PASTE
+			KEY_B:
+				return MAKE_BRUSH
 	if command and not event.echo and event.shift_pressed and event.keycode == KEY_S:
 		return SAVE_AS
 	if command and not event.echo and event.shift_pressed and event.keycode == KEY_I:

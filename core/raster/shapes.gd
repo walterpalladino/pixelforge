@@ -38,6 +38,26 @@ static func rectangle_outline(rect: Rect2i, width: int) -> Array[Rect2i]:
 	return runs
 
 
+## The 1-pixel border of a rectangle as points, clockwise from the top-left
+## corner, each pixel once: the path a custom brush is stamped along.
+static func rectangle_path(rect: Rect2i) -> Array[Vector2i]:
+	var points: Array[Vector2i] = []
+	if not rect.has_area():
+		return points
+	var last: Vector2i = rect.end - Vector2i.ONE
+	for x: int in range(rect.position.x, last.x + 1):
+		points.append(Vector2i(x, rect.position.y))
+	for y: int in range(rect.position.y + 1, last.y + 1):
+		points.append(Vector2i(last.x, y))
+	if last.y > rect.position.y:
+		for x: int in range(last.x - 1, rect.position.x - 1, -1):
+			points.append(Vector2i(x, last.y))
+	if last.x > rect.position.x:
+		for y: int in range(last.y - 1, rect.position.y, -1):
+			points.append(Vector2i(rect.position.x, y))
+	return points
+
+
 ## What lies inside a border of `width`: empty when the border fills the rectangle.
 static func rectangle_inside(rect: Rect2i, width: int) -> Array[Rect2i]:
 	var runs: Array[Rect2i] = []

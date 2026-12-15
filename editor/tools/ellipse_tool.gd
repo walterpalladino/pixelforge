@@ -1,7 +1,8 @@
 class_name EllipseTool
 extends ShapeTool
 ## Ellipses fitted to the dragged rectangle (Zingl's integer algorithm, exact for
-## even sizes). The line width is the brush size. Shift makes a circle; Alt
+## even sizes). The line width is the brush size; with a custom brush the outline
+## is the brush stamped along the 1-pixel ellipse. Shift makes a circle; Alt
 ## (pressed during the drag) grows it from the press point.
 
 enum Fill { OUTLINE, FILLED }
@@ -32,6 +33,9 @@ func cursor_size() -> int:
 
 func _draw_shape(from: Vector2i, to: Vector2i) -> void:
 	var rect: Rect2i = Shapes.drag_rect(from, to, shift, alt)
+	if fill == Fill.OUTLINE and _stamps_outline():
+		_stamp_points(Shapes.ellipse_points(rect))
+		return
 	if fill == Fill.FILLED:
 		_paint_runs(Shapes.ellipse_filled(rect), _ink())
 	else:

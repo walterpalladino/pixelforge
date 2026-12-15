@@ -555,6 +555,77 @@ func _rotate_float(clockwise: bool) -> void:
 	_float.rotate(clockwise)
 
 
+# Custom brush -----------------------------------------------------------------
+# The brush is a setting, not part of the document: making and changing it are
+# not undo steps. Each operation returns what stopped it, or "".
+
+const PROBLEM_NO_CUSTOM_BRUSH: String = "There is no custom brush yet: select something and make one."
+## The tools that paint with the shared brush.
+const BRUSH_TOOLS: Array[StringName] = [&"pencil", &"line", &"box", &"ellipse"]
+
+
+## Captures the selected pixels of the active layer (or the floating ones),
+## transparent pixels included as holes, as the custom brush, and paints with it:
+## the brush takes the Custom shape and the Pencil is chosen unless the active
+## tool already uses the brush.
+func make_brush() -> String:
+	var stamp: BrushStamp = null
+	if _float != null:
+		stamp = BrushStamp.from_selection(_float.pixels, _float.mask)
+	else:
+		if _tools.is_busy():
+			return PROBLEM_BUSY
+		if _active_layer == null:
+			return PROBLEM_NO_LAYER
+		if not _selection.has_selection():
+			return PROBLEM_NO_SELECTION
+		if _active_layer.kind == Layer.Kind.REFERENCE:
+			return "A Reference layer holds no palette indices to make a brush from."
+		var bounds: Rect2i = _selection.bounds()
+		stamp = BrushStamp.from_selection(_active_layer.get_image().get_region(bounds), _selection.mask.region(bounds))
+	if stamp == null:
+		return "The selection has no opaque pixels to make a brush from."
+	_brush.custom = stamp
+	_brush.shape = Brush.Shape.CUSTOM
+	if not BRUSH_TOOLS.has(_tools.active_tool.id):
+		_tools.select(&"pencil")
+	return ""
+
+
+func flip_brush(horizontal: bool) -> String:
+	return _change_brush(_brush.custom.flipped(horizontal) if _brush.custom != null else null)
+
+
+func rotate_brush(clockwise: bool) -> String:
+	return _change_brush(_brush.custom.rotated(clockwise) if _brush.custom != null else null)
+
+
+func double_brush() -> String:
+	if _brush.custom != null and _brush.custom.doubled() == _brush.custom:
+		return "The brush cannot grow past %d pixels." % BrushStamp.MAX_SIDE
+	return _change_brush(_brush.custom.doubled() if _brush.custom != null else null)
+
+
+func halve_brush() -> String:
+	return _change_brush(_brush.custom.halved() if _brush.custom != null else null)
+
+
+## Goes back to a built-in shape (square); the custom brush is kept for later.
+func use_builtin_brush() -> void:
+	if _brush.shape == Brush.Shape.CUSTOM:
+		_brush.shape = Brush.Shape.SQUARE
+
+
+func _change_brush(changed: BrushStamp) -> String:
+	if changed == null:
+		return PROBLEM_NO_CUSTOM_BRUSH
+	if _tools.is_busy():
+		return PROBLEM_BUSY
+	_brush.custom = changed
+	_brush.shape = Brush.Shape.CUSTOM
+	return ""
+
+
 # Layer operations: each is one undo step and returns what stopped it, or "".
 
 const PROBLEM_BUSY: String = "Finish the stroke first."

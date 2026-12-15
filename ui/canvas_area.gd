@@ -159,6 +159,11 @@ func set_brush_cursor(brush_size: int, shape: Brush.Shape) -> void:
 	_brush_cursor.set_brush(brush_size, shape)
 
 
+## Shows any brush outline under the pointer (see Brush.outline()).
+func set_brush_outline(segments: PackedVector2Array) -> void:
+	_brush_cursor.set_outline(segments)
+
+
 func set_symmetry(mode: Symmetry.Mode, axis: Vector2) -> void:
 	_symmetry_overlay.mode = mode
 	_symmetry_overlay.axis = axis

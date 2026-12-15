@@ -55,7 +55,7 @@ func test_toolbox_shows_and_selects_the_tools() -> void:
 func test_options_follow_the_active_tool() -> void:
 	var screen: MainScreen = _screen()
 	var panel: ToolOptionsPanel = screen.tool_options
-	assert_int(panel.get_option_controls().size()).is_equal(5)
+	assert_int(panel.get_option_controls().size()).is_equal(6)
 	var size_spin: SpinBox = panel.get_option_controls()[0] as SpinBox
 	assert_float(size_spin.value).is_equal(1.0)
 	size_spin.value = 6.0

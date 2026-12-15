@@ -23,6 +23,8 @@ const IMAGE_FILTER: String = "*.png, *.jpg, *.jpeg, *.webp, *.bmp, *.tga ; Image
 enum FileItem { NEW, OPEN, SAVE, SAVE_AS }
 enum ImageItem { RESIZE, FLIP_HORIZONTAL, FLIP_VERTICAL, ROTATE_CLOCKWISE, ROTATE_COUNTERCLOCKWISE, CROP }
 enum EditItem { UNDO, REDO, CUT, COPY, PASTE, DELETE, FILL, REPLACE_INDEX }
+enum BrushItem { MAKE, FLIP_HORIZONTAL, FLIP_VERTICAL, ROTATE_CLOCKWISE, ROTATE_COUNTERCLOCKWISE, DOUBLE, HALVE,
+	BUILTIN }
 enum SelectItem { ALL, NONE, INVERT, FLIP_HORIZONTAL, FLIP_VERTICAL, ROTATE_CLOCKWISE, ROTATE_COUNTERCLOCKWISE,
 	COMMIT, CANCEL }
 enum ViewItem { ASPECT_CORRECTION, PIXEL_GRID, CELL_GRID, CELL_COLOR, TILE_MODE }
@@ -105,6 +107,7 @@ var _discard_dialog: ConfirmationDialog = ConfirmationDialog.new()
 var _image_menu: PopupMenu = PopupMenu.new()
 var _edit_menu: PopupMenu = PopupMenu.new()
 var _select_menu: PopupMenu = PopupMenu.new()
+var _brush_menu: PopupMenu = PopupMenu.new()
 var _view_menu: PopupMenu = PopupMenu.new()
 var _cell_size_menu: PopupMenu = PopupMenu.new()
 var _resize_dialog: ResizeCanvasDialog = ResizeCanvasDialog.new()
@@ -187,6 +190,8 @@ func handle_key(key: InputEventKey) -> bool:
 			run_edit_item(EditItem.PASTE)
 		Shortcuts.DELETE:
 			run_edit_item(EditItem.DELETE)
+		Shortcuts.MAKE_BRUSH:
+			run_brush_item(BrushItem.MAKE)
 		Shortcuts.COMMIT:
 			if not _session.is_floating():
 				return false
@@ -256,6 +261,27 @@ func run_edit_item(item: EditItem) -> void:
 			_report(_session.fill_selection(document.primary_index))
 		EditItem.REPLACE_INDEX:
 			_report(_session.replace_index(document.secondary_index, document.primary_index))
+
+
+## Making and changing the custom brush. Problems are reported.
+func run_brush_item(item: BrushItem) -> void:
+	match item:
+		BrushItem.MAKE:
+			_report(_session.make_brush())
+		BrushItem.FLIP_HORIZONTAL:
+			_report(_session.flip_brush(true))
+		BrushItem.FLIP_VERTICAL:
+			_report(_session.flip_brush(false))
+		BrushItem.ROTATE_CLOCKWISE:
+			_report(_session.rotate_brush(true))
+		BrushItem.ROTATE_COUNTERCLOCKWISE:
+			_report(_session.rotate_brush(false))
+		BrushItem.DOUBLE:
+			_report(_session.double_brush())
+		BrushItem.HALVE:
+			_report(_session.halve_brush())
+		BrushItem.BUILTIN:
+			_session.use_builtin_brush()
 
 
 func run_select_item(item: SelectItem) -> void:
@@ -693,6 +719,21 @@ func _build_edit_menu() -> void:
 	_edit_menu.add_separator()
 	_edit_menu.add_item("Fill Selection with Primary", EditItem.FILL)
 	_edit_menu.add_item("Replace Secondary with Primary", EditItem.REPLACE_INDEX)
+	_edit_menu.add_separator()
+	_brush_menu.name = "Brush"
+	_brush_menu.add_item("Make Brush from Selection", BrushItem.MAKE)
+	_brush_menu.add_separator()
+	_brush_menu.add_item("Flip Horizontal", BrushItem.FLIP_HORIZONTAL)
+	_brush_menu.add_item("Flip Vertical", BrushItem.FLIP_VERTICAL)
+	_brush_menu.add_item("Rotate 90° Clockwise", BrushItem.ROTATE_CLOCKWISE)
+	_brush_menu.add_item("Rotate 90° Counter-clockwise", BrushItem.ROTATE_COUNTERCLOCKWISE)
+	_brush_menu.add_item("Double Size", BrushItem.DOUBLE)
+	_brush_menu.add_item("Halve Size", BrushItem.HALVE)
+	_brush_menu.add_separator()
+	_brush_menu.add_item("Use Built-in Brush", BrushItem.BUILTIN)
+	_brush_menu.about_to_popup.connect(_sync_brush_menu)
+	_brush_menu.id_pressed.connect(func(id: int) -> void: run_brush_item(id as BrushItem))
+	_edit_menu.add_submenu_node_item("Brush", _brush_menu)
 	_edit_menu.about_to_popup.connect(_sync_edit_menu)
 	_edit_menu.id_pressed.connect(func(id: int) -> void: run_edit_item(id as EditItem))
 	_menu_bar.add_child(_edit_menu)
@@ -712,6 +753,17 @@ func _sync_edit_menu() -> void:
 	for item: EditItem in [EditItem.CUT, EditItem.COPY, EditItem.DELETE, EditItem.FILL]:
 		_edit_menu.set_item_disabled(_edit_menu.get_item_index(item), not selected)
 	_edit_menu.set_item_disabled(_edit_menu.get_item_index(EditItem.PASTE), _session.clipboard.is_empty())
+
+
+func _sync_brush_menu() -> void:
+	var selected: bool = _session.selection.has_selection() or _session.is_floating()
+	var custom: bool = _session.brush.custom != null
+	_brush_menu.set_item_disabled(_brush_menu.get_item_index(BrushItem.MAKE), not selected)
+	for item: BrushItem in [BrushItem.FLIP_HORIZONTAL, BrushItem.FLIP_VERTICAL, BrushItem.ROTATE_CLOCKWISE,
+			BrushItem.ROTATE_COUNTERCLOCKWISE, BrushItem.DOUBLE, BrushItem.HALVE]:
+		_brush_menu.set_item_disabled(_brush_menu.get_item_index(item), not custom)
+	_brush_menu.set_item_disabled(_brush_menu.get_item_index(BrushItem.BUILTIN),
+		_session.brush.shape != Brush.Shape.CUSTOM)
 
 
 func _build_select_menu() -> void:
@@ -856,7 +908,7 @@ func _on_tool_changed(_tool: Tool) -> void:
 
 func _update_brush_cursor() -> void:
 	var tool: Tool = _session.tools.active_tool
-	_canvas_area.set_brush_cursor(tool.cursor_size(), tool.cursor_shape())
+	_canvas_area.set_brush_outline(tool.cursor_outline())
 
 
 ## Shows the guide of the stroke under way, if it has one.

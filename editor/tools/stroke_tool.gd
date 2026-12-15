@@ -94,6 +94,9 @@ func _stamp(settings: BrushSettings, point: Vector2i, step: Vector2i, random: Ra
 	var ink: int = _ink()
 	var other: int = _other_ink()
 	var density: float = settings.density_fraction()
+	if settings.uses_custom() and not erase:
+		_stamp_custom(settings, point, random)
+		return
 	for offset: Vector2i in Brush.leading(settings.shape, settings.size, step):
 		var pixel: Vector2i = point + offset
 		if erase:
@@ -101,6 +104,30 @@ func _stamp(settings: BrushSettings, point: Vector2i, step: Vector2i, random: Ra
 		elif settings.style == Dither.Style.SPRAY:
 			if random.randf() < density:
 				_stroke.paint(pixel, ink)
+		elif Dither.is_primary(settings.style, pixel.x, pixel.y, density):
+			_stroke.paint(pixel, ink)
+		else:
+			_stroke.paint(pixel, other)
+
+
+## One whole custom stamp at `point`. Each stamp is painted in full: its pixels
+## differ, so the newest one lies on top. Own colours keep the stamp's indices
+## (spray thins them out); the button's index paints its shape with the style.
+func _stamp_custom(settings: BrushSettings, point: Vector2i, random: RandomNumberGenerator) -> void:
+	var stamp: BrushStamp = settings.custom
+	var offsets: Array[Vector2i] = stamp.offsets()
+	var indices: PackedByteArray = stamp.indices()
+	var own: bool = settings.colors == BrushSettings.Colors.OWN
+	var ink: int = _ink()
+	var other: int = _other_ink()
+	var density: float = settings.density_fraction()
+	for at: int in offsets.size():
+		var pixel: Vector2i = point + offsets[at]
+		if settings.style == Dither.Style.SPRAY:
+			if random.randf() < density:
+				_stroke.paint(pixel, indices[at] if own else ink)
+		elif own:
+			_stroke.paint(pixel, indices[at])
 		elif Dither.is_primary(settings.style, pixel.x, pixel.y, density):
 			_stroke.paint(pixel, ink)
 		else:

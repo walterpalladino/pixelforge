@@ -19,7 +19,7 @@ func _init() -> void:
 func get_options() -> Array[ToolOption]:
 	var options: Array[ToolOption] = [
 		ToolOption.number("Size", brush, &"size", Brush.MIN_SIZE, Brush.MAX_SIZE, "px"),
-		ToolOption.choice("Shape", brush, &"shape", PencilTool.SHAPE_NAMES),
+		ToolOption.choice("Shape", brush, &"shape", PencilTool.BUILTIN_SHAPE_NAMES),
 		ToolOption.toggle("Only the button's index", self, &"only_button_index"),
 	]
 	return options

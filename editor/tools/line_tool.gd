@@ -19,12 +19,17 @@ func get_options() -> Array[ToolOption]:
 		ToolOption.choice("Shape", brush, &"shape", PencilTool.SHAPE_NAMES),
 		ToolOption.choice("Style", brush, &"style", PencilTool.STYLE_NAMES),
 		ToolOption.number("Density", brush, &"density", 0, 100, "%"),
+		ToolOption.choice("Colours", brush, &"colors", BrushSettings.COLOR_NAMES),
 	]
 	return options
 
 
 func cursor_shape() -> Brush.Shape:
 	return brush.shape
+
+
+func cursor_outline() -> PackedVector2Array:
+	return brush.outline()
 
 
 ## Where the line ends for a pointer at `to`.

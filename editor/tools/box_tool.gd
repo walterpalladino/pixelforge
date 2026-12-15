@@ -1,6 +1,7 @@
 class_name BoxTool
 extends ShapeTool
-## Rectangles, dragged corner to corner. The line width is the brush size. Shift
+## Rectangles, dragged corner to corner. The line width is the brush size; with a
+## custom brush the outline is the brush stamped along the rectangle's edge. Shift
 ## makes a square; Alt (pressed during the drag) grows it from the press point.
 
 enum Fill { OUTLINE, FILLED, FILLED_OUTLINED }
@@ -32,6 +33,11 @@ func cursor_size() -> int:
 
 func _draw_shape(from: Vector2i, to: Vector2i) -> void:
 	var rect: Rect2i = Shapes.drag_rect(from, to, shift, alt)
+	if _stamps_outline() and fill != Fill.FILLED:
+		if fill == Fill.FILLED_OUTLINED:
+			_paint_runs(Shapes.rectangle_inside(rect, 1), _ink())
+		_stamp_points(Shapes.rectangle_path(rect))
+		return
 	match fill:
 		Fill.OUTLINE:
 			_paint_runs(Shapes.rectangle_outline(rect, brush.size), _ink())

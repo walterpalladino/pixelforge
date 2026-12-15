@@ -5,7 +5,9 @@ extends StrokeTool
 ## Pixel-perfect drops the L-shaped corners of 1-pixel strokes. One stroke is one
 ## undo step.
 
-const SHAPE_NAMES: PackedStringArray = ["Square", "Round", "Diamond"]
+const SHAPE_NAMES: PackedStringArray = ["Square", "Round", "Diamond", "Custom"]
+## For brushes that cannot be custom (the Eraser's).
+const BUILTIN_SHAPE_NAMES: PackedStringArray = ["Square", "Round", "Diamond"]
 const STYLE_NAMES: PackedStringArray = ["Solid", "Checker", "Bayer 2×2", "Bayer 4×4", "Spray"]
 
 var brush: BrushSettings = null
@@ -28,6 +30,7 @@ func get_options() -> Array[ToolOption]:
 		ToolOption.choice("Style", brush, &"style", STYLE_NAMES),
 		ToolOption.number("Density", brush, &"density", 0, 100, "%"),
 		ToolOption.toggle("Pixel-perfect", brush, &"pixel_perfect"),
+		ToolOption.choice("Colours", brush, &"colors", BrushSettings.COLOR_NAMES),
 	]
 	return options
 
@@ -40,9 +43,13 @@ func cursor_shape() -> Brush.Shape:
 	return brush.shape
 
 
+func cursor_outline() -> PackedVector2Array:
+	return brush.outline()
+
+
 func _begin(pixel: Vector2i) -> void:
 	_random.randomize()
-	_perfect = PixelPerfect.new() if brush.pixel_perfect and brush.size == 1 else null
+	_perfect = PixelPerfect.new() if brush.pixel_perfect and brush.size == 1 and not brush.uses_custom() else null
 	_trace([pixel], pixel, true)
 
 
