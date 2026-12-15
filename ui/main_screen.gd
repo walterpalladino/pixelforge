@@ -2,8 +2,9 @@ class_name MainScreen
 extends Control
 ## The editor's one window: a menu bar over the left dock (toolbox and tool
 ## options), the canvas area and the right dock (layers). Menus: File (New, Open,
-## Save, Save As), Image (canvas operations), Layer (layer operations), Palette
-## (the palette editor) and View (aspect correction, grids, tile mode).
+## Save, Save As), Edit (undo, clipboard, selection fill), Image (canvas
+## operations), Layer (layer operations), Palette (the palette editor), Select
+## (selection and floating selection) and View (aspect correction, grids, tile mode).
 
 ## Smallest window the docks are laid out for, in screen pixels before UI scaling.
 const MIN_WINDOW_SIZE: Vector2i = Vector2i(1280, 720)
@@ -20,7 +21,10 @@ const RIGHT_DOCK_WIDTH: float = 250.0
 const IMAGE_FILTER: String = "*.png, *.jpg, *.jpeg, *.webp, *.bmp, *.tga ; Images"
 
 enum FileItem { NEW, OPEN, SAVE, SAVE_AS }
-enum ImageItem { RESIZE, FLIP_HORIZONTAL, FLIP_VERTICAL, ROTATE_CLOCKWISE, ROTATE_COUNTERCLOCKWISE }
+enum ImageItem { RESIZE, FLIP_HORIZONTAL, FLIP_VERTICAL, ROTATE_CLOCKWISE, ROTATE_COUNTERCLOCKWISE, CROP }
+enum EditItem { UNDO, REDO, CUT, COPY, PASTE, DELETE, FILL, REPLACE_INDEX }
+enum SelectItem { ALL, NONE, INVERT, FLIP_HORIZONTAL, FLIP_VERTICAL, ROTATE_CLOCKWISE, ROTATE_COUNTERCLOCKWISE,
+	COMMIT, CANCEL }
 enum ViewItem { ASPECT_CORRECTION, PIXEL_GRID, CELL_GRID, CELL_COLOR, TILE_MODE }
 enum PaletteItem { EDIT, RAMP, IMPORT, EXPORT, FROM_IMAGE, BLEND }
 enum LayerItem { NEW, DUPLICATE, DELETE, RENAME, MOVE_UP, MOVE_DOWN, MERGE_DOWN, FLATTEN, REFERENCE }
@@ -99,6 +103,8 @@ var _save_dialog: FileDialog = FileDialog.new()
 var _error_dialog: AcceptDialog = AcceptDialog.new()
 var _discard_dialog: ConfirmationDialog = ConfirmationDialog.new()
 var _image_menu: PopupMenu = PopupMenu.new()
+var _edit_menu: PopupMenu = PopupMenu.new()
+var _select_menu: PopupMenu = PopupMenu.new()
 var _view_menu: PopupMenu = PopupMenu.new()
 var _cell_size_menu: PopupMenu = PopupMenu.new()
 var _resize_dialog: ResizeCanvasDialog = ResizeCanvasDialog.new()
@@ -151,7 +157,10 @@ func handle_key(key: InputEventKey) -> bool:
 		Shortcuts.REDO:
 			_session.redo()
 		Shortcuts.CANCEL:
-			_session.tools.cancel()
+			if _session.tools.is_busy():
+				_session.tools.cancel()
+			else:
+				_session.cancel_float()
 		Shortcuts.NEW:
 			run_file_item(FileItem.NEW)
 		Shortcuts.OPEN:
@@ -164,6 +173,24 @@ func handle_key(key: InputEventKey) -> bool:
 			_session.swap_colors()
 		Shortcuts.TOGGLE_CYCLING:
 			_clock.enabled = not _clock.enabled
+		Shortcuts.SELECT_ALL:
+			run_select_item(SelectItem.ALL)
+		Shortcuts.DESELECT:
+			run_select_item(SelectItem.NONE)
+		Shortcuts.INVERT_SELECTION:
+			run_select_item(SelectItem.INVERT)
+		Shortcuts.CUT:
+			run_edit_item(EditItem.CUT)
+		Shortcuts.COPY:
+			run_edit_item(EditItem.COPY)
+		Shortcuts.PASTE:
+			run_edit_item(EditItem.PASTE)
+		Shortcuts.DELETE:
+			run_edit_item(EditItem.DELETE)
+		Shortcuts.COMMIT:
+			if not _session.is_floating():
+				return false
+			run_select_item(SelectItem.COMMIT)
 		_:
 			return Shortcuts.is_plain(key) and _session.tools.select_by_key(key.keycode)
 	return true
@@ -199,6 +226,58 @@ func run_image_item(item: ImageItem) -> void:
 			_session.rotate_canvas(true)
 		ImageItem.ROTATE_COUNTERCLOCKWISE:
 			_session.rotate_canvas(false)
+		ImageItem.CROP:
+			_report(_session.crop_to_selection())
+
+
+## Undo, redo, the clipboard and selection fills. Problems are reported.
+func run_edit_item(item: EditItem) -> void:
+	var document: Document = _session.document
+	match item:
+		EditItem.UNDO:
+			_session.undo()
+		EditItem.REDO:
+			_session.redo()
+		EditItem.CUT:
+			var problem: String = _session.cut_selection()
+			_report(problem)
+			if problem.is_empty():
+				SystemClipboard.put_image(_session.clipboard_image())
+		EditItem.COPY:
+			var problem: String = _session.copy_selection()
+			_report(problem)
+			if problem.is_empty():
+				SystemClipboard.put_image(_session.clipboard_image())
+		EditItem.PASTE:
+			_report(_session.paste())
+		EditItem.DELETE:
+			_report(_session.delete_selection())
+		EditItem.FILL:
+			_report(_session.fill_selection(document.primary_index))
+		EditItem.REPLACE_INDEX:
+			_report(_session.replace_index(document.secondary_index, document.primary_index))
+
+
+func run_select_item(item: SelectItem) -> void:
+	match item:
+		SelectItem.ALL:
+			_report(_session.select_all())
+		SelectItem.NONE:
+			_report(_session.deselect())
+		SelectItem.INVERT:
+			_report(_session.invert_selection())
+		SelectItem.FLIP_HORIZONTAL:
+			_report(_session.flip_selection(true))
+		SelectItem.FLIP_VERTICAL:
+			_report(_session.flip_selection(false))
+		SelectItem.ROTATE_CLOCKWISE:
+			_report(_session.rotate_selection(true))
+		SelectItem.ROTATE_COUNTERCLOCKWISE:
+			_report(_session.rotate_selection(false))
+		SelectItem.COMMIT:
+			_session.commit_float()
+		SelectItem.CANCEL:
+			_session.cancel_float()
 
 
 func run_layer_item(item: LayerItem) -> void:
@@ -326,9 +405,11 @@ func _build() -> void:
 	_file_menu.add_item("Save As…", FileItem.SAVE_AS)
 	_file_menu.id_pressed.connect(_on_file_menu_id)
 	_menu_bar.add_child(_file_menu)
+	_build_edit_menu()
 	_build_image_menu()
 	_build_layer_menu()
 	_build_palette_menu()
+	_build_select_menu()
 	_build_view_menu()
 	# The bar spans the window, so the menu colour runs the full width.
 	var menu_strip: PanelContainer = PanelContainer.new()
@@ -361,6 +442,7 @@ func _build() -> void:
 	_clock.time_changed.connect(_canvas_area.canvas.set_cycle_time)
 	_clock.enabled_changed.connect(_canvas_area.canvas.set_cycling_enabled)
 	_session.symmetry_changed.connect(_on_symmetry_changed)
+	_session.selection_changed.connect(_update_selection_outline)
 	_session.tools.tool_changed.connect(_on_tool_changed)
 	_session.brush.changed.connect(_update_brush_cursor)
 	_tool_options.option_changed.connect(_update_brush_cursor)
@@ -590,8 +672,75 @@ func _build_image_menu() -> void:
 	_image_menu.add_separator()
 	_image_menu.add_item("Rotate 90° Clockwise", ImageItem.ROTATE_CLOCKWISE)
 	_image_menu.add_item("Rotate 90° Counter-clockwise", ImageItem.ROTATE_COUNTERCLOCKWISE)
+	_image_menu.add_separator()
+	_image_menu.add_item("Crop to Selection", ImageItem.CROP)
+	_image_menu.about_to_popup.connect(func() -> void:
+		_image_menu.set_item_disabled(_image_menu.get_item_index(ImageItem.CROP),
+			not _session.selection.has_selection() and not _session.is_floating()))
 	_image_menu.id_pressed.connect(func(id: int) -> void: run_image_item(id as ImageItem))
 	_menu_bar.add_child(_image_menu)
+
+
+func _build_edit_menu() -> void:
+	_edit_menu.name = "Edit"
+	_edit_menu.add_item("Undo", EditItem.UNDO)
+	_edit_menu.add_item("Redo", EditItem.REDO)
+	_edit_menu.add_separator()
+	_edit_menu.add_item("Cut", EditItem.CUT)
+	_edit_menu.add_item("Copy", EditItem.COPY)
+	_edit_menu.add_item("Paste", EditItem.PASTE)
+	_edit_menu.add_item("Delete", EditItem.DELETE)
+	_edit_menu.add_separator()
+	_edit_menu.add_item("Fill Selection with Primary", EditItem.FILL)
+	_edit_menu.add_item("Replace Secondary with Primary", EditItem.REPLACE_INDEX)
+	_edit_menu.about_to_popup.connect(_sync_edit_menu)
+	_edit_menu.id_pressed.connect(func(id: int) -> void: run_edit_item(id as EditItem))
+	_menu_bar.add_child(_edit_menu)
+
+
+## Names the steps undo and redo would take, and greys out what cannot be done.
+func _sync_edit_menu() -> void:
+	var stack: UndoStack = _session.undo_stack
+	var selected: bool = _session.selection.has_selection() or _session.is_floating()
+	_edit_menu.set_item_text(_edit_menu.get_item_index(EditItem.UNDO),
+		"Undo %s" % stack.undo_label() if stack.can_undo() else "Undo")
+	_edit_menu.set_item_text(_edit_menu.get_item_index(EditItem.REDO),
+		"Redo %s" % stack.redo_label() if stack.can_redo() else "Redo")
+	_edit_menu.set_item_disabled(_edit_menu.get_item_index(EditItem.UNDO),
+		not stack.can_undo() and not _session.is_floating())
+	_edit_menu.set_item_disabled(_edit_menu.get_item_index(EditItem.REDO), not stack.can_redo())
+	for item: EditItem in [EditItem.CUT, EditItem.COPY, EditItem.DELETE, EditItem.FILL]:
+		_edit_menu.set_item_disabled(_edit_menu.get_item_index(item), not selected)
+	_edit_menu.set_item_disabled(_edit_menu.get_item_index(EditItem.PASTE), _session.clipboard.is_empty())
+
+
+func _build_select_menu() -> void:
+	_select_menu.name = "Select"
+	_select_menu.add_item("Select All", SelectItem.ALL)
+	_select_menu.add_item("Deselect", SelectItem.NONE)
+	_select_menu.add_item("Invert Selection", SelectItem.INVERT)
+	_select_menu.add_separator()
+	_select_menu.add_item("Flip Horizontal", SelectItem.FLIP_HORIZONTAL)
+	_select_menu.add_item("Flip Vertical", SelectItem.FLIP_VERTICAL)
+	_select_menu.add_item("Rotate 90° Clockwise", SelectItem.ROTATE_CLOCKWISE)
+	_select_menu.add_item("Rotate 90° Counter-clockwise", SelectItem.ROTATE_COUNTERCLOCKWISE)
+	_select_menu.add_separator()
+	_select_menu.add_item("Drop Floating Pixels", SelectItem.COMMIT)
+	_select_menu.add_item("Cancel Floating Pixels", SelectItem.CANCEL)
+	_select_menu.about_to_popup.connect(_sync_select_menu)
+	_select_menu.id_pressed.connect(func(id: int) -> void: run_select_item(id as SelectItem))
+	_menu_bar.add_child(_select_menu)
+
+
+func _sync_select_menu() -> void:
+	var floating: bool = _session.is_floating()
+	var selected: bool = _session.selection.has_selection() or floating
+	_select_menu.set_item_disabled(_select_menu.get_item_index(SelectItem.NONE), not selected)
+	for item: SelectItem in [SelectItem.FLIP_HORIZONTAL, SelectItem.FLIP_VERTICAL, SelectItem.ROTATE_CLOCKWISE,
+			SelectItem.ROTATE_COUNTERCLOCKWISE]:
+		_select_menu.set_item_disabled(_select_menu.get_item_index(item), not selected)
+	for item: SelectItem in [SelectItem.COMMIT, SelectItem.CANCEL]:
+		_select_menu.set_item_disabled(_select_menu.get_item_index(item), not floating)
 
 
 func _build_view_menu() -> void:
@@ -675,6 +824,7 @@ func _on_document_changed() -> void:
 	_shown_document = _session.document
 	_shown_document.dirty_changed.connect(_on_dirty_changed)
 	_canvas_area.set_document(_shown_document)
+	_update_selection_outline()
 	# Each document starts its cycling from time 0.
 	_clock.rewind()
 	_update_title()
@@ -689,6 +839,11 @@ func _on_dirty_changed(_dirty: bool) -> void:
 func _update_title() -> void:
 	if is_inside_tree():
 		get_window().title = window_title()
+
+
+## Marching ants around the selection, or around the floating pixels.
+func _update_selection_outline() -> void:
+	_canvas_area.set_selection_outline(_session.outline_mask(), _session.outline_position())
 
 
 func _on_symmetry_changed() -> void:

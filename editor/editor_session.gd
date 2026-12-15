@@ -7,6 +7,8 @@ signal document_changed
 signal active_layer_changed(layer: Layer)
 signal tile_mode_changed(on: bool)
 signal symmetry_changed
+## The selection changed, or the floating selection moved, turned or ended.
+signal selection_changed
 
 var document: Document:
 	get:
@@ -33,6 +35,18 @@ var brush: BrushSettings:
 var symmetry: Symmetry:
 	get:
 		return _symmetry
+## What tools may paint: null mask for everywhere. Not saved with the document.
+var selection: Selection:
+	get:
+		return _selection
+## What was last cut or copied. Kept when another document is opened.
+var clipboard: Clipboard:
+	get:
+		return _clipboard
+## The pixels being moved or pasted, or null.
+var floating: FloatingSelection:
+	get:
+		return _float
 
 var _document: Document = null
 var _undo_stack: UndoStack = null
@@ -40,6 +54,9 @@ var _tools: ToolManager = ToolManager.new()
 var _active_layer: Layer = null
 var _brush: BrushSettings = BrushSettings.new()
 var _symmetry: Symmetry = Symmetry.new()
+var _selection: Selection = Selection.new()
+var _clipboard: Clipboard = Clipboard.new()
+var _float: FloatingSelection = null
 ## The palette's colours before the colour edit being shown live, or empty.
 var _palette_edit_before: PackedColorArray = PackedColorArray()
 ## The edited range set and a copy from before a live range edit (dragging a
@@ -56,12 +73,18 @@ func _init(edited: Document) -> void:
 	_tools.add(FillTool.new())
 	_tools.add(EraserTool.new())
 	_tools.add(EyedropperTool.new())
+	_tools.add(SelectTool.new())
+	_tools.add(MoveTool.new())
+	_selection.changed.connect(_on_selection_changed)
 	set_document(edited)
 
 
 ## Starts working on another document, with a fresh undo history.
 func set_document(edited: Document) -> void:
 	_tools.cancel()
+	# The old document goes away with whatever floats over it.
+	_float = null
+	_selection.clear()
 	_palette_edit_before = PackedColorArray()
 	_range_edit_set = null
 	_range_edit_before = null
@@ -123,6 +146,7 @@ func open(path: String) -> String:
 ## or an empty string.
 func save(path: String) -> String:
 	_tools.cancel()
+	commit_float()
 	var problem: String = DocumentFile.write(_document, path, Thumbnail.of(_document))
 	if problem.is_empty():
 		_document.mark_saved(path)
@@ -134,7 +158,7 @@ func save(path: String) -> String:
 
 ## Resizes the canvas; `anchor` per axis is -1, 0 or 1 (see CanvasOps.resized).
 func resize_canvas(new_size: Vector2i, anchor: Vector2i) -> bool:
-	if not Document.is_valid_size(new_size) or new_size == _document.size or _tools.is_busy():
+	if not Document.is_valid_size(new_size) or new_size == _document.size or _busy():
 		return false
 	var pictures: Array[Image] = []
 	for layer: Layer in _document.get_layers():
@@ -143,7 +167,7 @@ func resize_canvas(new_size: Vector2i, anchor: Vector2i) -> bool:
 
 
 func flip_canvas(horizontal: bool) -> bool:
-	if _tools.is_busy():
+	if _busy():
 		return false
 	var pictures: Array[Image] = []
 	for layer: Layer in _document.get_layers():
@@ -154,7 +178,7 @@ func flip_canvas(horizontal: bool) -> bool:
 
 ## Rotating swaps the axes, so the pixel aspect turns over too.
 func rotate_canvas(clockwise: bool) -> bool:
-	if _tools.is_busy():
+	if _busy():
 		return false
 	var pictures: Array[Image] = []
 	for layer: Layer in _document.get_layers():
@@ -172,6 +196,8 @@ func _push_canvas(pictures: Array[Image], new_size: Vector2i, pixel_aspect: floa
 	after.size = new_size
 	after.raw_size = new_size.x * new_size.y * 2
 	_undo_stack.push(CanvasCommand.new(_document, after, what))
+	# The selection would no longer fit the pixels it was made on.
+	_selection.clear()
 	return true
 
 
@@ -184,6 +210,7 @@ func set_active_layer(layer: Layer) -> bool:
 	if _document.index_of(layer) < 0:
 		return false
 	if layer != _active_layer:
+		commit_float()
 		commit_range_edit()
 		_active_layer = layer
 		active_layer_changed.emit(layer)
@@ -191,6 +218,8 @@ func set_active_layer(layer: Layer) -> bool:
 
 
 func press(pixel: Vector2i, button: Tool.Ink) -> void:
+	if _float != null and not _tools.is_busy() and not _tools.tool_for_press().keeps_float():
+		commit_float()
 	_tools.press(self, pixel, button)
 
 
@@ -202,13 +231,19 @@ func release(pixel: Vector2i, button: Tool.Ink) -> void:
 	_tools.release(pixel, button)
 
 
-## Whether a step was undone. Not during a stroke.
+## Whether a step was undone. Not during a stroke. Undo while pixels float
+## cancels the float.
 func undo() -> bool:
 	if _tools.is_busy():
 		return false
+	if _float != null:
+		cancel_float()
+		return true
 	commit_palette_edit()
 	commit_range_edit()
 	var command: Command = _undo_stack.undo()
+	if command is CanvasCommand:
+		_selection.clear()
 	if command is LayersCommand:
 		set_active_layer((command as LayersCommand).active_before)
 	return command != null
@@ -216,14 +251,308 @@ func undo() -> bool:
 
 ## Whether a step was redone. Not during a stroke.
 func redo() -> bool:
-	if _tools.is_busy():
+	if _busy():
 		return false
 	commit_palette_edit()
 	commit_range_edit()
 	var command: Command = _undo_stack.redo()
+	if command is CanvasCommand:
+		_selection.clear()
 	if command is LayersCommand:
 		set_active_layer((command as LayersCommand).active_after)
 	return command != null
+
+
+# Selection --------------------------------------------------------------------
+# The selection is not saved, but each change to it is an undo step, so undo
+# walks back through selections together with the pixel changes made with them.
+# Each operation returns what stopped it, or "".
+
+const PROBLEM_NO_SELECTION: String = "Nothing is selected."
+const PROBLEM_ALPHA_LOCK: String = "Turn off alpha lock to move pixels."
+const PROBLEM_EMPTY_CLIPBOARD: String = "There is nothing to paste."
+
+
+## Replaces the selection (null or an empty mask for none) as one undo step.
+func set_selection(mask: SelectionMask, what: String) -> String:
+	if _busy():
+		return PROBLEM_BUSY
+	_change_selection(mask, what)
+	return ""
+
+
+func select_all() -> String:
+	return set_selection(SelectionMask.full(_document.size), "Select All")
+
+
+func deselect() -> String:
+	return set_selection(null, "Deselect")
+
+
+## Selects what was not selected. With nothing selected, selects everything.
+func invert_selection() -> String:
+	var current: SelectionMask = _selection.mask
+	var inverted: SelectionMask = current.inverted() if current != null else SelectionMask.full(_document.size)
+	return set_selection(inverted, "Invert Selection")
+
+
+## Select by colour: the pixels of the active layer matching the one at `at`
+## (see FloodFill.region), combined with the selection by `op`. One undo step.
+## Called by the Select tool during its press, so it does not wait for strokes.
+func select_by_color(at: Vector2i, contiguous: bool, tolerance: int, op: SelectionMask.Op) -> String:
+	if _active_layer == null:
+		return PROBLEM_NO_LAYER
+	commit_float()
+	var size: Vector2i = _document.size
+	var region: SelectionMask = SelectionMask.new(size)
+	if _active_layer.has_point(at.x, at.y):
+		region = SelectionMask.from_runs(size, FloodFill.region(_active_layer.get_image(), at, contiguous, tolerance))
+	var current: SelectionMask = _selection.mask if _selection.has_selection() else SelectionMask.new(size)
+	_change_selection(current.combined(region, op), "Select by Colour")
+	return ""
+
+
+func is_floating() -> bool:
+	return _float != null
+
+
+## Lifts the selected pixels of the active layer into a floating selection
+## (with nothing selected, the whole layer). Called by the Move tool's press.
+func lift_selection() -> String:
+	if _float != null:
+		return ""
+	var problem: String = _float_problem()
+	if not problem.is_empty():
+		return problem
+	var whole: bool = not _selection.has_selection()
+	var mask: SelectionMask = SelectionMask.full(_document.size) if whole else _selection.mask
+	_float = FloatingSelection.lift(_active_layer, mask, "Move")
+	_float.selection_before = _selection.mask
+	# Moving a whole layer leaves nothing selected.
+	_float.select_after = not whole
+	selection_changed.emit()
+	return ""
+
+
+## Moves the floating selection's top-left corner to `at`.
+func move_float(at: Vector2i) -> void:
+	if _float != null:
+		_float.move_to(at)
+		selection_changed.emit()
+
+
+## Drops the floating pixels where they are, as one undo step; the selection
+## follows them.
+func commit_float() -> void:
+	if _float == null:
+		return
+	var made: FloatingSelection = _float
+	_float = null
+	var pixels: PixelCommand = made.commit()
+	var after: SelectionMask = made.placed_mask(_document.size) if made.select_after else made.selection_before
+	_change_selection(after, made.label, pixels)
+	selection_changed.emit()
+
+
+## Puts the floating pixels back where they came from (or takes a paste away).
+func cancel_float() -> void:
+	if _float == null:
+		return
+	_float.cancel()
+	_float = null
+	selection_changed.emit()
+
+
+## Copies the selected pixels of the active layer (or the floating ones).
+func copy_selection() -> String:
+	if _float != null:
+		_clipboard.hold(_float.pixels, _float.mask, _float.position)
+		return ""
+	if _tools.is_busy():
+		return PROBLEM_BUSY
+	if _active_layer == null:
+		return PROBLEM_NO_LAYER
+	if not _selection.has_selection():
+		return PROBLEM_NO_SELECTION
+	if _active_layer.kind == Layer.Kind.REFERENCE:
+		return "A Reference layer holds no palette indices to copy."
+	var bounds: Rect2i = _selection.bounds()
+	_clipboard.hold(_active_layer.get_image().get_region(bounds), _selection.mask.region(bounds), bounds.position)
+	return ""
+
+
+## Copies the selected pixels and makes them transparent, as one undo step.
+func cut_selection() -> String:
+	var problem: String = copy_selection()
+	if problem.is_empty():
+		problem = _clear_selected("Cut")
+	return problem
+
+
+## Makes the selected pixels transparent, as one undo step.
+func delete_selection() -> String:
+	return _clear_selected("Delete")
+
+
+## Floats the clipboard over the active layer, where it was copied from (moved
+## inside the canvas when it would stick out), and selects the Move tool.
+func paste() -> String:
+	if _busy():
+		return PROBLEM_BUSY
+	if _clipboard.is_empty():
+		return PROBLEM_EMPTY_CLIPBOARD
+	var problem: String = _float_problem()
+	if not problem.is_empty():
+		return problem
+	var room: Vector2i = (_document.size - _clipboard.pixels.get_size()).max(Vector2i.ZERO)
+	var at: Vector2i = _clipboard.origin.clamp(Vector2i.ZERO, room)
+	_float = FloatingSelection.paste(_active_layer, _clipboard.pixels, _clipboard.mask, at, "Paste")
+	_float.selection_before = _selection.mask
+	_tools.select(&"move")
+	selection_changed.emit()
+	return ""
+
+
+## The clipboard in the active palette's colours, for other programs; null when
+## the clipboard is empty.
+func clipboard_image() -> Image:
+	return _clipboard.to_rgba(_document.get_palette().get_colors())
+
+
+## Fills the selected pixels with `index`, as one undo step. Locks apply.
+func fill_selection(index: int) -> String:
+	if _busy():
+		return PROBLEM_BUSY
+	if not _selection.has_selection():
+		return PROBLEM_NO_SELECTION
+	return _paint_selected(_selection.bounds(), index, IndexImage.OPAQUE, -1, "Fill Selection")
+
+
+## Gives every opaque pixel of index `from` the index `to`: inside the selection,
+## or on the whole layer when nothing is selected. One undo step.
+func replace_index(from: int, to: int) -> String:
+	if _busy():
+		return PROBLEM_BUSY
+	var area: Rect2i = _selection.bounds() if _selection.has_selection() else Rect2i(Vector2i.ZERO, _document.size)
+	return _paint_selected(area, to, IndexImage.OPAQUE, from, "Replace Index")
+
+
+## Mirrors the selected pixels within their rectangle, as one undo step (the
+## floating pixels, if any, without one).
+func flip_selection(horizontal: bool) -> String:
+	return _transform_selection(_flip_float.bind(horizontal), "Flip Selection")
+
+
+## Turns the selected pixels a quarter around their middle, as one undo step (the
+## floating pixels, if any, without one).
+func rotate_selection(clockwise: bool) -> String:
+	return _transform_selection(_rotate_float.bind(clockwise), "Rotate Selection")
+
+
+## Crops every layer to the selection's rectangle, as one undo step.
+func crop_to_selection() -> String:
+	if _busy():
+		return PROBLEM_BUSY
+	if not _selection.has_selection():
+		return PROBLEM_NO_SELECTION
+	var bounds: Rect2i = _selection.bounds()
+	if not Document.is_valid_size(bounds.size):
+		return "A document is at least %d×%d pixels; the selection is %d×%d." % [Document.MIN_SIDE,
+			Document.MIN_SIDE, bounds.size.x, bounds.size.y]
+	var pictures: Array[Image] = []
+	for layer: Layer in _document.get_layers():
+		pictures.append(layer.get_image().get_region(bounds))
+	_push_canvas(pictures, bounds.size, _document.pixel_aspect, "Crop to Selection")
+	return ""
+
+
+## The outline to show with marching ants: the floating pixels' mask (at
+## outline_position()) while pixels float, else the selection (at the origin).
+func outline_mask() -> SelectionMask:
+	return _float.mask if _float != null else _selection.mask
+
+
+func outline_position() -> Vector2i:
+	return _float.position if _float != null else Vector2i.ZERO
+
+
+## Sets the selection and records the change (with pixels changed alongside, if
+## any) as one undo step.
+func _change_selection(mask: SelectionMask, what: String, pixels: PixelCommand = null) -> void:
+	var before: SelectionMask = _selection.mask
+	_selection.mask = mask
+	var command: SelectionCommand = SelectionCommand.new(_selection, before, _selection.mask, what, pixels)
+	if command.changes_anything():
+		_undo_stack.record(command)
+
+
+## Why the active layer's pixels cannot float, or "".
+func _float_problem() -> String:
+	if _active_layer == null:
+		return PROBLEM_NO_LAYER
+	if not _active_layer.is_paintable():
+		return "\"%s\" cannot be painted on." % _active_layer.name
+	if _active_layer.alpha_lock:
+		return PROBLEM_ALPHA_LOCK
+	return ""
+
+
+func _clear_selected(what: String) -> String:
+	if _float != null:
+		_float.clear_pixels()
+		_float.label = what
+		commit_float()
+		return ""
+	if _tools.is_busy():
+		return PROBLEM_BUSY
+	if not _selection.has_selection():
+		return PROBLEM_NO_SELECTION
+	return _paint_selected(_selection.bounds(), 0, IndexImage.TRANSPARENT, -1, what)
+
+
+## Paints `area` of the active layer inside the selection (anywhere without one)
+## through a stroke, so locks apply. `only` limits it to pixels of that index.
+func _paint_selected(area: Rect2i, index: int, coverage: int, only: int, what: String) -> String:
+	if _active_layer == null:
+		return PROBLEM_NO_LAYER
+	if not _active_layer.is_paintable():
+		return "\"%s\" cannot be painted on." % _active_layer.name
+	var stroke: PixelStroke = PixelStroke.new(_active_layer)
+	stroke.mask = _selection.mask
+	stroke.only_index = only
+	stroke.paint_run(area, index, coverage)
+	var command: PixelCommand = stroke.finish(what)
+	if command != null:
+		_undo_stack.record(command)
+	return ""
+
+
+## Applies `change` to the floating pixels; without a float, lifts the selection,
+## applies it and commits at once as one undo step called `what`.
+func _transform_selection(change: Callable, what: String) -> String:
+	if _float != null:
+		change.call()
+		selection_changed.emit()
+		return ""
+	if _tools.is_busy():
+		return PROBLEM_BUSY
+	if not _selection.has_selection():
+		return PROBLEM_NO_SELECTION
+	var problem: String = lift_selection()
+	if not problem.is_empty():
+		return problem
+	_float.label = what
+	change.call()
+	commit_float()
+	return ""
+
+
+func _flip_float(horizontal: bool) -> void:
+	_float.flip(horizontal)
+
+
+func _rotate_float(clockwise: bool) -> void:
+	_float.rotate(clockwise)
 
 
 # Layer operations: each is one undo step and returns what stopped it, or "".
@@ -270,7 +599,7 @@ func add_reference_layer(picture: Image, layer_name: String) -> String:
 
 ## Deletes the active layer; the one below it becomes active.
 func delete_layer() -> String:
-	if _tools.is_busy():
+	if _busy():
 		return PROBLEM_BUSY
 	if _active_layer == null:
 		return PROBLEM_NO_LAYER
@@ -285,7 +614,7 @@ func delete_layer() -> String:
 
 ## Moves the layer at `from` to `to` (0 is the bottom).
 func move_layer(from: int, to: int) -> String:
-	if _tools.is_busy():
+	if _busy():
 		return PROBLEM_BUSY
 	var count: int = _document.layer_count()
 	if from < 0 or from >= count or to < 0 or to >= count or from == to:
@@ -301,7 +630,7 @@ func move_layer(from: int, to: int) -> String:
 ## Puts the active layer's opaque pixels onto the layer below and removes it.
 ## Both must be visible, unlocked pixel layers.
 func merge_down() -> String:
-	if _tools.is_busy():
+	if _busy():
 		return PROBLEM_BUSY
 	if _active_layer == null:
 		return PROBLEM_NO_LAYER
@@ -326,7 +655,7 @@ func merge_down() -> String:
 ## Merges every visible pixel layer into the lowest of them. Hidden layers and
 ## Reference layers stay as they are.
 func flatten_visible() -> String:
-	if _tools.is_busy():
+	if _busy():
 		return PROBLEM_BUSY
 	var merged_layers: Array[Layer] = []
 	for layer: Layer in _document.get_layers():
@@ -462,7 +791,7 @@ func write_ramp(first: int, colors: PackedColorArray) -> String:
 ## Points pixels that use a repeated colour at its first entry. The palette keeps
 ## its entries: the repeats become unused. Allowed on a locked palette.
 func merge_duplicate_colors() -> String:
-	if _tools.is_busy():
+	if _busy():
 		return PROBLEM_BUSY
 	commit_palette_edit()
 	var palette: Palette = _document.get_palette()
@@ -540,7 +869,7 @@ func swap_colors() -> void:
 ## Replaces the active palette with a built-in one, as one undo step. Allowed on a
 ## locked palette: it swaps the palette rather than editing it.
 func use_builtin_palette(palette_id: StringName) -> String:
-	if _tools.is_busy():
+	if _busy():
 		return PROBLEM_BUSY
 	var chosen: Palette = BuiltinPalettes.make(palette_id)
 	if chosen == null:
@@ -551,7 +880,7 @@ func use_builtin_palette(palette_id: StringName) -> String:
 ## Replaces the active palette with the one in a .pal, .gpl, .hex or .act file.
 ## The new palette is unlocked, at 8 bits per channel.
 func import_palette(path: String) -> String:
-	if _tools.is_busy():
+	if _busy():
 		return PROBLEM_BUSY
 	var contents: PaletteFile.Contents = PaletteFile.read(path)
 	if not contents.error.is_empty():
@@ -567,7 +896,7 @@ func export_palette(path: String) -> String:
 
 ## Replaces the active palette with up to `count` colours picked from a picture.
 func palette_from_image(picture: Image, count: int, palette_name: String) -> String:
-	if _tools.is_busy():
+	if _busy():
 		return PROBLEM_BUSY
 	if picture == null or picture.is_empty():
 		return "There is no picture to take colours from."
@@ -583,7 +912,7 @@ func palette_from_image(picture: Image, count: int, palette_name: String) -> Str
 ## lock), as one undo step. Indices keep their numbers; pixels on entries past the
 ## new palette's end move to the nearest new colour.
 func replace_palette(chosen: Palette, what: String) -> String:
-	if _tools.is_busy():
+	if _busy():
 		return PROBLEM_BUSY
 	commit_palette_edit()
 	var old_colors: PackedColorArray = _document.get_palette().get_colors()
@@ -720,7 +1049,7 @@ func _push_ranges(ranges: CycleRangeSet, after: CycleRangeSet, what: String) -> 
 ## Adds a copy of the active palette (a starting point for Dusk or Night: same
 ## entries, so the picture still makes sense) and makes it active. One undo step.
 func add_palette() -> String:
-	if _tools.is_busy():
+	if _busy():
 		return PROBLEM_BUSY
 	commit_palette_edit()
 	if _document.palette_count() >= Document.MAX_PALETTES:
@@ -737,7 +1066,7 @@ func add_palette() -> String:
 
 ## Removes a palette and its blend stops. The last palette stays. One undo step.
 func remove_palette(at: int) -> String:
-	if _tools.is_busy():
+	if _busy():
 		return PROBLEM_BUSY
 	commit_palette_edit()
 	if _document.palette_count() <= 1:
@@ -770,7 +1099,7 @@ func rename_palette(at: int, palette_name: String) -> String:
 
 ## Shows and edits another palette. A setting, not an undo step.
 func set_active_palette(at: int) -> String:
-	if _tools.is_busy():
+	if _busy():
 		return PROBLEM_BUSY
 	if at < 0 or at >= _document.palette_count():
 		return "There is no palette %d." % at
@@ -856,7 +1185,7 @@ func _snapped(colors: PackedColorArray) -> PackedColorArray:
 
 
 func _palette_problem() -> String:
-	if _tools.is_busy():
+	if _busy():
 		return PROBLEM_BUSY
 	commit_palette_edit()
 	if _document.get_palette().locked:
@@ -896,7 +1225,7 @@ func next_layer_name() -> String:
 
 
 func _can_add() -> String:
-	if _tools.is_busy():
+	if _busy():
 		return PROBLEM_BUSY
 	if _document.is_full():
 		return PROBLEM_FULL
@@ -928,9 +1257,24 @@ static func _merge_problem(layers: Array[Layer]) -> String:
 	return ""
 
 
-## A resized or rotated canvas puts the axis back in the middle.
+## A resized or rotated canvas puts the axis back in the middle and drops the
+## selection, which was made for the old size.
 func _on_size_changed(_size: Vector2i) -> void:
 	centre_symmetry_axis()
+	_selection.clear()
+
+
+func _on_selection_changed() -> void:
+	selection_changed.emit()
+
+
+## Whether a stroke is under way. A floating selection is committed first, so
+## that operations work on the layer as it will be.
+func _busy() -> bool:
+	if _tools.is_busy():
+		return true
+	commit_float()
+	return false
 
 
 ## Keeps the active layer in the document: the top layer when it was removed.

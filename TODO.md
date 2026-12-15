@@ -274,14 +274,22 @@ TweenVision (`../tweenvision`, MIT, same author, Godot 4.7, same static-typing r
 ## M4 — Selection, brushes & text
 
 ### Selection
-- [ ] **M4-01** 1-bit selection mask model; marching-ants display.
-- [ ] **M4-02** Select by colour (W): contiguous/global, tolerance in index steps (0 = exact, ±n); Shift add, Alt subtract, Shift+Alt intersect.
-- [ ] **M4-03** Select all / deselect / invert.
-- [ ] **M4-04** All tools clip to the selection mask.
-- [ ] **M4-05** Floating selection: move lifts pixels; commit / cancel.
-- [ ] **M4-06** Selection actions: cut, copy, paste (as floating), delete, fill, replace index, flip, rotate 90°.
-- [ ] **M4-07** Crop document to selection.
-- [ ] **M4-08** Internal clipboard (indices + coverage) and system clipboard image export (RGBA).
+- [x] **M4-01** 1-bit selection mask model; marching-ants display.
+  - Done: `core/model/selection_mask.gd` (one byte per pixel; masks are values: combine REPLACE/ADD/SUBTRACT/INTERSECT, invert, bounds, region, placed, flip, rotate). The session's `Selection` (`editor/selection.gd`) holds it, null for no selection; not saved with the document. Every selection change is an undo step (`SelectionCommand`, which also carries the pixel change made with it) but does not dirty the document. Canvas operations clear the selection. `core/view/selection_overlay.gd` draws the ants (edges merged into runs, black dashes over white, marching every 80 ms); edges are worked out again only when the mask changes, so dragging a float only moves them.
+- [x] **M4-02** Select by colour (W): contiguous/global, tolerance in index steps (0 = exact, ±n); Shift add, Alt subtract, Shift+Alt intersect.
+  - Done: `editor/tools/select_tool.gd` on `FloodFill.region()` over the active layer. `Tool.takes_alt()` stops Alt at the press from calling the eyedropper for this tool.
+- [x] **M4-03** Select all / deselect / invert.
+  - Done: Select menu and Ctrl+A / Ctrl+D / Ctrl+Shift+I. Inverting nothing selects everything.
+- [x] **M4-04** All tools clip to the selection mask.
+  - Done: `PixelStroke.mask`, set from the selection by every StrokeTool (Pencil, Line, Box, Ellipse, Fill, Eraser); block writes fall back to pixel writes while a mask is set.
+- [x] **M4-05** Floating selection: move lifts pixels; commit / cancel.
+  - Done: `editor/floating_selection.gd`. The float is drawn into the layer's own picture over what lies underneath (so it shows with the layer's palette and cycling, no extra view); only its opaque pixels paint. New **Move tool (M)** (not in the GDD's tool table, which names "move" only as a selection action): the first drag lifts, later drags move; with nothing selected it moves the whole layer. Enter (or Select > Drop) commits as one undo step and the selection follows the pixels; Esc or undo cancels. Pressing any tool but Move or the eyedropper, and every session operation, commits first. Lifting is refused on locked and alpha-locked layers. Pixels moved off the canvas are cut off.
+- [x] **M4-06** Selection actions: cut, copy, paste (as floating), delete, fill, replace index, flip, rotate 90°.
+  - Done: Edit menu (Cut/Copy/Paste Ctrl+X/C/V, Delete/Backspace, Fill Selection with Primary, Replace Secondary with Primary) and Select menu (flip H/V, rotate 90° both ways). Paste floats where the pixels were copied from (kept inside the canvas) and selects the Move tool. Delete, fill and replace go through a PixelStroke, so locks and alpha lock apply; replace works on the whole layer when nothing is selected. Flip/rotate transform the float in place, or lift, transform and commit as one step. Ctrl+X was unused (X alone swaps colours).
+- [x] **M4-07** Crop document to selection.
+  - Done: Image > Crop to Selection crops every layer to the selection's rectangle (one CanvasCommand). Refused below the 8×8 document minimum.
+- [x] **M4-08** Internal clipboard (indices + coverage) and system clipboard image export (RGBA).
+  - Done: `editor/clipboard.gd` (RG8 pixels, mask, origin) belongs to the session, so it survives opening another document. Godot 4.8 has no `DisplayServer.clipboard_set_image()`, so `ui/system_clipboard.gd` saves `user://clipboard.png` (palette colours, unselected and transparent pixels clear) and hands it to osascript (macOS), PowerShell (Windows) or wl-copy/xclip (Linux) in the background; skipped in headless runs. **Not yet checked by hand** on any platform's real clipboard.
 
 ### Custom brush
 - [ ] **M4-09** "Make brush" from selection (keeps transparent pixels) → stamp.

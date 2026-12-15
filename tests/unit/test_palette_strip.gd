@@ -102,7 +102,7 @@ func test_strip_follows_the_document() -> void:
 
 func test_swap_key_and_button() -> void:
 	assert_str(Shortcuts.action_for(_key(KEY_X))).is_equal(Shortcuts.SWAP_COLORS)
-	assert_str(Shortcuts.action_for(_key(KEY_X, true))).is_equal(Shortcuts.NONE)
+	assert_str(Shortcuts.action_for(_key(KEY_X, true))).is_equal(Shortcuts.CUT)
 	assert_str(Shortcuts.action_for(_key(KEY_X, false, true))).is_equal(Shortcuts.NONE)
 	var session: EditorSession = _session()
 	session.document.primary_index = 4

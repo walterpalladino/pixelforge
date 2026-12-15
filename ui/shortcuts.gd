@@ -14,6 +14,16 @@ const SAVE_AS: StringName = &"save_as"
 const SWAP_COLORS: StringName = &"swap_colors"
 ## Colour cycling on or off for the whole document (Tab).
 const TOGGLE_CYCLING: StringName = &"toggle_cycling"
+const SELECT_ALL: StringName = &"select_all"
+const DESELECT: StringName = &"deselect"
+const INVERT_SELECTION: StringName = &"invert_selection"
+const CUT: StringName = &"cut"
+const COPY: StringName = &"copy"
+const PASTE: StringName = &"paste"
+## Clears the selected pixels (Delete or Backspace).
+const DELETE: StringName = &"delete"
+## Drops the floating selection where it is (Enter).
+const COMMIT: StringName = &"commit"
 
 
 ## The action a key press asks for, or NONE. Tool keys are not included: the
@@ -34,8 +44,26 @@ static func action_for(event: InputEventKey) -> StringName:
 				return OPEN
 			KEY_S:
 				return SAVE
+	if command and not event.echo and not event.shift_pressed:
+		match event.keycode:
+			KEY_A:
+				return SELECT_ALL
+			KEY_D:
+				return DESELECT
+			KEY_X:
+				return CUT
+			KEY_C:
+				return COPY
+			KEY_V:
+				return PASTE
 	if command and not event.echo and event.shift_pressed and event.keycode == KEY_S:
 		return SAVE_AS
+	if command and not event.echo and event.shift_pressed and event.keycode == KEY_I:
+		return INVERT_SELECTION
+	if (event.keycode == KEY_DELETE or event.keycode == KEY_BACKSPACE) and is_plain(event):
+		return DELETE
+	if (event.keycode == KEY_ENTER or event.keycode == KEY_KP_ENTER) and is_plain(event):
+		return COMMIT
 	if event.keycode == KEY_ESCAPE and not event.echo:
 		return CANCEL
 	if event.keycode == KEY_X and is_plain(event):

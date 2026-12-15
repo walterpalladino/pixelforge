@@ -35,6 +35,11 @@ func cancel() -> void:
 	_session = null
 
 
+## Picking changes no pixels, so a floating selection can stay.
+func keeps_float() -> bool:
+	return true
+
+
 ## The index of the top visible opaque pixel at `pixel`, or -1 if every visible
 ## layer is transparent there. Reference layers hold no indices and are skipped.
 static func index_at(document: Document, pixel: Vector2i) -> int:

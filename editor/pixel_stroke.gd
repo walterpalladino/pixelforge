@@ -17,6 +17,8 @@ var symmetry: Symmetry = null
 ## When 0 or more, only opaque pixels of this index change (the Eraser's "erase
 ## only primary index").
 var only_index: int = -1
+## The selection: only pixels it selects change. Null paints anywhere.
+var mask: SelectionMask = null
 
 var _layer: Layer
 ## Pixels outside the canvas come in at the opposite edge (tile mode).
@@ -42,6 +44,8 @@ func plot(pixel: Vector2i, index: int, coverage: int = IndexImage.OPAQUE) -> voi
 	var at: Vector2i = pixel
 	if _wrap:
 		at = Wrap.point(pixel, _layer.get_size())
+	if mask != null and not mask.is_selected(at.x, at.y):
+		return
 	if only_index >= 0 and (not _layer.has_point(at.x, at.y) or not _layer.is_opaque(at.x, at.y) \
 			or _layer.get_index(at.x, at.y) != only_index):
 		return
@@ -59,7 +63,7 @@ func paint(pixel: Vector2i, index: int, coverage: int = IndexImage.OPAQUE) -> vo
 
 
 ## Paints a rectangle of one index, with its symmetry images. Writes whole blocks
-## unless alpha lock or only_index needs a check per pixel.
+## unless alpha lock, only_index or the selection mask needs a check per pixel.
 func paint_run(run: Rect2i, index: int, coverage: int = IndexImage.OPAQUE) -> void:
 	if not _can_write_blocks():
 		for y: int in range(run.position.y, run.end.y):
@@ -138,10 +142,10 @@ func _touch(touched: Rect2i) -> void:
 	_segment = touched if not _segment.has_area() else _segment.merge(touched)
 
 
-## Whether pixels can be written in blocks: no alpha lock or index filter to check
-## pixel by pixel.
+## Whether pixels can be written in blocks: no alpha lock, index filter or
+## selection to check pixel by pixel.
 func _can_write_blocks() -> bool:
-	return only_index < 0 and not _layer.alpha_lock and _layer.is_paintable()
+	return only_index < 0 and mask == null and not _layer.alpha_lock and _layer.is_paintable()
 
 
 ## A rectangle and its symmetry images, without repeats.

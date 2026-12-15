@@ -4,7 +4,7 @@ extends RefCounted
 ## stroke runs at a time: pressing the other button during a stroke is ignored.
 ##
 ## Holding Alt when a stroke starts picks with the eyedropper instead of the active
-## tool. Alt pressed during a stroke goes to the tool (Box and Ellipse grow from
+## tool, unless the tool takes Alt itself (Select by colour subtracts with it). Alt pressed during a stroke goes to the tool (Box and Ellipse grow from
 ## the centre).
 
 signal tool_changed(tool: Tool)
@@ -79,7 +79,7 @@ func set_modifiers(shift_down: bool, alt_down: bool) -> void:
 ## The tool a stroke starting now would use.
 func tool_for_press() -> Tool:
 	var picker: Tool = get_tool(picker_id)
-	if _alt and picker != null:
+	if _alt and picker != null and not _active.takes_alt():
 		return picker
 	return _active
 

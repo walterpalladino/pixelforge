@@ -42,7 +42,7 @@ func _area() -> CanvasArea:
 func test_toolbox_shows_and_selects_the_tools() -> void:
 	var screen: MainScreen = _screen()
 	var toolbox: Toolbox = screen.toolbox
-	assert_int(toolbox.get_child_count()).is_equal(7)
+	assert_int(toolbox.get_child_count()).is_equal(9)
 	assert_bool(toolbox.get_button(&"pencil").button_pressed).is_true()
 	assert_str(toolbox.get_button(&"line").tooltip_text).is_equal("Line (L)")
 	toolbox.get_button(&"fill").pressed.emit()

@@ -65,6 +65,18 @@ func get_options() -> Array[ToolOption]:
 	return none
 
 
+## Whether Alt held at the press is this tool's own modifier (the Select tool
+## subtracts with it) rather than a call for the eyedropper.
+func takes_alt() -> bool:
+	return false
+
+
+## Whether a floating selection stays afloat when this tool is used. Other tools
+## commit it first, so they work on the layer as it will be.
+func keeps_float() -> bool:
+	return false
+
+
 ## Whether the session's symmetry mirrors what this tool paints.
 func uses_symmetry() -> bool:
 	return false

@@ -1,7 +1,7 @@
 class_name StrokeTool
 extends Tool
 ## A tool that paints on the active layer: one PixelStroke per press, one undo step
-## per stroke. Subclasses paint in _begin(), _move() and _end_stroke().
+## per stroke. Only selected pixels change while there is a selection. Subclasses paint in _begin(), _move() and _end_stroke().
 ##
 ## Pixels are in document coordinates and may lie outside the canvas; in tile mode
 ## the stroke wraps them around.
@@ -20,6 +20,7 @@ func press(session: EditorSession, pixel: Vector2i, button: Tool.Ink) -> void:
 		return
 	_session = session
 	_stroke = PixelStroke.new(layer, session.tile_mode)
+	_stroke.mask = session.selection.mask
 	if uses_symmetry():
 		_stroke.symmetry = session.symmetry
 	_button = button
