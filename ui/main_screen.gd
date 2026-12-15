@@ -35,7 +35,8 @@ enum SelectItem { ALL, NONE, INVERT, FLIP_HORIZONTAL, FLIP_VERTICAL, ROTATE_CLOC
 	COMMIT, CANCEL }
 enum ViewItem { ASPECT_CORRECTION, PIXEL_GRID, CELL_GRID, CELL_COLOR, TILE_MODE }
 enum PaletteItem { EDIT, RAMP, IMPORT, EXPORT, FROM_IMAGE, BLEND }
-enum LayerItem { NEW, DUPLICATE, DELETE, RENAME, MOVE_UP, MOVE_DOWN, MERGE_DOWN, FLATTEN, REFERENCE, CONVERT_TEXT }
+enum LayerItem { NEW, DUPLICATE, DELETE, RENAME, MOVE_UP, MOVE_DOWN, MERGE_DOWN, FLATTEN, REFERENCE, CONVERT_TEXT,
+	IMPORT_PICTURE }
 
 ## The cell grid sizes offered in the View menu, by item id; the last item is Custom.
 const CELL_SIZES: Array[Vector2i] = [Vector2i(8, 8), Vector2i(4, 8), Vector2i(16, 16)]
@@ -97,6 +98,8 @@ var _blend_dialog: PaletteBlendDialog = PaletteBlendDialog.new()
 var _cycle_range_panel: CycleRangePanel = CycleRangePanel.new()
 var _playback_bar: PlaybackBar = PlaybackBar.new()
 var _from_image_dialog: PaletteFromImageDialog = PaletteFromImageDialog.new()
+var _truecolor_dialog: TruecolorImportDialog = TruecolorImportDialog.new()
+var _layer_picture_dialog: FileDialog = FileDialog.new()
 var _palette_strip: PaletteStrip = PaletteStrip.new()
 var _clock: CycleClock = CycleClock.new()
 var _palette_import_dialog: FileDialog = FileDialog.new()
@@ -316,7 +319,43 @@ func import_from(path: String) -> String:
 			+ "or only the first?"
 		_frames_dialog.popup_centered()
 		return ""
+	var contents: PictureContents = PictureFile.read(path)
+	if contents.is_ok() and contents.truecolor != null:
+		return open_truecolor(contents.truecolor, path.get_file().get_basename(), PictureImport.Target.DOCUMENT)
 	return finish_import(path, false)
+
+
+## Reads any picture and shows the truecolour import dialog for it, set to make a
+## new layer (indexed pictures are taken in their colours). Returns the problem
+## reported, or "".
+func import_layer_from(path: String) -> String:
+	var contents: PictureContents = PictureFile.read(path)
+	if not contents.is_ok():
+		_report(contents.error)
+		return contents.error
+	var picture: Image = contents.truecolor if contents.truecolor != null else contents.frames[0].to_rgba()
+	return open_truecolor(picture, path.get_file().get_basename(), PictureImport.Target.LAYER)
+
+
+## Shows the truecolour import dialog for a picture.
+func open_truecolor(picture: Image, picture_title: String, target: PictureImport.Target) -> String:
+	_truecolor_dialog.prepare(picture, picture_title, target)
+	if is_inside_tree():
+		_truecolor_dialog.popup_centered()
+	return ""
+
+
+## Places the picture as the truecolour import dialog shows it. Returns the
+## problem reported, or "".
+func finish_truecolor_import() -> String:
+	var target: PictureImport.Target = _truecolor_dialog.get_options().target
+	var problem: String = _truecolor_dialog.apply()
+	if problem.is_empty():
+		if target == PictureImport.Target.DOCUMENT:
+			_export_name = _truecolor_dialog.picture_title()
+		_report("\n\n".join(_session.open_warnings))
+	_report(problem)
+	return problem
 
 
 func finish_import(path: String, all_frames: bool) -> String:
@@ -481,6 +520,8 @@ func run_layer_item(item: LayerItem) -> void:
 			_report(_session.merge_down())
 		LayerItem.FLATTEN:
 			_report(_session.flatten_visible())
+		LayerItem.IMPORT_PICTURE:
+			_layer_picture_dialog.popup_centered_ratio(0.6)
 		LayerItem.REFERENCE:
 			_reference_dialog.popup_centered_ratio(0.6)
 		LayerItem.CONVERT_TEXT:
@@ -697,6 +738,16 @@ func _build() -> void:
 	_blend_dialog.set_session(_session)
 	_blend_dialog.set_clock(_clock)
 	add_child(_blend_dialog)
+	_truecolor_dialog.set_session(_session)
+	_truecolor_dialog.confirmed.connect(func() -> void: finish_truecolor_import())
+	add_child(_truecolor_dialog)
+	_layer_picture_dialog.access = FileDialog.ACCESS_FILESYSTEM
+	_layer_picture_dialog.use_native_dialog = true
+	_layer_picture_dialog.file_mode = FileDialog.FILE_MODE_OPEN_FILE
+	_layer_picture_dialog.title = "Import Picture as Layer"
+	_layer_picture_dialog.filters = PictureFile.IMPORT_FILTERS
+	_layer_picture_dialog.file_selected.connect(import_layer_from)
+	add_child(_layer_picture_dialog)
 	_from_image_dialog.set_session(_session)
 	_from_image_dialog.confirmed.connect(func() -> void: _report(_from_image_dialog.apply()))
 	add_child(_from_image_dialog)
@@ -896,6 +947,7 @@ func _build_layer_menu() -> void:
 	_layer_menu.add_item("Merge Down", LayerItem.MERGE_DOWN)
 	_layer_menu.add_item("Flatten Visible", LayerItem.FLATTEN)
 	_layer_menu.add_separator()
+	_layer_menu.add_item("Import Picture as Layer…", LayerItem.IMPORT_PICTURE)
 	_layer_menu.add_item("Add Reference Image…", LayerItem.REFERENCE)
 	_layer_menu.add_item("Convert Text to Pixel Layer", LayerItem.CONVERT_TEXT)
 	_layer_menu.about_to_popup.connect(_sync_layer_menu)

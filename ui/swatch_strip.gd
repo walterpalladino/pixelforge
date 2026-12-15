@@ -13,6 +13,11 @@ var columns: int = 0:
 	set(value):
 		columns = maxi(0, value)
 		_fit()
+## Size of one swatch.
+var cell: Vector2 = CELL:
+	set(value):
+		cell = value
+		_fit()
 
 
 func _init() -> void:
@@ -22,14 +27,14 @@ func _init() -> void:
 
 func _draw() -> void:
 	for at: int in colors.size():
-		var cell: Vector2i = Vector2i(at, 0) if columns == 0 else Vector2i(at % columns, floori(float(at) / columns))
-		draw_rect(Rect2(Vector2(cell) * CELL, CELL).grow(-1.0), colors[at])
+		var spot: Vector2i = Vector2i(at, 0) if columns == 0 else Vector2i(at % columns, floori(float(at) / columns))
+		draw_rect(Rect2(Vector2(spot) * cell, cell).grow(-1.0 if cell.x > 8.0 else 0.0), colors[at])
 
 
 func _fit() -> void:
 	var count: int = maxi(1, colors.size())
 	if columns == 0:
-		custom_minimum_size = Vector2(CELL.x * count, CELL.y)
+		custom_minimum_size = Vector2(cell.x * count, cell.y)
 	else:
-		custom_minimum_size = Vector2(CELL.x * mini(columns, count), CELL.y * ceili(float(count) / columns))
+		custom_minimum_size = Vector2(cell.x * mini(columns, count), cell.y * ceili(float(count) / columns))
 	queue_redraw()

@@ -203,7 +203,7 @@ TweenVision (`../tweenvision`, MIT, same author, Godot 4.7, same static-typing r
 - [x] **M2-18** Import/export GIMP `.gpl`.
 - [x] **M2-19** Import/export Lospec `.hex`.
 - [x] **M2-20** Import/export Adobe `.act`.
-- [x] **M2-21** "Palette from image" (uses quantizer; may be finished in M5). *(Median cut in OKLab is done; M5-14 adds keeping locked entries.)*
+- [x] **M2-21** "Palette from image" (uses quantizer; may be finished in M5). *(Median cut in OKLab is done; M5-14 added keeping the palette's first entries.)*
 - [x] **M2-22** Unit tests for each palette codec (round trip).
 
 ### Palette strip (bottom dock)
@@ -346,10 +346,14 @@ TweenVision (`../tweenvision`, MIT, same author, Godot 4.7, same static-typing r
   - Done: `PictureExport.write_sprite_sheet()`, File > Export Sprite Strip / Sprite Grid: RGBA frames over the loop, unchanged frames joined, grid about square, max 16384 px a side (error suggests the grid), plus `name.json` (frame rects, `duration_ms`, `loop_ms`).
 
 ### Quantizing & truecolour import
-- [ ] **M5-12** Nearest-colour mapping in OKLab.
-- [ ] **M5-13** Dithering: none, ordered (Bayer 4×4), Floyd–Steinberg.
-- [ ] **M5-14** Median cut to N colours (2–256), optionally keeping locked entries.
-- [ ] **M5-15** Truecolour import dialog: mode, dithering, live before/after preview, new document or new layer.
+- [x] **M5-12** Nearest-colour mapping in OKLab.
+  - Done: `core/raster/color_mapper.gd` (`ColorMapper`). The palette is sorted by OKLab L and searched outward with pruning; ties go to the lowest index; results are cached per 24-bit colour. Alpha < 128 is transparent.
+- [x] **M5-13** Dithering: none, ordered (Bayer 4×4), Floyd–Steinberg.
+  - Done: both work in OKLab, the same space as the nearest search (diffusing sRGB error while matching in OKLab drifts). Ordered uses Knoll pattern plans (16 picks per colour, sorted by L, indexed by the Bayer 4×4 value), so colours already in the palette stay untouched. Floyd–Steinberg is serpentine, with the target clamped to the OKLab gamut box; transparent pixels take no error. Timing at 1024² with a heavy gradient: none 0.6 s, ordered 4.3 s, Floyd–Steinberg 6.5 s (320×200: about 0.2 s each).
+- [x] **M5-14** Median cut to N colours (2–256), optionally keeping locked entries.
+  - Done: `Quantizer.palette_for(picture, count, keep)`. Palettes have no per-entry locks (only the whole palette locks), so "locked entries" means keeping the current palette's first K entries. Kept entries come first; the rest come from the picture's exact colours when they fit, else from median cut on the bins no kept colour covers (within 0.02). New colours are sorted by lightness and snapped to the document's bit depth.
+- [x] **M5-15** Truecolour import dialog: mode, dithering, live before/after preview, new document or new layer.
+  - Done: `ui/dialogs/truecolor_import_dialog.gd`. File > Import sends truecolour files (PNG, JPG, WebP, TGA, 24-bit PCX) through it; Layer > Import Picture as Layer… sends any picture. Modes: map to the current palette, or generate (count, keep first N). The preview refreshes 0.15 s after the last change; pictures over 320×256 are previewed reduced and converted in full on Import. A new layer only adds colours after the palette's own entries; generating is off when the palette is locked or full. Layer import is one undo step (`editor/command_group.gd`, `CommandGroup`: palette growth plus the new layer), placed top-left, with a warning if cut off.
 
 ### Export behaviour
 - [ ] **M5-16** Transparency fill warning with fill-index picker (default: background index) for BMP, PCX, Spectrum/C64, and GIF/indexed PNG when all 256 entries are used.

@@ -183,6 +183,49 @@ func import_picture(path: String, all_frames: bool = false) -> String:
 	return ""
 
 
+## Puts a converted truecolour picture (PictureImport.convert_picture()) in a new,
+## untitled document, or in a new layer above the active one (top-left corner,
+## cut to the canvas). A layer may only add colours after the active palette's
+## entries, which stay as they are, so existing pixels keep their colours; new
+## layer and new colours are one undo step. Returns what went wrong, or "".
+func place_conversion(conversion: PictureImport.Conversion, target: PictureImport.Target, title: String) -> String:
+	var picture: IndexedPicture = conversion.picture
+	if target == PictureImport.Target.DOCUMENT:
+		var outcome: PictureImport.Outcome = PictureImport.from_contents(PictureContents.of_picture(picture), title)
+		if not outcome.error.is_empty():
+			return outcome.error
+		set_document(outcome.document)
+		_open_warnings = PackedStringArray(conversion.warnings + outcome.warnings)
+		return ""
+	var problem: String = _can_add()
+	if not problem.is_empty():
+		return problem
+	var palette: Palette = _document.get_palette()
+	var colors: PackedColorArray = picture.colors
+	if colors.slice(0, palette.size()) != palette.get_colors().slice(0, mini(palette.size(), colors.size())) \
+			or colors.size() > Palette.MAX_SIZE:
+		return "A new layer can only add colours after the palette's own."
+	if colors.size() > palette.size() and palette.locked:
+		return "The palette is locked: map the picture to it instead."
+	var layer: Layer = _document.new_layer(title if not title.is_empty() else next_layer_name())
+	var placed: Image = IndexImage.create(_document.size)
+	placed.blit_rect(picture.pixels, Rect2i(Vector2i.ZERO, picture.size), Vector2i.ZERO)
+	layer.set_image(placed)
+	var parts: Array[Command] = []
+	if colors.size() > palette.size():
+		parts.append(PaletteCommand.new(_document, colors, "Import Picture as Layer"))
+	var layers: Array[Layer] = _document.get_layers()
+	var at: int = layers.find(_active_layer)
+	layers.insert(at + 1 if at >= 0 else layers.size(), layer)
+	parts.append(LayersCommand.new(_document, layers, "Import Picture as Layer", layer, _active_layer))
+	_undo_stack.push(CommandGroup.new(parts, "Import Picture as Layer"))
+	set_active_layer(layer)
+	_open_warnings = PackedStringArray(conversion.warnings)
+	if picture.size.x > _document.size.x or picture.size.y > _document.size.y:
+		_open_warnings.append("The picture is bigger than the canvas: its right and bottom edges were cut off.")
+	return ""
+
+
 # Export: see PictureExport. Each returns what went wrong, or an empty string;
 # `export_warnings` then holds what the file could not keep. Transparent pixels
 # that a format cannot keep take the document's background index.
@@ -346,8 +389,9 @@ func undo() -> bool:
 	var command: Command = _undo_stack.undo()
 	if command is CanvasCommand:
 		_selection.clear()
-	if command is LayersCommand:
-		set_active_layer((command as LayersCommand).active_before)
+	var layers: LayersCommand = _layers_part(command)
+	if layers != null:
+		set_active_layer(layers.active_before)
 	return command != null
 
 
@@ -360,9 +404,19 @@ func redo() -> bool:
 	var command: Command = _undo_stack.redo()
 	if command is CanvasCommand:
 		_selection.clear()
-	if command is LayersCommand:
-		set_active_layer((command as LayersCommand).active_after)
+	var layers: LayersCommand = _layers_part(command)
+	if layers != null:
+		set_active_layer(layers.active_after)
 	return command != null
+
+
+## The layer-list change a command makes (alone or in a group), or null.
+static func _layers_part(command: Command) -> LayersCommand:
+	if command is LayersCommand:
+		return command as LayersCommand
+	if command is CommandGroup:
+		return (command as CommandGroup).layers_command()
+	return null
 
 
 # Selection --------------------------------------------------------------------

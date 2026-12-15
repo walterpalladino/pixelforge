@@ -10,18 +10,36 @@ extends RefCounted
 ## median, until there are enough boxes. Each box gives its weighted average.
 ##
 ## Pixels under half opacity are left out. Results are sorted dark to light.
-## (M5-14 adds keeping locked entries.)
+##
+## Kept entries (M5-14) stay first, in their order; median cut then picks the
+## rest for the colours they do not already cover (picture colours closer to a
+## kept entry than KEPT_COVERS in OKLab are left to it).
 
 const OPAQUE_ENOUGH: int = 128
+## OKLab distance under which a kept entry stands for a picture colour.
+const KEPT_COVERS: float = 0.02
 
 
-## Up to `count` colours (2–256) for the picture; empty when it has no opaque pixel.
-static func palette_for(picture: Image, count: int) -> PackedColorArray:
+## Up to `count` colours (2–256) for the picture: the `keep` colours first, then
+## new ones. Just the kept ones when the picture has no opaque pixel (empty when
+## nothing is kept either).
+static func palette_for(picture: Image, count: int, keep: PackedColorArray = PackedColorArray()) -> PackedColorArray:
 	var wanted: int = clampi(count, Palette.MIN_SIZE, Palette.MAX_SIZE)
-	var exact: PackedColorArray = unique_colors(picture, wanted)
-	if not exact.is_empty():
-		return _by_lightness(exact)
-	return _by_lightness(median_cut(picture, wanted))
+	var kept: PackedColorArray = keep.slice(0, mini(keep.size(), wanted))
+	var room: int = wanted - kept.size()
+	if room == 0:
+		return kept
+	# Empty both when there are too many colours and when there are none.
+	var found: PackedColorArray = unique_colors(picture, Palette.MAX_SIZE + kept.size())
+	var fresh: PackedColorArray = PackedColorArray()
+	for color: Color in found:
+		if not kept.has(color):
+			fresh.append(color)
+	if fresh.size() > room or (found.is_empty() and _has_opaque(picture)):
+		fresh = median_cut_bins(_uncovered(_bins(picture), kept), room)
+	var result: PackedColorArray = kept.duplicate()
+	result.append_array(_by_lightness(fresh))
+	return result
 
 
 ## Every opaque colour in the picture, in the order first met; empty when there
@@ -44,8 +62,11 @@ static func unique_colors(picture: Image, limit: int) -> PackedColorArray:
 
 ## `count` colours chosen by median cut (fewer when the picture has fewer bins).
 static func median_cut(picture: Image, count: int) -> PackedColorArray:
-	var bins: Array[Bin] = _bins(picture)
-	if bins.is_empty():
+	return median_cut_bins(_bins(picture), count)
+
+
+static func median_cut_bins(bins: Array[Bin], count: int) -> PackedColorArray:
+	if bins.is_empty() or count <= 0:
 		return PackedColorArray()
 	var boxes: Array[Box] = [Box.new(bins)]
 	while boxes.size() < count:
@@ -139,6 +160,33 @@ static func _bins(picture: Image) -> Array[Bin]:
 		var color: Color = Color8(roundi(float(sum.x) / sum.w), roundi(float(sum.y) / sum.w), roundi(float(sum.z) / sum.w))
 		bins.append(Bin.new(Oklab.from_color(color), sum.w))
 	return bins
+
+
+## The bins no kept colour stands for.
+static func _uncovered(bins: Array[Bin], kept: PackedColorArray) -> Array[Bin]:
+	if kept.is_empty():
+		return bins
+	var labs: Array[Vector3] = []
+	for color: Color in kept:
+		labs.append(Oklab.from_color(color))
+	var left: Array[Bin] = []
+	for item: Bin in bins:
+		var covered: bool = false
+		for lab: Vector3 in labs:
+			if item.lab.distance_squared_to(lab) < KEPT_COVERS * KEPT_COVERS:
+				covered = true
+				break
+		if not covered:
+			left.append(item)
+	return left
+
+
+static func _has_opaque(picture: Image) -> bool:
+	var rgba: PackedByteArray = _rgba_bytes(picture)
+	for at: int in range(3, rgba.size(), 4):
+		if rgba[at] >= OPAQUE_ENOUGH:
+			return true
+	return false
 
 
 static func _by_lightness(colors: PackedColorArray) -> PackedColorArray:

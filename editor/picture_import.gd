@@ -5,16 +5,48 @@ extends RefCounted
 ## Indexed files keep their palette, order and length included (at least two
 ## entries, enough for every index used), and their cycle ranges and pixel
 ## aspect (ILBM). The frames of an animated GIF become layers, bottom first, with
-## only the first visible. Truecolour pictures (RGBA PNG, JPG, WebP, TGA, 24-bit
-## BMP and PCX) get a palette of their own colours when they have at most 256,
-## else 256 by median cut (Quantizer); each pixel takes the nearest colour in
-## OKLab. Pixels under half opacity become transparent. (M5-15 adds the dialog
-## that chooses how.)
+## only the first visible.
+##
+## Truecolour pictures (RGBA PNG, JPG, WebP, TGA, 24-bit BMP and PCX) go through
+## convert_picture() with Options chosen in the truecolour import dialog (M5-15):
+## - MAP: to the current palette, nearest colour in OKLab (ColorMapper), with the
+##   chosen dithering;
+## - GENERATE: a palette of `count` colours (Quantizer: the picture's own colours
+##   when they fit, else median cut), keeping the current palette's first `keep`
+##   entries; then mapped the same way.
+## Pixels under half opacity become transparent. read() without options takes
+## GENERATE, 256 colours, nothing kept, no dithering.
 ##
 ## Canvases are 8 to 1024 pixels a side: bigger pictures are refused, smaller ones
 ## sit in the top-left corner of an 8 × 8 canvas.
 
 const OPAQUE_FROM: int = 128
+
+
+enum Mode { MAP, GENERATE }
+enum Target { DOCUMENT, LAYER }
+
+const MODE_NAMES: PackedStringArray = ["Map to current palette", "Generate palette"]
+const TARGET_NAMES: PackedStringArray = ["New document", "New layer"]
+
+
+## How a truecolour picture becomes indices.
+class Options:
+	extends RefCounted
+	var mode: Mode = Mode.GENERATE
+	## Colours to generate, kept ones included (2–256).
+	var count: int = Palette.MAX_SIZE
+	## How many of the current palette's first entries stay (GENERATE).
+	var keep: int = 0
+	var dithering: ColorMapper.Dithering = ColorMapper.Dithering.NONE
+	var target: Target = Target.DOCUMENT
+
+
+## A converted picture: indices and the palette they index.
+class Conversion:
+	extends RefCounted
+	var picture: IndexedPicture
+	var warnings: Array[String] = []
 
 
 class Outcome:
@@ -84,42 +116,86 @@ static func from_contents(contents: PictureContents, title: String) -> Outcome:
 	return outcome
 
 
-## A truecolour picture as indices into a palette made for it.
+## A truecolour picture as indices, by `options`; `palette` is the current one
+## (MAP maps to it, GENERATE keeps its first entries). Colours are snapped to
+## `bit_depth`.
+static func convert_picture(picture: Image, options: Options, palette: PackedColorArray,
+		bit_depth: int = Palette.DEFAULT_BIT_DEPTH) -> Conversion:
+	var rgba: Image = _rgba(picture)
+	var chosen: Conversion = choose_colors(rgba, options, palette, bit_depth)
+	return map_picture(rgba, chosen.picture.colors, options.dithering, chosen.warnings)
+
+
+## The palette `options` give for a picture, as a conversion without pixels
+## (`picture.colors` and the warnings).
+static func choose_colors(picture: Image, options: Options, palette: PackedColorArray,
+		bit_depth: int = Palette.DEFAULT_BIT_DEPTH) -> Conversion:
+	var conversion: Conversion = Conversion.new()
+	var rgba: Image = _rgba(picture)
+	var colors: PackedColorArray = palette.duplicate()
+	if options.mode == Mode.GENERATE:
+		var keep: PackedColorArray = palette.slice(0, clampi(options.keep, 0, palette.size()))
+		var count: int = clampi(options.count, maxi(Palette.MIN_SIZE, keep.size()), Palette.MAX_SIZE)
+		colors = Quantizer.palette_for(rgba, count, keep)
+		var own: PackedColorArray = Quantizer.unique_colors(rgba, Palette.MAX_SIZE + keep.size())
+		var fresh: int = 0
+		for color: Color in own:
+			if not keep.has(color):
+				fresh += 1
+		if (own.is_empty() and _has_opaque(rgba)) or fresh > count - keep.size():
+			conversion.warnings.append("The picture has more colours than the palette holds: they were reduced to %d." % count)
+		for at: int in range(keep.size(), colors.size()):
+			colors[at] = Palette.snap(colors[at], bit_depth)
+		while colors.size() < Palette.MIN_SIZE:
+			colors.append(Color.BLACK)
+	if _has_partial_alpha(rgba):
+		conversion.warnings.append("Partly see-through pixels were made fully opaque or fully transparent.")
+	conversion.picture = IndexedPicture.new()
+	conversion.picture.colors = colors
+	return conversion
+
+
+## A picture mapped to `colors` (nearest in OKLab, with `dithering`).
+static func map_picture(picture: Image, colors: PackedColorArray, dithering: ColorMapper.Dithering,
+		warnings: Array[String] = []) -> Conversion:
+	var conversion: Conversion = Conversion.new()
+	var rgba: Image = _rgba(picture)
+	var made: IndexedPicture = IndexedPicture.new()
+	made.size = rgba.get_size()
+	made.pixels = ColorMapper.new(colors).map(rgba, dithering)
+	made.colors = colors
+	conversion.picture = made
+	conversion.warnings = warnings.duplicate()
+	return conversion
+
+
+static func _rgba(picture: Image) -> Image:
+	if picture.get_format() == Image.FORMAT_RGBA8:
+		return picture
+	var rgba: Image = picture.duplicate() as Image
+	rgba.convert(Image.FORMAT_RGBA8)
+	return rgba
+
+
+## A truecolour picture as indices into a palette made for it (the defaults of Options).
 static func quantized(picture: Image, outcome: Outcome) -> IndexedPicture:
-	var rgba: Image = picture
-	if picture.get_format() != Image.FORMAT_RGBA8:
-		rgba = picture.duplicate() as Image
-		rgba.convert(Image.FORMAT_RGBA8)
-	var colors: PackedColorArray = Quantizer.palette_for(rgba, Palette.MAX_SIZE)
-	var exact: bool = not Quantizer.unique_colors(rgba, Palette.MAX_SIZE).is_empty()
-	if not exact:
-		outcome.warn("The picture has more than 256 colours: they were reduced to 256.")
-	if colors.is_empty():
-		colors = PackedColorArray([Color.BLACK, Color.WHITE])
-	var size: Vector2i = rgba.get_size()
+	var conversion: Conversion = convert_picture(picture, Options.new(), PackedColorArray())
+	for warning: String in conversion.warnings:
+		outcome.warn(warning)
+	return conversion.picture
+
+
+static func _has_opaque(rgba: Image) -> bool:
 	var data: PackedByteArray = rgba.get_data()
-	var indices: PackedByteArray = PackedByteArray()
-	indices.resize(size.x * size.y)
-	var coverage: PackedByteArray = PackedByteArray()
-	coverage.resize(size.x * size.y)
-	# Exact colours by their own value; reduced ones by 5 bits a channel, which
-	# keeps the nearest-colour search to at most 32768 colours.
-	var found: Dictionary[int, int] = {}
-	var partial: bool = false
-	for at: int in indices.size():
-		var alpha: int = data[at * 4 + 3]
-		if alpha > 0 and alpha < 255:
-			partial = true
-		if alpha < OPAQUE_FROM:
-			continue
-		var red: int = data[at * 4]
-		var green: int = data[at * 4 + 1]
-		var blue: int = data[at * 4 + 2]
-		var key: int = (red << 16 | green << 8 | blue) if exact else (red >> 3 << 10 | green >> 3 << 5 | blue >> 3)
-		if not found.has(key):
-			found[key] = Oklab.nearest(Color8(red, green, blue), colors)
-		indices[at] = found[key]
-		coverage[at] = 255
-	if partial:
-		outcome.warn("Partly see-through pixels were made fully opaque or fully transparent.")
-	return IndexedPicture.from_bytes(size, indices, coverage, colors)
+	for at: int in range(3, data.size(), 4):
+		if data[at] >= OPAQUE_FROM:
+			return true
+	return false
+
+
+static func _has_partial_alpha(rgba: Image) -> bool:
+	var data: PackedByteArray = rgba.get_data()
+	for at: int in range(3, data.size(), 4):
+		if data[at] > 0 and data[at] < 255:
+			return true
+	return false

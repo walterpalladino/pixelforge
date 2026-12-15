@@ -31,13 +31,13 @@ static func create(picture_size: Vector2i, palette: PackedColorArray) -> Indexed
 
 
 ## From one index per pixel (row by row) and a coverage per pixel (255 = opaque).
-static func from_bytes(picture_size: Vector2i, indices: PackedByteArray, coverage: PackedByteArray,
+static func from_bytes(picture_size: Vector2i, index_bytes: PackedByteArray, coverage: PackedByteArray,
 		palette: PackedColorArray) -> IndexedPicture:
 	var data: PackedByteArray = PackedByteArray()
-	data.resize(indices.size() * 2)
-	for at: int in indices.size():
+	data.resize(index_bytes.size() * 2)
+	for at: int in index_bytes.size():
 		var opaque: bool = coverage[at] != 0
-		data[at * 2] = indices[at] if opaque else 0
+		data[at * 2] = index_bytes[at] if opaque else 0
 		data[at * 2 + 1] = IndexImage.OPAQUE if opaque else IndexImage.TRANSPARENT
 	var made: IndexedPicture = IndexedPicture.new()
 	made.size = picture_size
@@ -85,6 +85,24 @@ func stored_colors() -> PackedColorArray:
 		while stored.size() <= transparent_index:
 			stored.append(Color.BLACK)
 	return stored
+
+
+## The picture in its colours, transparent where coverage is 0 (indices past the
+## palette show black).
+func to_rgba() -> Image:
+	var data: PackedByteArray = pixels.get_data()
+	var out: PackedByteArray = PackedByteArray()
+	out.resize(size.x * size.y * 4)
+	for at: int in size.x * size.y:
+		if data[at * 2 + 1] == 0:
+			continue
+		var index: int = data[at * 2]
+		var color: Color = colors[index] if index < colors.size() else Color.BLACK
+		out[at * 4] = color.r8
+		out[at * 4 + 1] = color.g8
+		out[at * 4 + 2] = color.b8
+		out[at * 4 + 3] = 255
+	return Image.create_from_data(size.x, size.y, false, Image.FORMAT_RGBA8, out)
 
 
 ## The same pixels and colours (ranges are shared, as readers make new ones).
