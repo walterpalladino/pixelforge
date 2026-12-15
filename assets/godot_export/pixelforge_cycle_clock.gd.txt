@@ -1,0 +1,190 @@
+extends Node2D
+## Colour cycling for art exported from PixelForge (File > Export for Godot).
+##
+## Each layer of the picture is a Sprite2D whose texture holds palette indices
+## (red = index, green = 255 where the layer has a pixel) and whose ShaderMaterial
+## uses pixelforge_layer.gdshader to look them up in a 256 x 1 palette texture.
+## Each material lists its layer's cycle ranges in its "cycle_ranges" metadata.
+##
+## Every frame this script works out, from one time in seconds, how far each range
+## has turned and how far the palette blend has gone, and hands that to the
+## shader, in the same steps PixelForge takes. The shader never reads TIME, so
+## pausing, or setting `time`, shows exactly that moment.
+##
+## Instance the scene in a game as it is; each instance keeps its own time.
+## Changing materials at run time? Call refresh() afterwards.
+
+const MAX_RANGES: int = 8
+const STEP_EPSILON: float = 0.000001
+const WEIGHT_ONE: int = 256
+
+## Seconds of cycling time. Set it to show a moment.
+@export var time: float = 0.0:
+	set(value):
+		time = maxf(0.0, value)
+		if is_inside_tree():
+			apply()
+## Whether the time moves on by itself.
+@export var playing: bool = true
+## How fast the time moves: 1 is as in PixelForge.
+@export var speed_scale: float = 1.0
+## The palette blend (time of day), or empty: each palette is held for its hold
+## time, then fades into the next over its fade time; the last fades back into
+## the first.
+@export var blend_palettes: Array[Texture2D] = []
+@export var blend_holds: PackedFloat64Array = PackedFloat64Array()
+@export var blend_fades: PackedFloat64Array = PackedFloat64Array()
+
+
+## One layer's material and its ranges.
+class Cycling:
+	extends RefCounted
+	var material: ShaderMaterial
+	var starts: PackedInt32Array = PackedInt32Array()
+	var ends: PackedInt32Array = PackedInt32Array()
+	var speeds: PackedFloat64Array = PackedFloat64Array()
+	## 0 forward, 1 reverse, 2 ping-pong.
+	var directions: PackedInt32Array = PackedInt32Array()
+	var smooth: Array[bool] = []
+
+
+var _layers: Array[Cycling] = []
+
+
+func _ready() -> void:
+	refresh()
+
+
+func _process(delta: float) -> void:
+	if playing:
+		time += delta * speed_scale
+
+
+## Finds the layers' materials again and shows the current time.
+func refresh() -> void:
+	_layers.clear()
+	_collect(self)
+	apply()
+
+
+## Sets every layer's uniforms for `time`.
+func apply() -> void:
+	for layer: Cycling in _layers:
+		var offsets: PackedInt32Array = _padded()
+		var next_offsets: PackedInt32Array = _padded()
+		var weights: PackedInt32Array = _padded()
+		for at: int in layer.starts.size():
+			var count: int = layer.ends[at] - layer.starts[at] + 1
+			var steps: int = steps_at(layer.speeds[at], time)
+			offsets[at] = offset_at_step(count, layer.speeds[at], layer.directions[at], steps)
+			next_offsets[at] = offset_at_step(count, layer.speeds[at], layer.directions[at], steps + 1)
+			if layer.smooth[at] and count > 1:
+				var position: float = maxf(0.0, time * layer.speeds[at] + STEP_EPSILON)
+				weights[at] = weight_of(clampf(position - floorf(position), 0.0, 1.0))
+		layer.material.set_shader_parameter("range_offset", offsets)
+		layer.material.set_shader_parameter("range_next_offset", next_offsets)
+		layer.material.set_shader_parameter("range_weight", weights)
+	if blend_palettes.is_empty():
+		return
+	var from: int = 0
+	var to: int = 0
+	var factor: float = 0.0
+	var total: float = 0.0
+	for at: int in blend_palettes.size():
+		total += _hold(at) + _fade(at)
+	if blend_palettes.size() > 1 and total > 0.0:
+		var position: float = fposmod(maxf(0.0, time), total)
+		for at: int in blend_palettes.size():
+			if position < _hold(at):
+				from = at
+				to = at
+				break
+			position -= _hold(at)
+			if position < _fade(at):
+				from = at
+				to = (at + 1) % blend_palettes.size()
+				factor = position / _fade(at)
+				break
+			position -= _fade(at)
+	for layer: Cycling in _layers:
+		layer.material.set_shader_parameter("palette_a", blend_palettes[from])
+		layer.material.set_shader_parameter("palette_b", blend_palettes[to])
+		layer.material.set_shader_parameter("palette_weight", weight_of(factor))
+
+
+## Steps a range of `speed` steps per second has taken by time `t`.
+static func steps_at(speed: float, t: float) -> int:
+	return maxi(0, floori(t * speed + STEP_EPSILON))
+
+
+## How far a range of `count` entries has turned after `steps` steps.
+static func offset_at_step(count: int, speed: float, direction: int, steps: int) -> int:
+	if count <= 1 or speed <= 0.0:
+		return 0
+	match direction:
+		0:
+			return posmod(-steps, count)
+		1:
+			return posmod(steps, count)
+		_:
+			var period: int = 2 * (count - 1)
+			var k: int = posmod(steps, period)
+			var position: int = k if k < count else period - k
+			return posmod(-position, count)
+
+
+## A fraction from 0 to 1 as a whole weight from 0 to 256, as the shader mixes.
+static func weight_of(amount: float) -> int:
+	return clampi(roundi(amount * WEIGHT_ONE), 0, WEIGHT_ONE)
+
+
+func _hold(at: int) -> float:
+	return blend_holds[at] if at < blend_holds.size() else 0.0
+
+
+func _fade(at: int) -> float:
+	return blend_fades[at] if at < blend_fades.size() else 0.0
+
+
+func _collect(node: Node) -> void:
+	for child: Node in node.get_children():
+		var item: CanvasItem = child as CanvasItem
+		if item != null and item.material is ShaderMaterial and item.material.has_meta("cycle_ranges"):
+			_layers.append(_cycling_of(item.material as ShaderMaterial))
+		_collect(child)
+
+
+func _cycling_of(material: ShaderMaterial) -> Cycling:
+	var layer: Cycling = Cycling.new()
+	layer.material = material
+	var ranges: Array = material.get_meta("cycle_ranges", [])
+	for entry: Dictionary in ranges.slice(0, MAX_RANGES):
+		var start: int = entry.get("start", 0)
+		var end: int = entry.get("end", 0)
+		var speed: float = entry.get("speed", 0.0)
+		layer.starts.append(start)
+		layer.ends.append(end)
+		layer.speeds.append(speed)
+		match str(entry.get("direction", "forward")):
+			"reverse":
+				layer.directions.append(1)
+			"ping_pong":
+				layer.directions.append(2)
+			_:
+				layer.directions.append(0)
+		layer.smooth.append(str(entry.get("mode", "step")) == "smooth")
+	var starts: PackedInt32Array = _padded()
+	var ends: PackedInt32Array = _padded()
+	for at: int in layer.starts.size():
+		starts[at] = layer.starts[at]
+		ends[at] = layer.ends[at]
+	material.set_shader_parameter("range_count", layer.starts.size())
+	material.set_shader_parameter("range_start", starts)
+	material.set_shader_parameter("range_end", ends)
+	return layer
+
+
+static func _padded() -> PackedInt32Array:
+	var values: PackedInt32Array = PackedInt32Array()
+	values.resize(MAX_RANGES)
+	return values

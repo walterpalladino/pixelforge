@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Runs the checks that need a real screen (the GPU draws, so not headless):
-# the layer shader against the palette, and Gate M3 (playback, pause and scrub
-# match each other and the CPU compositor). A window opens briefly for each.
+# the layer shader against the palette, Gate M3 (playback, pause and scrub
+# match each other and the CPU compositor), and the Godot asset export running in
+# a new game project. A window opens briefly for each.
 # Usage: GODOT_BIN=/path/to/godot tools/run_gpu_checks.sh
 set -euo pipefail
 
@@ -13,7 +14,7 @@ if [[ -z "${GODOT_BIN:-}" || ! -x "${GODOT_BIN}" ]]; then
 fi
 
 failed=0
-for check in check_layer_shader check_m3_gate; do
+for check in check_layer_shader check_m3_gate check_godot_export; do
 	echo "== ${check}"
 	status=0
 	output="$("$GODOT_BIN" --path . --script "res://tools/${check}.gd" 2>&1)" || status=$?

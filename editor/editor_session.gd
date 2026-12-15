@@ -265,6 +265,15 @@ func export_sprite_sheet(path: String, grid: bool) -> String:
 	return _finish_export(PictureExport.write_sprite_sheet(_document, path, grid))
 
 
+## Assets for a Godot game (see GodotExport): the scene at `scene_path`, and
+## beside it the index textures, palettes, materials, shader and cycling script,
+## all named after the scene.
+func export_godot(scene_path: String) -> String:
+	_settle_for_export()
+	return _finish_export(GodotExport.write(_document, scene_path.get_base_dir(), scene_path.get_file().get_basename(),
+		LayerView.SHADER.code))
+
+
 ## Why an ILBM cannot keep the document's cycling; empty when it can.
 func ilbm_problems() -> PackedStringArray:
 	return PictureExport.ilbm_cycling(_document).problems

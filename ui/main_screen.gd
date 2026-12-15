@@ -23,10 +23,11 @@ const EXPORT_TITLES: Dictionary[FileItem, String] = {
 	FileItem.EXPORT: "Export Picture", FileItem.EXPORT_RGBA: "Export Truecolour PNG",
 	FileItem.EXPORT_LAYERS: "Export Layers as PNG", FileItem.EXPORT_ANIMATED_GIF: "Export Animated GIF",
 	FileItem.EXPORT_SPRITE_STRIP: "Export Sprite Strip", FileItem.EXPORT_SPRITE_GRID: "Export Sprite Grid",
+	FileItem.EXPORT_GODOT: "Export for Godot",
 }
 
 enum FileItem { NEW, OPEN, SAVE, SAVE_AS, IMPORT, EXPORT, EXPORT_RGBA, EXPORT_LAYERS, EXPORT_ANIMATED_GIF,
-	EXPORT_SPRITE_STRIP, EXPORT_SPRITE_GRID }
+	EXPORT_SPRITE_STRIP, EXPORT_SPRITE_GRID, EXPORT_GODOT }
 enum ImageItem { RESIZE, FLIP_HORIZONTAL, FLIP_VERTICAL, ROTATE_CLOCKWISE, ROTATE_COUNTERCLOCKWISE, CROP }
 enum EditItem { UNDO, REDO, CUT, COPY, PASTE, DELETE, FILL, REPLACE_INDEX }
 enum BrushItem { MAKE, FLIP_HORIZONTAL, FLIP_VERTICAL, ROTATE_CLOCKWISE, ROTATE_COUNTERCLOCKWISE, DOUBLE, HALVE,
@@ -297,8 +298,7 @@ func run_file_item(item: FileItem) -> void:
 		_:
 			_export_kind = item
 			_export_dialog.title = EXPORT_TITLES[item]
-			_export_dialog.filters = PictureFile.EXPORT_FILTERS if item == FileItem.EXPORT \
-				else PackedStringArray(["*.gif ; GIF"] if item == FileItem.EXPORT_ANIMATED_GIF else ["*.png ; PNG"])
+			_export_dialog.filters = export_filters(item)
 			_export_dialog.current_file = export_base_name() + export_extension(item)
 			_export_dialog.popup_centered_ratio(0.6)
 
@@ -312,7 +312,23 @@ func export_base_name() -> String:
 
 
 static func export_extension(item: FileItem) -> String:
-	return ".gif" if item == FileItem.EXPORT_ANIMATED_GIF else ".png"
+	match item:
+		FileItem.EXPORT_ANIMATED_GIF:
+			return ".gif"
+		FileItem.EXPORT_GODOT:
+			return ".tscn"
+	return ".png"
+
+
+static func export_filters(item: FileItem) -> PackedStringArray:
+	match item:
+		FileItem.EXPORT:
+			return PictureFile.EXPORT_FILTERS
+		FileItem.EXPORT_ANIMATED_GIF:
+			return PackedStringArray(["*.gif ; GIF"])
+		FileItem.EXPORT_GODOT:
+			return PackedStringArray(["*.tscn ; Godot Scene"])
+	return PackedStringArray(["*.png ; PNG"])
 
 
 ## Imports a picture as a new document; an animated GIF first asks whether to
@@ -402,6 +418,8 @@ func export_to(path: String) -> String:
 			return export_indexed(_with(path, ".gif"), true, true)
 		FileItem.EXPORT_SPRITE_STRIP, FileItem.EXPORT_SPRITE_GRID:
 			problem = _session.export_sprite_sheet(_with(path, ".png"), _export_kind == FileItem.EXPORT_SPRITE_GRID)
+		FileItem.EXPORT_GODOT:
+			problem = _session.export_godot(_with(path, ".tscn"))
 	return _finish_export(problem)
 
 
@@ -692,6 +710,7 @@ func _build() -> void:
 	_file_menu.add_item("Export Animated GIF…", FileItem.EXPORT_ANIMATED_GIF)
 	_file_menu.add_item("Export Sprite Strip…", FileItem.EXPORT_SPRITE_STRIP)
 	_file_menu.add_item("Export Sprite Grid…", FileItem.EXPORT_SPRITE_GRID)
+	_file_menu.add_item("Export for Godot…", FileItem.EXPORT_GODOT)
 	_file_menu.id_pressed.connect(_on_file_menu_id)
 	_menu_bar.add_child(_file_menu)
 	_build_edit_menu()
