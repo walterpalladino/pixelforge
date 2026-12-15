@@ -60,6 +60,12 @@ func get_option_controls() -> Array[Control]:
 	return controls
 
 
+## Builds the rows again, for options whose choices changed (the font list).
+func rebuild() -> void:
+	if _session != null:
+		_on_tool_changed(_session.tools.active_tool)
+
+
 ## Shows the options' current values, for changes made elsewhere (shortcuts,
 ## shared brush settings).
 func sync_values() -> void:
@@ -93,6 +99,15 @@ func _on_tool_changed(tool: Tool) -> void:
 
 func _row_for(option: ToolOption) -> Control:
 	match option.kind:
+		ToolOption.Kind.ACTION:
+			var button: Button = Button.new()
+			button.text = option.label
+			button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			button.focus_mode = Control.FOCUS_NONE
+			button.pressed.connect(option.run)
+			var row: HBoxContainer = HBoxContainer.new()
+			row.add_child(button)
+			return row
 		ToolOption.Kind.TOGGLE:
 			var check: CheckBox = CheckBox.new()
 			check.text = option.label
@@ -103,6 +118,9 @@ func _row_for(option: ToolOption) -> Control:
 			return row
 		ToolOption.Kind.CHOICE:
 			var choices: OptionButton = OptionButton.new()
+			# Long names (system fonts) are cut rather than widening the dock.
+			choices.fit_to_longest_item = false
+			choices.clip_text = true
 			for at: int in option.choices.size():
 				choices.add_item(option.choices[at], at)
 			choices.select(option.get_int())

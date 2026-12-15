@@ -98,6 +98,8 @@ var _active_palette: int = 0
 var _layers: Array[Layer] = []
 var _cycle_ranges: CycleRangeSet = CycleRangeSet.new()
 var _palette_blend: PaletteBlend = PaletteBlend.new()
+## Font files kept in the document, by id (D-05).
+var _fonts: Dictionary[String, EmbeddedFont] = {}
 var _dirty: bool = false
 ## The callables connected to each layer's signals, to disconnect them again.
 var _layer_links: Dictionary[Layer, Array] = {}
@@ -294,6 +296,35 @@ func set_canvas(canvas_size: Vector2i, pictures: Array[Image]) -> bool:
 		size_changed.emit(_size)
 	mark_dirty()
 	return true
+
+
+# Embedded fonts -----------------------------------------------------------------
+
+## Keeps a font file in the document. One with the same id is kept once. Whether
+## it was new.
+func add_font(font: EmbeddedFont) -> bool:
+	if font == null or font.id.is_empty() or _fonts.has(font.id):
+		return false
+	_fonts[font.id] = font
+	mark_dirty()
+	return true
+
+
+func remove_font(font_id: String) -> void:
+	if _fonts.erase(font_id):
+		mark_dirty()
+
+
+## The embedded font with this id, or null.
+func get_font(font_id: String) -> EmbeddedFont:
+	return _fonts.get(font_id, null)
+
+
+## The embedded fonts, in the order they were added.
+func get_fonts() -> Array[EmbeddedFont]:
+	var found: Array[EmbeddedFont] = []
+	found.assign(_fonts.values())
+	return found
 
 
 # Dirty state ------------------------------------------------------------------

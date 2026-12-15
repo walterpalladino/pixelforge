@@ -280,7 +280,7 @@ func test_version_one_files_open_without_a_blend() -> void:
 	assert_int(document.palette_blend.count()).is_equal(0)
 	assert_bool(document.palette_blend.enabled).is_false()
 	assert_int(document.get_layer(0).get_index(1, 1)).is_equal(5)
-	assert_int(MigrationChain.LATEST).is_equal(2)
+	assert_int(MigrationChain.LATEST).is_greater_equal(2)
 
 
 # The canvas ---------------------------------------------------------------------

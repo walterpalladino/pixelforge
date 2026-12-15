@@ -7,6 +7,9 @@ extends RefCounted
 ## - layers/NNN.rg8: each layer's raw RG8 bytes (index, coverage), row by row,
 ##   numbered bottom first (the ZIP compresses them);
 ## - references/NNN.png: the truecolour picture of each Reference layer;
+## - fonts/<id>/<file>: the files of each embedded font (D-05). Text layers keep
+##   their text in document.json and their last drawn pixels like any layer, so
+##   they look right even when no font can be loaded;
 ## - thumbnail.png: a small picture to recognise the file by.
 ##
 ## The format will change as features arrive: see MigrationChain.
@@ -16,8 +19,12 @@ const DOCUMENT_ENTRY: String = "document.json"
 const THUMBNAIL_ENTRY: String = "thumbnail.png"
 const LAYER_FOLDER: String = "layers/"
 const REFERENCE_FOLDER: String = "references/"
+const FONT_FOLDER: String = "fonts/"
 const APP: String = "PixelForge"
 const NOT_A_DOCUMENT: String = "Not a PixelForge document."
+const MAX_FONTS: int = 256
+## Font ids are hex hashes (see EmbeddedFont.update_id()).
+const FONT_ID_PATTERN: String = "^[0-9a-f]{1,64}$"
 
 
 ## Returns what went wrong, or an empty string. An existing file is replaced only
@@ -34,6 +41,10 @@ static func write(document: Document, path: String, thumbnail: Image = null) -> 
 				error = _add(zip, _layer_entry(at), layer.get_image().get_data())
 			if error == OK and layer.reference_image != null:
 				error = _add(zip, _reference_entry(at), layer.reference_image.save_png_to_buffer())
+		for font: EmbeddedFont in document.get_fonts():
+			for file: String in font.files:
+				if error == OK:
+					error = _add(zip, _font_entry(font, file), font.files[file])
 		if error == OK and thumbnail != null:
 			error = _add(zip, THUMBNAIL_ENTRY, thumbnail.save_png_to_buffer())
 		var closed: Error = zip.close()
@@ -86,6 +97,9 @@ static func to_json(document: Document) -> Dictionary:
 	var layers: Array[Dictionary] = []
 	for at: int in document.layer_count():
 		layers.append(_layer_to_json(document.get_layer(at), at))
+	var fonts: Array[Dictionary] = []
+	for font: EmbeddedFont in document.get_fonts():
+		fonts.append(_font_to_json(font))
 	return {
 		"format_version": MigrationChain.LATEST,
 		"app": APP,
@@ -101,6 +115,7 @@ static func to_json(document: Document) -> Dictionary:
 		"palette_blend": _blend_to_json(document),
 		"cycle_ranges": _ranges_to_json(document.cycle_ranges),
 		"layers": layers,
+		"fonts": fonts,
 	}
 
 
@@ -160,7 +175,44 @@ static func _layer_to_json(layer: Layer, at: int) -> Dictionary:
 		data["reference_opacity"] = layer.reference_opacity
 		if layer.reference_image != null:
 			data["reference"] = _reference_entry(at)
+	if layer.kind == Layer.Kind.TEXT and layer.text_style != null:
+		data["text"] = _style_to_json(layer.text_style)
 	return data
+
+
+static func _style_to_json(style: TextStyle) -> Dictionary:
+	return {
+		"string": style.text,
+		"source": TextStyle.Source.keys()[style.source],
+		"font": style.font_id,
+		"size": style.size,
+		"letter_spacing": style.letter_spacing,
+		"line_spacing": style.line_spacing,
+		"outline": style.outline,
+		"x": style.position.x,
+		"y": style.position.y,
+		"index": style.index,
+		"outline_index": style.outline_index,
+	}
+
+
+static func _font_to_json(font: EmbeddedFont) -> Dictionary:
+	var files: Array[String] = []
+	files.assign(font.files.keys())
+	return {
+		"id": font.id,
+		"name": font.name,
+		"format": EmbeddedFont.Format.keys()[font.format],
+		"main": font.main_file,
+		"files": files,
+		"cell_width": font.cell.x,
+		"cell_height": font.cell.y,
+		"first_code": font.first_code,
+	}
+
+
+static func _font_entry(font: EmbeddedFont, file: String) -> String:
+	return "%s%s/%s" % [FONT_FOLDER, font.id, file]
 
 
 static func _layer_entry(at: int) -> String:
@@ -216,6 +268,8 @@ static func _from_json(text: String, zip: ZIPReader) -> LoadResult:
 	_read_ranges(reader, document.cycle_ranges)
 	_read_blend(reader.child("palette_blend"), document)
 	var result: LoadResult = LoadResult.success(document)
+	for item: JsonReader in reader.children("fonts", MAX_FONTS):
+		_read_font(item, zip, result)
 	var layers: Array[JsonReader] = reader.children("layers", Document.MAX_LAYERS)
 	for at: int in layers.size():
 		_read_layer(layers[at], at, zip, result)
@@ -291,9 +345,59 @@ static func _read_layer(reader: JsonReader, at: int, zip: ZIPReader, result: Loa
 			if layer.reference_image == null:
 				result.warnings.append("The picture of the reference layer \"%s\" is damaged and was left out."
 					% layer.name)
+	if layer.kind == Layer.Kind.TEXT:
+		if reader.has("text"):
+			layer.text_style = _read_style(reader.child("text"))
+		else:
+			reader.fail("text", "a Text layer needs its text")
 	# Locked last: a locked layer refuses edits, including these.
 	layer.locked = reader.get_bool("locked")
 	document.add_layer(layer)
+
+
+static func _read_style(reader: JsonReader) -> TextStyle:
+	var style: TextStyle = TextStyle.new()
+	style.text = reader.get_string("string")
+	style.source = reader.get_enum("source", TextStyle.Source) as TextStyle.Source
+	style.font_id = reader.get_string("font")
+	style.size = reader.get_int("size", TextStyle.MIN_SIZE, TextStyle.MAX_SIZE)
+	style.letter_spacing = reader.get_int("letter_spacing", TextStyle.MIN_SPACING, TextStyle.MAX_SPACING)
+	style.line_spacing = reader.get_int("line_spacing", TextStyle.MIN_SPACING, TextStyle.MAX_SPACING)
+	style.outline = reader.get_bool("outline")
+	style.position = Vector2i(reader.get_int("x", -Document.MAX_SIDE * 4, Document.MAX_SIDE * 4),
+		reader.get_int("y", -Document.MAX_SIDE * 4, Document.MAX_SIDE * 4))
+	style.index = reader.get_int("index", 0, 255)
+	style.outline_index = reader.get_int("outline_index", 0, 255)
+	return style
+
+
+## Adds an embedded font. One whose files are missing is left out with a warning:
+## its Text layers keep their pixels.
+static func _read_font(reader: JsonReader, zip: ZIPReader, result: LoadResult) -> void:
+	var font: EmbeddedFont = EmbeddedFont.new()
+	font.id = reader.get_string("id")
+	font.name = reader.get_string("name")
+	font.format = reader.get_enum("format", EmbeddedFont.Format) as EmbeddedFont.Format
+	font.main_file = reader.get_string("main")
+	font.cell = Vector2i(reader.get_int("cell_width", 1, 1024), reader.get_int("cell_height", 1, 1024))
+	font.first_code = reader.get_int("first_code", 0, 0x10FFFF)
+	var files: PackedStringArray = reader.get_strings("files", 64)
+	if reader.has_errors():
+		return
+	if RegEx.create_from_string(FONT_ID_PATTERN).search(font.id) == null:
+		reader.fail("id", "\"%s\" is not a font id" % font.id)
+		return
+	for file: String in files:
+		var entry: String = _font_entry(font, file)
+		if file.get_file() != file or not zip.file_exists(entry):
+			result.warnings.append("The font \"%s\" is missing from the file; its text keeps its pixels."
+				% font.name)
+			return
+		font.files[file] = zip.read_file(entry)
+	if not font.files.has(font.main_file):
+		result.warnings.append("The font \"%s\" is damaged and was left out." % font.name)
+		return
+	result.document.add_font(font)
 
 
 static func _read_reference(zip: ZIPReader, entry: String) -> Image:

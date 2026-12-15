@@ -2,9 +2,10 @@ class_name ToolOption
 extends RefCounted
 ## One setting of a tool, described so the options panel can show a control for it
 ## without knowing the tool. The value lives in a property of `target` (the tool or
-## the brush settings it uses): a number or choice is an int, a toggle a bool.
+## the brush settings it uses): a number or choice is an int, a toggle a bool. An
+## action is a button that calls the method named by `property` on `target`.
 
-enum Kind { NUMBER, CHOICE, TOGGLE }
+enum Kind { NUMBER, CHOICE, TOGGLE, ACTION }
 
 var label: String = ""
 var kind: Kind = Kind.NUMBER
@@ -48,6 +49,20 @@ static func toggle(option_label: String, owner: Object, name: StringName) -> Too
 	option.target = owner
 	option.property = name
 	return option
+
+
+static func action(option_label: String, owner: Object, method: StringName) -> ToolOption:
+	var option: ToolOption = ToolOption.new()
+	option.label = option_label
+	option.kind = Kind.ACTION
+	option.target = owner
+	option.property = method
+	return option
+
+
+## Runs an ACTION option.
+func run() -> void:
+	target.call(property)
 
 
 ## The value of a NUMBER or CHOICE option.

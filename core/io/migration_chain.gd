@@ -9,7 +9,8 @@ extends RefCounted
 
 ## 1: the first format.
 ## 2: adds "palette_blend" (palette blending over time, M3-08).
-const LATEST: int = 2
+## 3: adds "fonts" (embedded font files) and "text" on Text layers (M4-12, M4-17).
+const LATEST: int = 3
 
 
 ## Changes the contents of document.json in place. Damaged documents are left for
@@ -17,6 +18,24 @@ const LATEST: int = 2
 static func upgrade(data: Dictionary, version: int) -> void:
 	if version < 2:
 		_add_palette_blend(data)
+	if version < 3:
+		_add_fonts(data)
+
+
+## Version 2 had no embedded fonts. Its Text layers (if any) had no text, so
+## they become Pixel layers that keep their pixels.
+static func _add_fonts(data: Dictionary) -> void:
+	if not data.has("fonts"):
+		data["fonts"] = []
+	if not data.get("layers") is Array:
+		return
+	var layers: Array = data["layers"]
+	for at: int in layers.size():
+		if not layers[at] is Dictionary:
+			continue
+		var layer: Dictionary = layers[at]
+		if layer.get("kind", "") == "TEXT" and not layer.has("text"):
+			layer["kind"] = "PIXEL"
 
 
 ## Version 1 had no palette blend: an empty one, switched off.

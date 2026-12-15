@@ -29,7 +29,7 @@ enum SelectItem { ALL, NONE, INVERT, FLIP_HORIZONTAL, FLIP_VERTICAL, ROTATE_CLOC
 	COMMIT, CANCEL }
 enum ViewItem { ASPECT_CORRECTION, PIXEL_GRID, CELL_GRID, CELL_COLOR, TILE_MODE }
 enum PaletteItem { EDIT, RAMP, IMPORT, EXPORT, FROM_IMAGE, BLEND }
-enum LayerItem { NEW, DUPLICATE, DELETE, RENAME, MOVE_UP, MOVE_DOWN, MERGE_DOWN, FLATTEN, REFERENCE }
+enum LayerItem { NEW, DUPLICATE, DELETE, RENAME, MOVE_UP, MOVE_DOWN, MERGE_DOWN, FLATTEN, REFERENCE, CONVERT_TEXT }
 
 ## The cell grid sizes offered in the View menu, by item id; the last item is Custom.
 const CELL_SIZES: Array[Vector2i] = [Vector2i(8, 8), Vector2i(4, 8), Vector2i(16, 16)]
@@ -108,6 +108,12 @@ var _image_menu: PopupMenu = PopupMenu.new()
 var _edit_menu: PopupMenu = PopupMenu.new()
 var _select_menu: PopupMenu = PopupMenu.new()
 var _brush_menu: PopupMenu = PopupMenu.new()
+var _font_dialog: FileDialog = FileDialog.new()
+var _font_cell_dialog: CellSizeDialog = CellSizeDialog.new()
+## The image-grid font waiting for its cell size.
+var _pending_font: String = ""
+## The licence note shows once per run, when the first font is embedded (D-05).
+static var _font_note_shown: bool = false
 var _view_menu: PopupMenu = PopupMenu.new()
 var _cell_size_menu: PopupMenu = PopupMenu.new()
 var _resize_dialog: ResizeCanvasDialog = ResizeCanvasDialog.new()
@@ -135,14 +141,57 @@ func _ready() -> void:
 ## here for the cycling switch, unless text is being typed.
 func _input(event: InputEvent) -> void:
 	var key: InputEventKey = event as InputEventKey
-	if key == null or Shortcuts.action_for(key) != Shortcuts.TOGGLE_CYCLING:
+	# In text fields and dialogs keys keep their usual jobs (Tab moves the focus).
+	if key == null or not _keys_reach_canvas():
 		return
-	var focused: Control = get_viewport().gui_get_focus_owner()
-	# In text fields and dialogs Tab keeps its usual job.
-	if focused is LineEdit or focused is TextEdit or (focused != null and focused.get_window() != get_window()):
-		return
-	if handle_key(key):
+	# Typed text comes before every shortcut and tool key.
+	if _session.is_editing_text() and handle_text_key(key):
 		get_viewport().set_input_as_handled()
+		return
+	if Shortcuts.action_for(key) == Shortcuts.TOGGLE_CYCLING and handle_key(key):
+		get_viewport().set_input_as_handled()
+
+
+## Whether keys are for the canvas: not typed into a field or a dialog.
+func _keys_reach_canvas() -> bool:
+	if not is_inside_tree():
+		return true
+	var focused: Control = get_viewport().gui_get_focus_owner()
+	return not (focused is LineEdit or focused is TextEdit or (focused != null and focused.get_window() != get_window()))
+
+
+## A key while text is typed: characters, Enter (commit), Shift+Enter (new line),
+## Esc (cancel), Backspace, Delete, Left, Right, Home, End. Whether it was used;
+## Ctrl/Cmd shortcuts pass on (and end the typing like any other operation).
+func handle_text_key(key: InputEventKey) -> bool:
+	if key.is_command_or_control_pressed() or key.keycode == KEY_TAB:
+		return false
+	if not key.pressed:
+		return true
+	match key.keycode:
+		KEY_ENTER, KEY_KP_ENTER:
+			if key.shift_pressed:
+				_session.type_text("\n")
+			else:
+				_report(_session.commit_text())
+		KEY_ESCAPE:
+			_session.cancel_text()
+		KEY_BACKSPACE:
+			_session.erase_text(true)
+		KEY_DELETE:
+			_session.erase_text(false)
+		KEY_LEFT:
+			_session.move_text_caret(-1)
+		KEY_RIGHT:
+			_session.move_text_caret(1)
+		KEY_HOME:
+			_session.move_text_caret_to_line_edge(false)
+		KEY_END:
+			_session.move_text_caret_to_line_edge(true)
+		_:
+			if key.unicode >= 32:
+				_session.type_text(String.chr(key.unicode))
+	return true
 
 
 func _unhandled_key_input(event: InputEvent) -> void:
@@ -329,6 +378,8 @@ func run_layer_item(item: LayerItem) -> void:
 			_report(_session.flatten_visible())
 		LayerItem.REFERENCE:
 			_reference_dialog.popup_centered_ratio(0.6)
+		LayerItem.CONVERT_TEXT:
+			_report(_session.convert_text_layer())
 
 
 ## Adds a Reference layer showing the picture at `path`, reporting any problem.
@@ -376,6 +427,30 @@ func set_cell_size(cell: Vector2i) -> void:
 ## Opens a file, reporting any problem. Returns it, or an empty string.
 func open_path(path: String) -> String:
 	var problem: String = _session.open(path)
+	if problem.is_empty() and not _session.open_warnings.is_empty():
+		_report("\n\n".join(_session.open_warnings))
+	_report(problem)
+	return problem
+
+
+## Loads a font file into the document for the Text tool; an image-grid font
+## first asks for its cell size. Returns the problem reported, or "".
+func load_font_from(path: String) -> String:
+	if FontImport.is_grid(path):
+		_pending_font = path
+		_font_cell_dialog.popup_centered()
+		return ""
+	return finish_font_load(path, Vector2i(8, 8))
+
+
+func finish_font_load(path: String, cell: Vector2i) -> String:
+	var problem: String = _session.load_font(path, cell)
+	if problem.is_empty():
+		_tool_options.rebuild()
+		if not _font_note_shown and is_inside_tree():
+			_font_note_shown = true
+			_report("The font file is now kept inside this document, so it looks the same on every computer. "
+				+ "Sharing the document shares the font: its licence must allow that.")
 	_report(problem)
 	return problem
 
@@ -469,6 +544,11 @@ func _build() -> void:
 	_clock.enabled_changed.connect(_canvas_area.canvas.set_cycling_enabled)
 	_session.symmetry_changed.connect(_on_symmetry_changed)
 	_session.selection_changed.connect(_update_selection_outline)
+	_session.text_changed.connect(_on_text_changed)
+	_session.problem_found.connect(_report)
+	(_session.tools.get_tool(&"text") as TextTool).font_file_requested.connect(
+		func() -> void: _font_dialog.popup_centered_ratio(0.6))
+	_tool_options.option_changed.connect(_session.apply_text_options)
 	_session.tools.tool_changed.connect(_on_tool_changed)
 	_session.brush.changed.connect(_update_brush_cursor)
 	_tool_options.option_changed.connect(_update_brush_cursor)
@@ -530,6 +610,16 @@ func _build() -> void:
 	_reference_dialog.title = "Add Reference Image"
 	_reference_dialog.file_selected.connect(add_reference_from)
 	add_child(_reference_dialog)
+	_font_dialog.access = FileDialog.ACCESS_FILESYSTEM
+	_font_dialog.use_native_dialog = true
+	_font_dialog.file_mode = FileDialog.FILE_MODE_OPEN_FILE
+	_font_dialog.title = "Load Font"
+	_font_dialog.filters = FontImport.FILTERS
+	_font_dialog.file_selected.connect(load_font_from)
+	add_child(_font_dialog)
+	_font_cell_dialog.title = "Font Cell Size"
+	_font_cell_dialog.size_chosen.connect(func(cell: Vector2i) -> void: finish_font_load(_pending_font, cell))
+	add_child(_font_cell_dialog)
 	_resize_dialog.resize_requested.connect(_on_resize_requested)
 	add_child(_resize_dialog)
 	_cell_size_dialog.size_chosen.connect(set_cell_size)
@@ -668,6 +758,7 @@ func _build_layer_menu() -> void:
 	_layer_menu.add_item("Flatten Visible", LayerItem.FLATTEN)
 	_layer_menu.add_separator()
 	_layer_menu.add_item("Add Reference Image…", LayerItem.REFERENCE)
+	_layer_menu.add_item("Convert Text to Pixel Layer", LayerItem.CONVERT_TEXT)
 	_layer_menu.about_to_popup.connect(_sync_layer_menu)
 	_layer_menu.id_pressed.connect(func(id: int) -> void: run_layer_item(id as LayerItem))
 	_menu_bar.add_child(_layer_menu)
@@ -687,6 +778,9 @@ func _sync_layer_menu() -> void:
 	_layer_menu.set_item_disabled(_layer_menu.get_item_index(LayerItem.MOVE_UP), at < 0 or at >= count - 1)
 	_layer_menu.set_item_disabled(_layer_menu.get_item_index(LayerItem.MOVE_DOWN), at <= 0)
 	_layer_menu.set_item_disabled(_layer_menu.get_item_index(LayerItem.MERGE_DOWN), at <= 0)
+	var active: Layer = _session.get_active_layer()
+	_layer_menu.set_item_disabled(_layer_menu.get_item_index(LayerItem.CONVERT_TEXT),
+		active == null or active.kind != Layer.Kind.TEXT)
 
 
 func _build_image_menu() -> void:
@@ -891,6 +985,18 @@ func _on_dirty_changed(_dirty: bool) -> void:
 func _update_title() -> void:
 	if is_inside_tree():
 		get_window().title = window_title()
+
+
+## The text being typed on the canvas, and its settings in the options.
+func _on_text_changed() -> void:
+	var editing: TextEditing = _session.text_editing
+	if editing == null or editing.drawn == null:
+		_canvas_area.text_overlay.hide_text()
+		return
+	_canvas_area.text_overlay.show_text(editing.drawn.image if editing.is_new() else null, editing.drawn.at,
+		_session.document.get_palette().get_colors(), editing.drawn.box, editing.caret_rect)
+	if _session.tools.active_tool.id == &"text":
+		_tool_options.sync_values()
 
 
 ## Marching ants around the selection, or around the floating pixels.

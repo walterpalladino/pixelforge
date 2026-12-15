@@ -53,6 +53,9 @@ var gradient_guide: GradientGuide:
 var selection_overlay: SelectionOverlay:
 	get:
 		return _selection_overlay
+var text_overlay: TextOverlay:
+	get:
+		return _text_overlay
 ## Whether the 3×3 tile preview is shown.
 var tile_mode: bool:
 	get:
@@ -69,6 +72,7 @@ var _brush_cursor: BrushCursor = BrushCursor.new()
 var _symmetry_overlay: SymmetryOverlay = SymmetryOverlay.new()
 var _gradient_guide: GradientGuide = GradientGuide.new()
 var _selection_overlay: SelectionOverlay = SelectionOverlay.new()
+var _text_overlay: TextOverlay = TextOverlay.new()
 ## The symmetry handle being dragged.
 var _axis_drag: SymmetryOverlay.Handle = SymmetryOverlay.Handle.NONE
 var _shift: bool = false
@@ -93,6 +97,7 @@ func _init() -> void:
 	add_child(_grid)
 	add_child(_symmetry_overlay)
 	add_child(_selection_overlay)
+	add_child(_text_overlay)
 	add_child(_gradient_guide)
 	add_child(_brush_cursor)
 	resized.connect(_on_resized)
@@ -337,7 +342,8 @@ func _apply_layout(zoomed: bool) -> void:
 	else:
 		_canvas.position = rect.position
 		_canvas.size = rect.size
-	for overlay: Control in [_grid, _symmetry_overlay, _selection_overlay, _gradient_guide, _brush_cursor]:
+	for overlay: Control in [_grid, _symmetry_overlay, _selection_overlay, _text_overlay, _gradient_guide,
+			_brush_cursor]:
 		overlay.position = rect.position
 		overlay.size = rect.size
 	if zoomed:
@@ -371,4 +377,5 @@ func _set_overlay_size(document_size: Vector2i) -> void:
 	_symmetry_overlay.document_size = document_size
 	_gradient_guide.document_size = document_size
 	_selection_overlay.document_size = document_size
+	_text_overlay.document_size = document_size
 	_brush_cursor.document_size = document_size

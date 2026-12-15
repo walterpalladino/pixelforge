@@ -9,6 +9,11 @@ signal tile_mode_changed(on: bool)
 signal symmetry_changed
 ## The selection changed, or the floating selection moved, turned or ended.
 signal selection_changed
+## Text editing started, changed (typing, caret, options) or ended.
+signal text_changed
+## Something the user should hear about that came up inside a tool's stroke
+## (which has no way to return it), such as a missing font.
+signal problem_found(problem: String)
 
 var document: Document:
 	get:
@@ -47,6 +52,14 @@ var clipboard: Clipboard:
 var floating: FloatingSelection:
 	get:
 		return _float
+## The text being typed, or null.
+var text_editing: TextEditing:
+	get:
+		return _text
+## What the last open() warned about: damaged parts, missing fonts.
+var open_warnings: PackedStringArray:
+	get:
+		return _open_warnings
 
 var _document: Document = null
 var _undo_stack: UndoStack = null
@@ -57,6 +70,9 @@ var _symmetry: Symmetry = Symmetry.new()
 var _selection: Selection = Selection.new()
 var _clipboard: Clipboard = Clipboard.new()
 var _float: FloatingSelection = null
+var _text: TextEditing = null
+var _text_tool: TextTool = TextTool.new()
+var _open_warnings: PackedStringArray = PackedStringArray()
 ## The palette's colours before the colour edit being shown live, or empty.
 var _palette_edit_before: PackedColorArray = PackedColorArray()
 ## The edited range set and a copy from before a live range edit (dragging a
@@ -75,6 +91,7 @@ func _init(edited: Document) -> void:
 	_tools.add(EyedropperTool.new())
 	_tools.add(SelectTool.new())
 	_tools.add(MoveTool.new())
+	_tools.add(_text_tool)
 	_selection.changed.connect(_on_selection_changed)
 	set_document(edited)
 
@@ -84,6 +101,7 @@ func set_document(edited: Document) -> void:
 	_tools.cancel()
 	# The old document goes away with whatever floats over it.
 	_float = null
+	_text = null
 	_selection.clear()
 	_palette_edit_before = PackedColorArray()
 	_range_edit_set = null
@@ -98,7 +116,9 @@ func set_document(edited: Document) -> void:
 	_active_layer = null
 	_on_layers_changed()
 	_symmetry.axis = Vector2(edited.size) / 2.0
+	_text_tool.refresh_fonts(edited)
 	document_changed.emit()
+	text_changed.emit()
 	symmetry_changed.emit()
 
 
@@ -139,6 +159,8 @@ func open(path: String) -> String:
 	if not result.is_ok():
 		return result.error
 	set_document(result.document)
+	_open_warnings = result.warnings.duplicate()
+	_open_warnings.append_array(missing_font_warnings())
 	return ""
 
 
@@ -147,6 +169,7 @@ func open(path: String) -> String:
 func save(path: String) -> String:
 	_tools.cancel()
 	commit_float()
+	commit_text()
 	var problem: String = DocumentFile.write(_document, path, Thumbnail.of(_document))
 	if problem.is_empty():
 		_document.mark_saved(path)
@@ -211,6 +234,7 @@ func set_active_layer(layer: Layer) -> bool:
 		return false
 	if layer != _active_layer:
 		commit_float()
+		commit_text()
 		commit_range_edit()
 		_active_layer = layer
 		active_layer_changed.emit(layer)
@@ -218,8 +242,12 @@ func set_active_layer(layer: Layer) -> bool:
 
 
 func press(pixel: Vector2i, button: Tool.Ink) -> void:
-	if _float != null and not _tools.is_busy() and not _tools.tool_for_press().keeps_float():
-		commit_float()
+	if not _tools.is_busy():
+		var tool: Tool = _tools.tool_for_press()
+		if _float != null and not tool.keeps_float():
+			commit_float()
+		if _text != null and tool != _text_tool:
+			commit_text()
 	_tools.press(self, pixel, button)
 
 
@@ -238,6 +266,9 @@ func undo() -> bool:
 		return false
 	if _float != null:
 		cancel_float()
+		return true
+	if _text != null:
+		cancel_text()
 		return true
 	commit_palette_edit()
 	commit_range_edit()
@@ -623,6 +654,256 @@ func _change_brush(changed: BrushStamp) -> String:
 		return PROBLEM_BUSY
 	_brush.custom = changed
 	_brush.shape = Brush.Shape.CUSTOM
+	return ""
+
+
+# Text -------------------------------------------------------------------------
+# The Text tool starts an edit; typing goes here until commit_text() (Enter) or
+# cancel_text() (Esc). Every other operation commits it first.
+
+## Starts typing at `pixel` with the Text tool's settings, in the button's index
+## (the outline in the other). On the active Text layer's text, edits that text
+## instead. Returns a warning (a missing font) or "".
+func begin_text(pixel: Vector2i, button: Tool.Ink) -> String:
+	commit_text()
+	var problem: String = ""
+	var editing: TextEditing = TextEditing.new()
+	var layer: Layer = _active_layer
+	if layer != null and layer.kind == Layer.Kind.TEXT and layer.text_style != null and not layer.locked \
+			and text_box(layer.text_style).has_point(pixel):
+		editing.layer = layer
+		editing.style = layer.text_style.clone()
+		editing.style_before = layer.text_style.clone()
+		editing.picture_before = layer.get_image().duplicate() as Image
+		editing.caret = editing.style.text.length()
+		if not FontLibrary.is_available(editing.style, _document):
+			problem = "The font \"%s\" is missing here; the text is drawn with the pixel font." \
+				% FontLibrary.label_of(editing.style, _document)
+			editing.style.use_default_font()
+		_text_tool.take_from(editing.style)
+	else:
+		editing.style = TextStyle.new()
+		_text_tool.apply_to(editing.style)
+		editing.style.position = pixel
+		editing.style.index = Tool.index_for(_document, button)
+		editing.style.outline_index = Tool.other_index_for(_document, button)
+		editing.output = _text_tool.output
+	_text = editing
+	_draw_text()
+	if not problem.is_empty():
+		problem_found.emit(problem)
+	return problem
+
+
+func is_editing_text() -> bool:
+	return _text != null
+
+
+## Types `typed` at the caret.
+func type_text(typed: String) -> void:
+	if _text == null or typed.is_empty():
+		return
+	var text: String = _text.style.text
+	_text.style.text = text.left(_text.caret) + typed + text.substr(_text.caret)
+	_text.caret += typed.length()
+	_draw_text()
+
+
+## Removes the character before the caret (backwards) or after it.
+func erase_text(backwards: bool) -> void:
+	if _text == null:
+		return
+	var text: String = _text.style.text
+	if backwards and _text.caret > 0:
+		_text.style.text = text.left(_text.caret - 1) + text.substr(_text.caret)
+		_text.caret -= 1
+	elif not backwards and _text.caret < text.length():
+		_text.style.text = text.left(_text.caret) + text.substr(_text.caret + 1)
+	_draw_text()
+
+
+## Moves the caret by `steps` characters.
+func move_text_caret(steps: int) -> void:
+	if _text != null:
+		_text.caret = clampi(_text.caret + steps, 0, _text.style.text.length())
+		_draw_text()
+
+
+## Moves the caret to the start or end of its line.
+func move_text_caret_to_line_edge(to_end: bool) -> void:
+	if _text == null:
+		return
+	var text: String = _text.style.text
+	if to_end:
+		var found: int = text.find("\n", _text.caret)
+		_text.caret = found if found >= 0 else text.length()
+	else:
+		_text.caret = text.rfind("\n", _text.caret - 1) + 1 if _text.caret > 0 else 0
+	_draw_text()
+
+
+## Takes the Text tool's font, size, spacing, outline and output into the text
+## being typed (its string, place and indices stay).
+func apply_text_options() -> void:
+	if _text == null:
+		return
+	_text_tool.apply_to(_text.style)
+	if _text.is_new():
+		_text.output = _text_tool.output
+	_draw_text()
+
+
+## Ends typing: rasterized into the active layer, made a Text layer, or the
+## edited Text layer changed, as one undo step. Returns what stopped it, or "".
+func commit_text() -> String:
+	if _text == null:
+		return ""
+	var editing: TextEditing = _text
+	_text = null
+	var problem: String = ""
+	if not editing.is_new():
+		# The layer already shows the new text: put the old back, then push.
+		var after: Image = editing.layer.get_image().duplicate() as Image
+		editing.layer.set_image(editing.picture_before)
+		var command: TextLayerCommand = TextLayerCommand.new(editing.layer, Layer.Kind.TEXT, editing.style_before,
+			editing.picture_before, Layer.Kind.TEXT, editing.style, after, "Edit Text")
+		if command.changes_anything():
+			_undo_stack.push(command)
+	elif editing.drawn != null and editing.drawn.image != null:
+		if editing.output == TextTool.Output.TEXT_LAYER:
+			problem = _add_text_layer(editing)
+		else:
+			problem = _rasterize_text(editing)
+	text_changed.emit()
+	return problem
+
+
+## Drops the text being typed; an edited Text layer gets its old text back.
+func cancel_text() -> void:
+	if _text == null:
+		return
+	if not _text.is_new():
+		_text.layer.set_image(_text.picture_before)
+	_text = null
+	text_changed.emit()
+
+
+## Turns the active Text layer into a Pixel layer with the same pixels. One undo step.
+func convert_text_layer() -> String:
+	if _busy():
+		return PROBLEM_BUSY
+	var layer: Layer = _active_layer
+	if layer == null or layer.kind != Layer.Kind.TEXT:
+		return "The active layer is not a Text layer."
+	var picture: Image = layer.get_image()
+	_undo_stack.push(TextLayerCommand.new(layer, Layer.Kind.TEXT, layer.text_style, picture,
+		Layer.Kind.PIXEL, null, picture, "Convert to Pixel Layer"))
+	return ""
+
+
+## Reads a font file (see FontImport) into the document and chooses it in the
+## Text tool. `cell` is for image-grid fonts. Returns what went wrong, or "".
+func load_font(path: String, cell: Vector2i = Vector2i(8, 8)) -> String:
+	var outcome: FontImport.Outcome = FontImport.read(path, cell)
+	if not outcome.error.is_empty():
+		return outcome.error
+	var style: TextStyle = TextStyle.new()
+	style.source = TextStyle.Source.EMBEDDED
+	style.font_id = outcome.font.id
+	var known: EmbeddedFont = _document.get_font(outcome.font.id)
+	_document.add_font(outcome.font)
+	if not FontLibrary.is_available(style, _document):
+		if known == null:
+			_document.remove_font(outcome.font.id)
+		return "%s could not be used as a font." % path.get_file()
+	_text_tool.refresh_fonts(_document)
+	_text_tool.select_font(TextStyle.Source.EMBEDDED, outcome.font.id)
+	apply_text_options()
+	return ""
+
+
+## One warning per Text layer whose font cannot be found here (its pixels stay).
+func missing_font_warnings() -> PackedStringArray:
+	var warnings: PackedStringArray = PackedStringArray()
+	for layer: Layer in _document.get_layers():
+		if layer.kind == Layer.Kind.TEXT and layer.text_style != null \
+				and not FontLibrary.is_available(layer.text_style, _document):
+			warnings.append("The font \"%s\" of the Text layer \"%s\" is missing; the layer keeps its pixels and uses the pixel font when its text is edited."
+				% [FontLibrary.label_of(layer.text_style, _document), layer.name])
+	return warnings
+
+
+## The box a style's text takes, in document pixels (drawn with the pixel font
+## when its own is missing).
+func text_box(style: TextStyle) -> Rect2i:
+	return TextRasterizer.draw(style, _font_or_default(style)).box
+
+
+func _font_or_default(style: TextStyle) -> TextFont:
+	var font: TextFont = FontLibrary.font_for(style, _document)
+	if font != null:
+		return font
+	var fallback: TextStyle = style.clone()
+	fallback.use_default_font()
+	return FontLibrary.font_for(fallback, _document)
+
+
+## Draws the text being typed: on the edited layer, or for the overlay.
+func _draw_text() -> void:
+	var font: TextFont = FontLibrary.font_for(_text.style, _document)
+	if font == null:
+		_text.style.use_default_font()
+		font = FontLibrary.font_for(_text.style, _document)
+	_text.drawn = TextRasterizer.draw(_text.style, font)
+	_text.caret_rect = TextRasterizer.caret(_text.style, font, _text.caret)
+	if not _text.is_new():
+		_text.layer.set_image(_text_picture(_text.drawn))
+	text_changed.emit()
+
+
+## A whole-canvas picture holding only the drawn text.
+func _text_picture(drawn: TextRasterizer.Result) -> Image:
+	var picture: Image = IndexImage.create(_document.size)
+	if drawn.image != null:
+		var source: Rect2i = Rect2i(-drawn.at, _document.size).intersection(
+			Rect2i(Vector2i.ZERO, drawn.image.get_size()))
+		if source.has_area():
+			picture.blit_rect(drawn.image, source, source.position + drawn.at)
+	return picture
+
+
+func _rasterize_text(editing: TextEditing) -> String:
+	var layer: Layer = _active_layer
+	if layer == null:
+		return PROBLEM_NO_LAYER
+	if not layer.is_paintable():
+		# Keep what was typed rather than lose it.
+		var problem: String = _add_text_layer(editing)
+		return problem if not problem.is_empty() else \
+			"\"%s\" cannot be painted on, so the text became a Text layer." % layer.name
+	var stroke: PixelStroke = PixelStroke.new(layer)
+	stroke.mask = _selection.mask
+	var image: Image = editing.drawn.image
+	var data: PackedByteArray = image.get_data()
+	for y: int in image.get_height():
+		for x: int in image.get_width():
+			var at: int = (y * image.get_width() + x) * 2
+			if data[at + 1] != IndexImage.TRANSPARENT:
+				stroke.plot(editing.drawn.at + Vector2i(x, y), data[at])
+	var command: PixelCommand = stroke.finish("Text")
+	if command != null:
+		_undo_stack.record(command)
+	return ""
+
+
+func _add_text_layer(editing: TextEditing) -> String:
+	if _document.is_full():
+		return PROBLEM_FULL
+	var first_line: String = editing.style.text.get_slice("\n", 0).strip_edges()
+	var layer: Layer = _document.new_layer("Text: %s" % first_line.left(20), Layer.Kind.TEXT)
+	layer.text_style = editing.style.clone()
+	layer.set_image(_text_picture(editing.drawn))
+	_insert_above_active(layer, "Add Text Layer")
 	return ""
 
 
@@ -1345,6 +1626,7 @@ func _busy() -> bool:
 	if _tools.is_busy():
 		return true
 	commit_float()
+	commit_text()
 	return false
 
 

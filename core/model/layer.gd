@@ -66,6 +66,12 @@ var reference_image: Image = null:
 	set(value):
 		reference_image = value
 		properties_changed.emit()
+## For TEXT layers: the text its pixels are drawn from (null otherwise). Whoever
+## changes it draws the pixels again; the layer stores both.
+var text_style: TextStyle = null:
+	set(value):
+		text_style = value
+		properties_changed.emit()
 ## For REFERENCE layers: display-only opacity, 0 to 1.
 var reference_opacity: float = 0.5:
 	set(value):
@@ -168,6 +174,8 @@ func clone() -> Layer:
 	if reference_image != null:
 		copy.reference_image = reference_image.duplicate() as Image
 	copy.reference_opacity = reference_opacity
+	if text_style != null:
+		copy.text_style = text_style.clone()
 	return copy
 
 

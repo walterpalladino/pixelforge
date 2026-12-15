@@ -249,9 +249,9 @@ Nine tools make up the v1 core. Left mouse paints with the primary index, right 
 
 **Text rendering**
 
-1. Fonts come from system fonts (`SystemFont`), user TTF/OTF files, or bitmap fonts (BMFont `.fnt` or an image grid).
+1. Fonts come from the built-in pixel font and Sans, system fonts, user TTF/OTF files, or bitmap fonts (BMFont `.fnt` or an image grid). User font files are embedded in the document.
 2. Antialiasing, hinting and subpixel positioning are turned off on the font.
-3. The string is drawn into a transparent `SubViewport` sized to the text bounds, then read back with `get_image()`.
+3. Each glyph is read straight from Godot's `TextServer` glyph pages (image-grid fonts from their picture), with no scene and no GPU round trip, so text renders the same in headless tests.
 4. Each pixel with coverage at or above 50% becomes the primary index. Nothing else is written, so no stray colours enter the palette.
 
 **Algorithms:** Bresenham lines between stroke samples (no gaps at speed), scanline flood fill for selection, 1-bit brush stamps cached per size and shape. Each one has unit tests.
