@@ -266,7 +266,8 @@ TweenVision (`../tweenvision`, MIT, same author, Godot 4.7, same static-typing r
   - Done: `tests/unit/test_frame_compositor.gd`: hand-worked frames for Forward, Reverse, Ping-pong, Smooth; stacking, hidden/Reference layers, switches, document set, overlaps, blend with cycling, indexed frames and warnings.
 
 ### Gate M3
-- [ ] **M3-G** Pause and scrub show frames identical to playback at the same `t` (automated capture comparison of viewport vs compositor).
+- [x] **M3-G** Pause and scrub show frames identical to playback at the same `t` (automated capture comparison of viewport vs compositor).
+  - Done: `tools/check_m3_gate.gd` (real screen; run with `GODOT_BIN=… tools/run_gpu_checks.sh`, which also runs `check_layer_shader.gd`). A 3-layer document with every direction and mode, overlaps, the document set, a hidden layer and a palette blend, drawn by CanvasView driven by CycleClock: 90 frames of real-time playback each equal FrameCompositor at their time; pausing and scrubbing back to every played time (shuffled) gives the same bits; 30 frame steps, rewind and cycling off match; the 120-frame loop really loops. 216 frames, 0 pixels different. Made to fail on purpose (shader rounding off by one): 117 frames caught, exit 1.
 
 ---
 
