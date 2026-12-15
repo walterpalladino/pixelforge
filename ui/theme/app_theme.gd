@@ -102,6 +102,20 @@ static func icon(id: StringName) -> Texture2D:
 	return load(path) as Texture2D
 
 
+## Gives a dropdown's item icons the list's text colour each time it opens: icons
+## are white and buttons tint them, but list items do not. The highlighted item
+## takes the highlight's text colour.
+static func tint_item_icons(button: OptionButton) -> void:
+	var popup: PopupMenu = button.get_popup()
+	var tint: Callable = func(focused: int) -> void:
+		var color: Color = popup.get_theme_color(&"font_color")
+		var hover: Color = popup.get_theme_color(&"font_hover_color")
+		for at: int in popup.item_count:
+			popup.set_item_icon_modulate(at, hover if at == focused else color)
+	popup.about_to_popup.connect(func() -> void: tint.call(popup.get_focused_item()))
+	popup.id_focused.connect(func(id: int) -> void: tint.call(popup.get_item_index(id)))
+
+
 static func names() -> Array[String]:
 	return _THEMES.keys()
 

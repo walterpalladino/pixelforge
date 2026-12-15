@@ -9,7 +9,7 @@ extends Control
 
 ## Screen pixels per document pixel, on the smaller axis, from which the pixel grid shows.
 const MIN_PIXEL_GRID_SCALE: float = 4.0
-const PIXEL_GRID_COLOR: Color = Color(0.5, 0.5, 0.5, 0.35)
+const DEFAULT_PIXEL_COLOR: Color = Color(0.5, 0.5, 0.5, 0.35)
 const DEFAULT_CELL_COLOR: Color = Color(0.25, 0.6, 1.0, 0.75)
 const TILE_BORDER_COLOR: Color = Color(1.0, 0.8, 0.2, 0.9)
 const DEFAULT_CELL_SIZE: Vector2i = Vector2i(8, 8)
@@ -22,6 +22,10 @@ var document_size: Vector2i = Vector2i(320, 200):
 var pixel_grid: bool = false:
 	set(value):
 		pixel_grid = value
+		queue_redraw()
+var pixel_color: Color = DEFAULT_PIXEL_COLOR:
+	set(value):
+		pixel_color = value
 		queue_redraw()
 var cell_grid: bool = false:
 	set(value):
@@ -60,7 +64,7 @@ func pixel_grid_shown() -> bool:
 
 func _draw() -> void:
 	if pixel_grid_shown():
-		_draw_lines(lines(document_size, size, Vector2i.ONE), PIXEL_GRID_COLOR)
+		_draw_lines(lines(document_size, size, Vector2i.ONE), pixel_color)
 	if cell_grid:
 		_draw_lines(lines(document_size, size, cell_size), cell_color)
 	if tile_border:

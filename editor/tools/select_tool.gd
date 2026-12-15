@@ -28,7 +28,7 @@ func _init() -> void:
 
 func get_options() -> Array[ToolOption]:
 	var options: Array[ToolOption] = [
-		ToolOption.choice("Region", self, &"region", REGION_NAMES),
+		ToolOption.choice("Region", self, &"region", REGION_NAMES, FillTool.REGION_ICONS),
 		ToolOption.number("Tolerance", self, &"tolerance", 0, 255),
 	]
 	return options

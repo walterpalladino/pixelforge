@@ -34,7 +34,9 @@ func _init() -> void:
 	for at: int in SYMMETRY_NAMES.size():
 		_symmetry_mode.add_icon_item(AppTheme.icon(SYMMETRY_ICONS[at]), SYMMETRY_NAMES[at], at)
 	_symmetry_mode.item_selected.connect(_on_symmetry_selected)
+	AppTheme.tint_item_icons(_symmetry_mode)
 	_centre_axis.text = "Centre axis"
+	_centre_axis.icon = AppTheme.icon(&"centre_axis")
 	_centre_axis.pressed.connect(func() -> void: _session.centre_symmetry_axis())
 	_symmetry_box.add_child(_centre_axis)
 
@@ -123,6 +125,9 @@ func _row_for(option: ToolOption) -> Control:
 			choices.clip_text = true
 			for at: int in option.choices.size():
 				choices.add_item(option.choices[at], at)
+				if at < option.icons.size():
+					choices.set_item_icon(at, AppTheme.icon(StringName(option.icons[at])))
+			AppTheme.tint_item_icons(choices)
 			choices.select(option.get_int())
 			choices.item_selected.connect(_on_number.bind(option))
 			return _labelled(option.label, choices)

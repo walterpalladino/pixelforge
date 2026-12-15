@@ -34,14 +34,13 @@ enum BrushItem { MAKE, FLIP_HORIZONTAL, FLIP_VERTICAL, ROTATE_CLOCKWISE, ROTATE_
 	BUILTIN }
 enum SelectItem { ALL, NONE, INVERT, FLIP_HORIZONTAL, FLIP_VERTICAL, ROTATE_CLOCKWISE, ROTATE_COUNTERCLOCKWISE,
 	COMMIT, CANCEL }
-enum ViewItem { ASPECT_CORRECTION, PIXEL_GRID, CELL_GRID, CELL_COLOR, TILE_MODE }
+enum ViewItem { ASPECT_CORRECTION, PIXEL_GRID, CELL_GRID, TILE_MODE, PREVIEW }
+enum HelpItem { ABOUT }
 enum PaletteItem { EDIT, RAMP, IMPORT, EXPORT, FROM_IMAGE, BLEND }
 enum LayerItem { NEW, DUPLICATE, DELETE, RENAME, MOVE_UP, MOVE_DOWN, MERGE_DOWN, FLATTEN, REFERENCE, CONVERT_TEXT,
 	IMPORT_PICTURE }
 
 ## The cell grid sizes offered in the View menu, by item id; the last item is Custom.
-const CELL_SIZES: Array[Vector2i] = [Vector2i(8, 8), Vector2i(4, 8), Vector2i(16, 16)]
-const CELL_CUSTOM: int = 100
 
 var canvas_area: CanvasArea:
 	get:
@@ -98,6 +97,13 @@ var _ramp_editor: RampEditor = RampEditor.new()
 var _blend_dialog: PaletteBlendDialog = PaletteBlendDialog.new()
 var _cycle_range_panel: CycleRangePanel = CycleRangePanel.new()
 var _playback_bar: PlaybackBar = PlaybackBar.new()
+var _preview: PreviewPanel = PreviewPanel.new()
+## Undo, redo and tile mode under the toolbox.
+var _quick_actions: HBoxContainer = HBoxContainer.new()
+var _shown_stack: UndoStack = null
+var _status_bar: StatusBar = StatusBar.new()
+var _help_menu: PopupMenu = PopupMenu.new()
+var _about_dialog: AcceptDialog = AcceptDialog.new()
 var _from_image_dialog: PaletteFromImageDialog = PaletteFromImageDialog.new()
 var _truecolor_dialog: TruecolorImportDialog = TruecolorImportDialog.new()
 var _layer_picture_dialog: FileDialog = FileDialog.new()
@@ -144,11 +150,7 @@ var _pending_font: String = ""
 ## The licence note shows once per run, when the first font is embedded (D-05).
 static var _font_note_shown: bool = false
 var _view_menu: PopupMenu = PopupMenu.new()
-var _cell_size_menu: PopupMenu = PopupMenu.new()
 var _resize_dialog: ResizeCanvasDialog = ResizeCanvasDialog.new()
-var _cell_size_dialog: CellSizeDialog = CellSizeDialog.new()
-var _cell_color_dialog: AcceptDialog = AcceptDialog.new()
-var _cell_color_picker: ColorPicker = ColorPicker.new()
 ## What to do once the user agrees to lose unsaved changes.
 var _after_discard: Callable = Callable()
 
@@ -173,6 +175,9 @@ func _ready() -> void:
 ## Puts AppSettings into effect.
 func apply_settings() -> void:
 	_canvas_area.pan_speed = AppSettings.pan_speed
+	_canvas_area.grid.pixel_color = AppSettings.pixel_grid_color
+	_canvas_area.grid.cell_size = AppSettings.cell_size
+	_canvas_area.grid.cell_color = AppSettings.cell_color
 
 
 ## Tab would move the keyboard focus before _unhandled_key_input saw it: take it
@@ -517,7 +522,7 @@ func run_edit_item(item: EditItem) -> void:
 		EditItem.REPLACE_INDEX:
 			_report(_session.replace_index(document.secondary_index, document.primary_index))
 		EditItem.PREFERENCES:
-			_preferences_dialog.prepare()
+			_preferences_dialog.prepare(_canvas_area.grid.cell_grid)
 			_preferences_dialog.popup_centered()
 
 
@@ -613,11 +618,11 @@ func run_view_item(item: ViewItem) -> void:
 			grid.pixel_grid = not grid.pixel_grid
 		ViewItem.CELL_GRID:
 			grid.cell_grid = not grid.cell_grid
-		ViewItem.CELL_COLOR:
-			_cell_color_picker.color = grid.cell_color
-			_cell_color_dialog.popup_centered()
 		ViewItem.TILE_MODE:
 			set_tile_mode(not _session.tile_mode)
+		ViewItem.PREVIEW:
+			_preview.visible = not _preview.visible
+			(find_child("PreviewLine", true, false) as Control).visible = _preview.visible
 	_sync_view_menu()
 
 
@@ -625,13 +630,6 @@ func run_view_item(item: ViewItem) -> void:
 func set_tile_mode(on: bool) -> void:
 	_session.tile_mode = on
 	_canvas_area.set_tile_mode(on)
-	_sync_view_menu()
-
-
-## Sets the cell grid size and shows the cell grid.
-func set_cell_size(cell: Vector2i) -> void:
-	_canvas_area.grid.cell_size = cell
-	_canvas_area.grid.cell_grid = true
 	_sync_view_menu()
 
 
@@ -732,6 +730,7 @@ func _build() -> void:
 	_build_palette_menu()
 	_build_select_menu()
 	_build_view_menu()
+	_build_help_menu()
 	# The bar spans the window, so the menu colour runs the full width.
 	var menu_strip: PanelContainer = PanelContainer.new()
 	menu_strip.name = "MenuStrip"
@@ -753,6 +752,10 @@ func _build() -> void:
 	_playback_bar.set_session(_session)
 	_playback_bar.set_clock(_clock)
 	column.add_child(_playback_bar)
+	_status_bar.set_session(_session)
+	column.add_child(_status_bar)
+	_canvas_area.cursor_moved.connect(_status_bar.show_cursor)
+	_canvas_area.zoom_changed.connect(_status_bar.show_zoom)
 	_canvas_area.pointer_pressed.connect(_on_pointer_pressed)
 	_canvas_area.pointer_dragged.connect(_session.drag)
 	_canvas_area.pointer_released.connect(_on_pointer_released)
@@ -882,13 +885,6 @@ func _build() -> void:
 	add_child(_font_cell_dialog)
 	_resize_dialog.resize_requested.connect(_on_resize_requested)
 	add_child(_resize_dialog)
-	_cell_size_dialog.size_chosen.connect(set_cell_size)
-	add_child(_cell_size_dialog)
-	_cell_color_dialog.title = "Cell Grid Colour"
-	_cell_color_picker.color = GridOverlay.DEFAULT_CELL_COLOR
-	_cell_color_picker.color_changed.connect(func(color: Color) -> void: _canvas_area.grid.cell_color = color)
-	_cell_color_dialog.add_child(_cell_color_picker)
-	add_child(_cell_color_dialog)
 
 
 func _build_left_dock() -> Control:
@@ -903,10 +899,53 @@ func _build_left_dock() -> Control:
 	scroll.add_child(stack)
 	_toolbox.set_tools(_session.tools)
 	stack.add_child(_toolbox)
+	stack.add_child(_build_quick_actions())
 	stack.add_child(HSeparator.new())
 	_tool_options.set_session(_session)
 	stack.add_child(_tool_options)
 	return dock
+
+
+func _build_quick_actions() -> Control:
+	_quick_actions.name = "QuickActions"
+	var names: PackedStringArray = ["Undo", "Redo", "Tile"]
+	var icons: Array[StringName] = [&"undo", &"redo", &"tile"]
+	var tips: PackedStringArray = ["Undo (%s)" % _shortcut_text(KEY_Z, false),
+			"Redo (%s)" % _shortcut_text(KEY_Z, true),
+			"Tile Mode: the picture repeats around itself"]
+	for at: int in names.size():
+		var button: Button = Button.new()
+		button.name = names[at]
+		button.icon = AppTheme.icon(icons[at])
+		button.tooltip_text = tips[at]
+		button.focus_mode = Control.FOCUS_NONE
+		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		button.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		_quick_actions.add_child(button)
+	var tile: Button = _quick_actions.get_node("Tile") as Button
+	tile.toggle_mode = true
+	(_quick_actions.get_node("Undo") as Button).pressed.connect(run_edit_item.bind(EditItem.UNDO))
+	(_quick_actions.get_node("Redo") as Button).pressed.connect(run_edit_item.bind(EditItem.REDO))
+	tile.pressed.connect(func() -> void: set_tile_mode(tile.button_pressed))
+	return _quick_actions
+
+
+## "Cmd+Z" on macOS, "Ctrl+Z" elsewhere; with Shift for `shift`.
+static func _shortcut_text(key: Key, shift: bool) -> String:
+	var event: InputEventKey = InputEventKey.new()
+	event.keycode = key
+	event.command_or_control_autoremap = true
+	event.shift_pressed = shift
+	return event.as_text_keycode()
+
+
+func _sync_quick_actions() -> void:
+	if _quick_actions.get_child_count() == 0:
+		return  # The menus are built before the toolbox.
+	var stack: UndoStack = _session.undo_stack
+	(_quick_actions.get_node("Undo") as Button).disabled = not stack.can_undo()
+	(_quick_actions.get_node("Redo") as Button).disabled = not stack.can_redo()
+	(_quick_actions.get_node("Tile") as Button).set_pressed_no_signal(_session.tile_mode)
 
 
 func _build_right_dock() -> Control:
@@ -925,6 +964,11 @@ func _build_right_dock() -> Control:
 	_cycle_range_panel.problem.connect(_report)
 	_cycle_range_panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	stack.add_child(_cycle_range_panel)
+	var preview_line: HSeparator = HSeparator.new()
+	preview_line.name = "PreviewLine"
+	stack.add_child(preview_line)
+	_preview.set_clock(_clock)
+	stack.add_child(_preview)
 	return dock
 
 
@@ -1092,7 +1136,7 @@ func _build_edit_menu() -> void:
 	_edit_menu.add_separator()
 	_edit_menu.add_item("Preferences…", EditItem.PREFERENCES)
 	_preferences_dialog.name = "Preferences"
-	_preferences_dialog.previewed.connect(func() -> void: _canvas_area.pan_speed = _preferences_dialog.get_pan_speed())
+	_preferences_dialog.previewed.connect(apply_settings)
 	add_child(_preferences_dialog)
 	_edit_menu.about_to_popup.connect(_sync_edit_menu)
 	_edit_menu.id_pressed.connect(func(id: int) -> void: run_edit_item(id as EditItem))
@@ -1161,15 +1205,10 @@ func _build_view_menu() -> void:
 	_view_menu.add_separator()
 	_view_menu.add_check_item("Pixel Grid", ViewItem.PIXEL_GRID)
 	_view_menu.add_check_item("Cell Grid", ViewItem.CELL_GRID)
-	_cell_size_menu.name = "CellSize"
-	for at: int in CELL_SIZES.size():
-		_cell_size_menu.add_radio_check_item("%d×%d" % [CELL_SIZES[at].x, CELL_SIZES[at].y], at)
-	_cell_size_menu.add_radio_check_item("Custom…", CELL_CUSTOM)
-	_cell_size_menu.id_pressed.connect(_on_cell_size_id)
-	_view_menu.add_submenu_node_item("Cell Grid Size", _cell_size_menu)
-	_view_menu.add_item("Cell Grid Colour…", ViewItem.CELL_COLOR)
 	_view_menu.add_separator()
 	_view_menu.add_check_item("Tile Mode", ViewItem.TILE_MODE)
+	_view_menu.add_separator()
+	_view_menu.add_check_item("1× Preview", ViewItem.PREVIEW)
 	_view_menu.id_pressed.connect(func(id: int) -> void: run_view_item(id as ViewItem))
 	_menu_bar.add_child(_view_menu)
 	_canvas_area.grid.pixel_grid = true
@@ -1198,28 +1237,43 @@ func _report(problem: String) -> void:
 		_error_dialog.popup_centered()
 
 
+func _build_help_menu() -> void:
+	_help_menu.name = "Help"
+	_help_menu.add_item("About PixelForge…", HelpItem.ABOUT)
+	_help_menu.id_pressed.connect(func(id: int) -> void: run_help_item(id as HelpItem))
+	_menu_bar.add_child(_help_menu)
+	_about_dialog.name = "About"
+	_about_dialog.title = "About PixelForge"
+	_about_dialog.dialog_text = about_text()
+	add_child(_about_dialog)
+
+
+func run_help_item(item: HelpItem) -> void:
+	match item:
+		HelpItem.ABOUT:
+			_about_dialog.popup_centered()
+
+
+## Name, version and what the app is built with.
+static func about_text() -> String:
+	var version: String = ProjectSettings.get_setting("application/config/version", "")
+	var godot: String = Engine.get_version_info().get("string", "")
+	return "PixelForge %s\n\nAn indexed-colour pixel-art editor with colour cycling.\n\nMade with Godot Engine %s." \
+		% [version, godot]
+
+
 func _sync_view_menu() -> void:
 	var grid: GridOverlay = _canvas_area.grid
 	_set_checked(_view_menu, ViewItem.ASPECT_CORRECTION, _canvas_area.is_aspect_correction())
 	_set_checked(_view_menu, ViewItem.PIXEL_GRID, grid.pixel_grid)
 	_set_checked(_view_menu, ViewItem.CELL_GRID, grid.cell_grid)
 	_set_checked(_view_menu, ViewItem.TILE_MODE, _session.tile_mode)
-	var known: int = CELL_SIZES.find(grid.cell_size)
-	for at: int in CELL_SIZES.size():
-		_set_checked(_cell_size_menu, at, at == known)
-	_set_checked(_cell_size_menu, CELL_CUSTOM, known < 0)
+	_set_checked(_view_menu, ViewItem.PREVIEW, _preview.visible)
+	_sync_quick_actions()
 
 
 static func _set_checked(menu: PopupMenu, id: int, on: bool) -> void:
 	menu.set_item_checked(menu.get_item_index(id), on)
-
-
-func _on_cell_size_id(id: int) -> void:
-	if id == CELL_CUSTOM:
-		_cell_size_dialog.set_size_choice(_canvas_area.grid.cell_size)
-		_cell_size_dialog.popup_centered()
-	else:
-		set_cell_size(CELL_SIZES[id])
 
 
 func _on_resize_requested(new_size: Vector2i, anchor: Vector2i) -> void:
@@ -1235,8 +1289,15 @@ func _on_document_changed() -> void:
 		_shown_document.dirty_changed.disconnect(_on_dirty_changed)
 	_shown_document = _session.document
 	_shown_document.dirty_changed.connect(_on_dirty_changed)
+	if _shown_stack != null and _shown_stack.changed.is_connected(_sync_quick_actions):
+		_shown_stack.changed.disconnect(_sync_quick_actions)
+	_shown_stack = _session.undo_stack
+	_shown_stack.changed.connect(_sync_quick_actions)
+	_sync_quick_actions()
 	_export_name = ""
 	_canvas_area.set_document(_shown_document)
+	_preview.set_document(_shown_document)
+	_status_bar.show_zoom(_canvas_area.layout.zoom)
 	_update_selection_outline()
 	# Each document starts its cycling from time 0.
 	_clock.rewind()

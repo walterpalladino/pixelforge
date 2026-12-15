@@ -16,7 +16,7 @@ func _init(settings: BrushSettings) -> void:
 func get_options() -> Array[ToolOption]:
 	var options: Array[ToolOption] = [
 		ToolOption.number("Size", brush, &"size", Brush.MIN_SIZE, Brush.MAX_SIZE, "px"),
-		ToolOption.choice("Shape", brush, &"shape", PencilTool.SHAPE_NAMES),
+		ToolOption.choice("Shape", brush, &"shape", PencilTool.SHAPE_NAMES, PencilTool.SHAPE_ICONS),
 		ToolOption.choice("Style", brush, &"style", PencilTool.STYLE_NAMES),
 		ToolOption.number("Density", brush, &"density", 0, 100, "%"),
 		ToolOption.choice("Colours", brush, &"colors", BrushSettings.COLOR_NAMES),

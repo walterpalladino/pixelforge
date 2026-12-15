@@ -8,6 +8,7 @@ extends StrokeTool
 const SHAPE_NAMES: PackedStringArray = ["Square", "Round", "Diamond", "Custom"]
 ## For brushes that cannot be custom (the Eraser's).
 const BUILTIN_SHAPE_NAMES: PackedStringArray = ["Square", "Round", "Diamond"]
+const SHAPE_ICONS: PackedStringArray = ["shape_square", "shape_round", "shape_diamond", "shape_custom"]
 const STYLE_NAMES: PackedStringArray = ["Solid", "Checker", "Bayer 2×2", "Bayer 4×4", "Spray"]
 
 var brush: BrushSettings = null
@@ -26,7 +27,7 @@ func _init(settings: BrushSettings) -> void:
 func get_options() -> Array[ToolOption]:
 	var options: Array[ToolOption] = [
 		ToolOption.number("Size", brush, &"size", Brush.MIN_SIZE, Brush.MAX_SIZE, "px"),
-		ToolOption.choice("Shape", brush, &"shape", SHAPE_NAMES),
+		ToolOption.choice("Shape", brush, &"shape", SHAPE_NAMES, SHAPE_ICONS),
 		ToolOption.choice("Style", brush, &"style", STYLE_NAMES),
 		ToolOption.number("Density", brush, &"density", 0, 100, "%"),
 		ToolOption.toggle("Pixel-perfect", brush, &"pixel_perfect"),

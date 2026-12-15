@@ -15,6 +15,8 @@ signal problem(text: String)
 ## Short, to fit the dock; the tooltip spells them out.
 const DIRECTION_NAMES: PackedStringArray = ["Fwd", "Rev", "Ping"]
 const MODE_NAMES: PackedStringArray = ["Step", "Smooth"]
+const DIRECTION_ICONS: PackedStringArray = ["dir_forward", "dir_reverse", "dir_ping_pong"]
+const MODE_ICONS: PackedStringArray = ["mode_step", "mode_smooth"]
 const INDEX_WIDTH: float = 52.0
 const SPEED_WIDTH: float = 64.0
 
@@ -56,6 +58,7 @@ func _init() -> void:
 	scroll.add_child(_rows)
 	_add.name = "Add"
 	_add.text = "Add range"
+	_add.icon = AppTheme.icon(&"range_add")
 	_add.tooltip_text = "Add a range from the primary to the secondary index"
 	_add.focus_mode = Control.FOCUS_NONE
 	_add.pressed.connect(func() -> void: _report(_session.add_range()))
@@ -152,11 +155,12 @@ func _make_row(at: int) -> Control:
 		index.tooltip_text = "First index" if field == "Start" else "Last index"
 		index.value_changed.connect(func(_value: float) -> void: _edit(at))
 		first.add_child(index)
-	var overlap: Label = Label.new()
+	var overlap: Button = Button.new()
 	overlap.name = "Overlap"
-	overlap.text = "!"
+	overlap.icon = AppTheme.icon(&"warning")
+	overlap.flat = true
+	overlap.focus_mode = Control.FOCUS_NONE
 	overlap.tooltip_text = "An earlier range covers some of these indices: it wins there."
-	overlap.mouse_filter = Control.MOUSE_FILTER_STOP
 	first.add_child(overlap)
 	var spacer: Control = Control.new()
 	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -175,8 +179,8 @@ func _make_row(at: int) -> Control:
 	speed.tooltip_text = "Steps per second: one step moves every colour one slot"
 	speed.value_changed.connect(func(_value: float) -> void: _edit(at))
 	second.add_child(speed)
-	second.add_child(_options("Direction", DIRECTION_NAMES, "Which way the colours move: forward (up the range), reverse, or ping-pong (up and back)", at))
-	second.add_child(_options("Mode", MODE_NAMES, "Step: one slot per step. Smooth: blends between steps.", at))
+	second.add_child(_options("Direction", DIRECTION_NAMES, DIRECTION_ICONS, "Which way the colours move: forward (up the range), reverse, or ping-pong (up and back)", at))
+	second.add_child(_options("Mode", MODE_NAMES, MODE_ICONS, "Step: one slot per step. Smooth: blends between steps.", at))
 	_icon_button(second, "Up", &"layer_up", "Move the range earlier (earlier ranges win overlaps)",
 		func() -> void: _report(_session.move_range(at, at - 1)))
 	_icon_button(second, "Down", &"layer_down", "Move the range later",
@@ -195,7 +199,7 @@ func _fill_row(at: int, cycle: CycleRange, is_shadowed: bool, count: int) -> voi
 	var end: SpinBox = get_control(at, "End") as SpinBox
 	end.max_value = maxi(palette_top, cycle.end_index)
 	end.set_value_no_signal(cycle.end_index)
-	(get_control(at, "Overlap") as Label).visible = is_shadowed
+	get_control(at, "Overlap").visible = is_shadowed
 	(get_control(at, "Speed") as SpinBox).set_value_no_signal(cycle.speed)
 	(get_control(at, "Direction") as OptionButton).select(cycle.direction)
 	(get_control(at, "Mode") as OptionButton).select(cycle.mode)
@@ -217,7 +221,8 @@ func _edit(at: int) -> void:
 	refresh()
 
 
-func _options(option_name: String, names: PackedStringArray, tip: String, at: int) -> OptionButton:
+func _options(option_name: String, names: PackedStringArray, icons: PackedStringArray, tip: String,
+		at: int) -> OptionButton:
 	var options: OptionButton = OptionButton.new()
 	options.name = option_name
 	options.tooltip_text = tip
@@ -228,7 +233,8 @@ func _options(option_name: String, names: PackedStringArray, tip: String, at: in
 	options.fit_to_longest_item = false
 	options.custom_minimum_size = Vector2(40.0, 0.0)
 	for index: int in names.size():
-		options.add_item(names[index], index)
+		options.add_icon_item(AppTheme.icon(StringName(icons[index])), names[index], index)
+	AppTheme.tint_item_icons(options)
 	options.item_selected.connect(func(_index: int) -> void: _edit(at))
 	return options
 

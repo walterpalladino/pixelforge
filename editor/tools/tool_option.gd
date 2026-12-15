@@ -15,8 +15,10 @@ var property: StringName = &""
 var min_value: int = 0
 var max_value: int = 100
 var suffix: String = ""
-## For CHOICE: one name per value, from 0.
+## For CHOICE: one name per value, from 0, and optionally one icon id per value
+## (assets/icons/ui/<id>.png).
 var choices: PackedStringArray = PackedStringArray()
+var icons: PackedStringArray = PackedStringArray()
 
 
 static func number(option_label: String, owner: Object, name: StringName, low: int, high: int,
@@ -32,13 +34,15 @@ static func number(option_label: String, owner: Object, name: StringName, low: i
 	return option
 
 
-static func choice(option_label: String, owner: Object, name: StringName, names: PackedStringArray) -> ToolOption:
+static func choice(option_label: String, owner: Object, name: StringName, names: PackedStringArray,
+		icon_ids: PackedStringArray = PackedStringArray()) -> ToolOption:
 	var option: ToolOption = ToolOption.new()
 	option.label = option_label
 	option.kind = Kind.CHOICE
 	option.target = owner
 	option.property = name
 	option.choices = names
+	option.icons = icon_ids
 	return option
 
 

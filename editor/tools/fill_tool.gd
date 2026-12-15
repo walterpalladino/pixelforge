@@ -16,6 +16,7 @@ enum Style { SOLID, CHECKER, BAYER_2, BAYER_4, LINEAR_GRADIENT, RADIAL_GRADIENT 
 const STYLE_NAMES: PackedStringArray = ["Solid", "Checker", "Bayer 2×2", "Bayer 4×4", "Linear gradient",
 	"Radial gradient"]
 const REGION_NAMES: PackedStringArray = ["Contiguous", "Global"]
+const REGION_ICONS: PackedStringArray = ["region_contiguous", "region_global"]
 ## In document pixels.
 const MIN_GRADIENT_LENGTH: float = 2.0
 
@@ -50,7 +51,7 @@ func get_options() -> Array[ToolOption]:
 	var options: Array[ToolOption] = [
 		ToolOption.choice("Style", self, &"style", STYLE_NAMES),
 		ToolOption.number("Density", self, &"density", 0, 100, "%"),
-		ToolOption.choice("Region", self, &"region", REGION_NAMES),
+		ToolOption.choice("Region", self, &"region", REGION_NAMES, REGION_ICONS),
 		ToolOption.number("Tolerance", self, &"tolerance", 0, 255),
 	]
 	return options

@@ -1,0 +1,115 @@
+class_name StatusBar
+extends PanelContainer
+## The line at the bottom of the window (M6-03): the pixel under the pointer, the
+## palette index there (the top visible layer's, as the eyedropper picks it) with
+## that entry's colour, the zoom, and the selection's size.
+
+const SWATCH: Vector2 = Vector2(12.0, 12.0)
+const GAP: int = 16
+
+var _session: EditorSession = null
+var _cursor: Label = Label.new()
+var _index: Label = Label.new()
+var _swatch: ColorRect = ColorRect.new()
+var _color: Label = Label.new()
+var _zoom: Label = Label.new()
+var _selection: Label = Label.new()
+var _pixel: Vector2i = Vector2i(-1, -1)
+var _inside: bool = false
+
+
+func _init() -> void:
+	name = "StatusBar"
+	theme_type_variation = &"Strip"
+	var row: HBoxContainer = HBoxContainer.new()
+	row.add_theme_constant_override("separation", GAP)
+	add_child(row)
+	_cursor.name = "Cursor"
+	_cursor.custom_minimum_size = Vector2(90.0, 0.0)
+	_cursor.tooltip_text = "Pixel under the pointer (x, y)"
+	row.add_child(_cursor)
+	var color_part: HBoxContainer = HBoxContainer.new()
+	color_part.add_theme_constant_override("separation", 4)
+	_index.name = "Index"
+	_index.custom_minimum_size = Vector2(80.0, 0.0)
+	_index.tooltip_text = "Palette index under the pointer, on the top visible layer"
+	color_part.add_child(_index)
+	_swatch.name = "Swatch"
+	_swatch.custom_minimum_size = SWATCH
+	_swatch.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	color_part.add_child(_swatch)
+	_color.name = "Color"
+	_color.custom_minimum_size = Vector2(70.0, 0.0)
+	_color.tooltip_text = "That entry's colour in the palette (red, green, blue)"
+	color_part.add_child(_color)
+	row.add_child(color_part)
+	var spacer: Control = Control.new()
+	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row.add_child(spacer)
+	_selection.name = "Selection"
+	_selection.tooltip_text = "Size of the selection"
+	row.add_child(_selection)
+	_zoom.name = "Zoom"
+	_zoom.tooltip_text = "Zoom"
+	row.add_child(_zoom)
+	for label: Label in [_cursor, _index, _color, _selection, _zoom]:
+		label.mouse_filter = Control.MOUSE_FILTER_PASS
+	show_cursor(Vector2i(-1, -1), false)
+
+
+func set_session(session: EditorSession) -> void:
+	_session = session
+	session.selection_changed.connect(show_selection)
+	session.document_changed.connect(_on_document_changed)
+	_on_document_changed()
+
+
+## The pointer moved over the canvas; `inside` is false off the picture.
+func show_cursor(pixel: Vector2i, inside: bool) -> void:
+	_pixel = pixel
+	_inside = inside
+	_cursor.text = "%d, %d" % [pixel.x, pixel.y] if inside else ""
+	_show_index()
+
+
+func show_zoom(zoom: int) -> void:
+	_zoom.text = "%d×" % zoom
+
+
+func show_selection() -> void:
+	var mask: SelectionMask = _session.outline_mask() if _session != null else null
+	if mask == null:
+		_selection.text = ""
+		return
+	var bounds: Rect2i = mask.bounds()
+	_selection.text = "Selection %d×%d" % [bounds.size.x, bounds.size.y]
+
+
+func _on_document_changed() -> void:
+	var document: Document = _session.document
+	if not document.layer_pixels_changed.is_connected(_on_pixels_changed):
+		document.layer_pixels_changed.connect(_on_pixels_changed)
+	if not document.palette_changed.is_connected(_show_index):
+		document.palette_changed.connect(_show_index)
+	show_selection()
+	_show_index()
+
+
+func _on_pixels_changed(_layer: Layer, _rect: Rect2i) -> void:
+	_show_index()
+
+
+func _show_index() -> void:
+	var index: int = -1
+	if _session != null and _inside:
+		index = EyedropperTool.index_at(_session.document, _pixel)
+	_swatch.visible = index >= 0
+	if index < 0:
+		_index.text = "Index -" if _inside else ""
+		_color.text = ""
+		return
+	var palette: Palette = _session.document.get_palette()
+	var color: Color = palette.get_color(index) if index < palette.size() else Color.BLACK
+	_index.text = "Index %d" % index
+	_swatch.color = color
+	_color.text = "%d %d %d" % [color.r8, color.g8, color.b8]

@@ -230,7 +230,7 @@ TweenVision (`../tweenvision`, MIT, same author, Godot 4.7, same static-typing r
 - [x] **M3-L1** App theme in code (port TweenVision's `ui/theme/app_theme.gd` pattern): light grey bars, black workspace, 1-px black outlines with light/dark bevel edges, square corners, no gradients, pixel UI font at whole-number scales; applied to the whole window and every dialog. No colours hard-coded outside the theme.
   - Done: `ui/theme/app_theme.gd` + `ui/theme/retro.tres` (ported from TweenVision, MIT), set on MainScreen so every dialog and menu inherits it; Retro default, Dark built from the same code. Flat 1-px outlines, no bevels yet. Hard-coded colours left on purpose: canvas overlays and the swatch/palette-grid markers, which sit over any colour and need fixed black-and-white contrast.
 - [x] **M3-L2** Pixel-art icons (own art, 1-bit, 16×16 drawn at whole-number scales) for the current tools (pencil, line, box, ellipse, fill, eraser, eyedropper) and for symmetry, tile mode, undo and the layer buttons; toolbox as two icon columns with tooltips; selected tool shown inverted.
-  - Done: `tools/make_icons.py` draws the art into `assets/icons/ui/` (tools 16×16; switches, layer buttons, symmetry, anchors, swap, move 12×10); `AppTheme.icon(id)` loads them. Undo and tile mode have no buttons yet (menu items only): their icons come with M6-04.
+  - Done: `tools/make_icons.py` draws the art into `assets/icons/ui/` (tools 16×16; switches, layer buttons, symmetry, anchors, swap, move 12×10); `AppTheme.icon(id)` loads them. Undo, redo and tile mode buttons came with M6-04.
 - [x] **M3-L3** Restyle the custom-drawn widgets to match: palette strip (1-px black gaps, primary/secondary pair), colour-pair swap button, layer rows and their V/L/A/C toggles, tool option rows, gradient guide and symmetry handles, brush cursor.
   - Done: palette strip with dark 1-px gaps and swap icon, layer rows (icon switches, active row uses the theme's selected look), symmetry options with icons. Gradient guide, symmetry handles and brush cursor keep their fixed high-contrast colours (they sit over artwork).
 - [x] **M3-L4** Restyle the menu bar and dialogs (New Document, Palette editor, Ramp, Palette from Image, resize, cell size): text menus with inverted highlight, outlined buttons, retro sliders and option buttons.
@@ -378,16 +378,20 @@ TweenVision (`../tweenvision`, MIT, same author, Godot 4.7, same static-typing r
 ## M6 — Polish & release
 
 ### UI shell (can start earlier; finalised here)
-- [ ] **M6-01** Main window layout: top menu bar (File, Edit, Image, Layer, Palette, Select, View, Help); left toolbox (two icon columns) + options; centre canvas; right layers + cycle editor + 1× preview; bottom palette strip + playback; status bar.
-- [ ] **M6-02** 1× preview window with aspect correction (always corrected).
-- [ ] **M6-03** Status bar: cursor x,y, index and RGB under cursor, zoom, selection size.
-- [ ] **M6-04** Icons for the tools and buttons added after the retro look (selection, custom brush, text, cycle editor, playback), in the M3-L2 style.
+- [x] **M6-01** Main window layout: top menu bar (File, Edit, Image, Layer, Palette, Select, View, Help); left toolbox (two icon columns) + options; centre canvas; right layers + cycle editor + 1× preview; bottom palette strip + playback; status bar.
+  - Done: Help menu with About PixelForge… (version from the project settings, Godot version); M6-16 adds the shortcuts list. The 1× preview sits at the bottom of the right dock (View > 1× Preview hides it); the status bar runs under the playback bar. The left dock scrolls, as the toolbox, quick actions and options no longer fit at small window heights.
+- [x] **M6-02** 1× preview window with aspect correction (always corrected).
+  - Done: `ui/preview_panel.gd` (PreviewPanel) shows the shown document at one picture pixel to one screen pixel (UI scale undone), always with true pixel shape. Too big for the dock (or past 120 px high): shrinks by whole steps, labelled 1/N×. Follows the cycle clock.
+- [x] **M6-03** Status bar: cursor x,y, index and RGB under cursor, zoom, selection size.
+  - Done: `ui/status_bar.gd` (StatusBar): "x, y", "Index N" with a swatch and "r g b" (top visible layer, active palette; updates on paint and palette edits), "Selection W×H" (outline bounds), zoom. Empty off the picture.
+- [x] **M6-04** Icons for the tools and buttons added after the retro look (selection, custom brush, text, cycle editor, playback), in the M3-L2 style.
+  - Done: new 12×10 icons for brush shapes (square, round, diamond, custom), fill regions (contiguous, global), cycle direction and mode, add range, overlap warning, centre axis, undo, redo and tile mode. `ToolOption.choice` takes icon ids; dropdown items are tinted by `AppTheme.tint_item_icons` (the highlighted item too). Undo, Redo and Tile Mode buttons under the toolbox ("QuickActions"), kept in step with the undo stack and the View menu. Tests: `tests/unit/test_ui_shell.gd`.
 
 ### Shortcuts & preferences
 - [ ] **M6-05** Action registry: every action has an id and a rebindable shortcut.
 - [ ] **M6-06** Shortcut editor with conflict detection; save to `user://`.
 - [ ] **M6-07** Preferences: UI scale 100–200%, theme (retro by default, D-06, or dark), optional pixel UI font, undo memory budget, autosave interval, grid colours.
-  - Started early (asked for): `ui/app_settings.gd` (`AppSettings`, `user://settings.json`, bad values give defaults; read only when the app runs, so tests keep the defaults) and Edit > Preferences… (`ui/dialogs/preferences_dialog.gd`) with the trackpad scroll speed, 10–300 % of `CanvasArea.PAN_GESTURE_SPEED` (shown at once, saved on OK, Cancel goes back). The settings above go in the same place.
+  - Started early (asked for): `ui/app_settings.gd` (`AppSettings`, `user://settings.json`; a bad value gives the default for that value only; read only when the app runs, so tests keep the defaults) and Edit > Preferences… (`ui/dialogs/preferences_dialog.gd`): groups listed on the left (ItemList), the group's settings on the right under headings. Canvas: pixel grid colour; cell grid size (8×8, 4×8, 16×16 or custom width × height) and colour, moved here from the View menu, which keeps the Pixel Grid and Cell Grid switches (a note says when the cell grid is hidden). Input: trackpad / Magic Mouse scroll speed, 10–300 %. Changes show at once; OK saves, Cancel puts every setting back. Fits a 1280×720 window at 2× (tested). New groups and settings (UI scale, theme, font, undo budget, autosave) go in as further pages.
 - [ ] **M6-08** Dark theme as the alternative to the retro theme, built from the same theme code.
 
 ### Safety

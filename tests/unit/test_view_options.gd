@@ -100,8 +100,11 @@ func test_view_menu_toggles() -> void:
 	screen.run_view_item(MainScreen.ViewItem.TILE_MODE)
 	assert_bool(screen.session.tile_mode).is_true()
 	assert_bool(area.tile_mode).is_true()
-	screen.set_cell_size(Vector2i(4, 8))
-	assert_that(area.grid.cell_size).is_equal(Vector2i(4, 8))
+	# Cell grid size and colour are preferences now (test_preferences.gd).
+	var menu: PopupMenu = screen.find_child("View", true, false) as PopupMenu
+	for at: int in menu.item_count:
+		assert_str(menu.get_item_text(at)).not_contains("Cell Grid Size")
+		assert_str(menu.get_item_text(at)).not_contains("Cell Grid Colour")
 
 
 func test_image_menu_runs_canvas_operations() -> void:
