@@ -36,7 +36,7 @@ func _init(shown: Layer, palette: PaletteTexture) -> void:
 	expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_shader_material.shader = SHADER
-	set_palettes(palette.texture, palette.texture, 0.0)
+	set_palettes(palette.texture, palette.texture, 0)
 	clear_cycling()
 	_pixels.set_image(_layer.get_image())
 	_layer.pixels_changed.connect(_on_pixels_changed)
@@ -63,36 +63,36 @@ func flush() -> void:
 		_pixels.set_image(picture)
 
 
-## The palettes the shader mixes; `blend` 0 shows `current` only.
-func set_palettes(current: Texture2D, next: Texture2D, blend: float) -> void:
+## The palettes the shader mixes, by a whole weight: 0 shows `current` only,
+## CycleMath.WEIGHT_ONE `next` only.
+func set_palettes(current: Texture2D, next: Texture2D, weight: int) -> void:
 	_shader_material.set_shader_parameter("palette_a", current)
 	_shader_material.set_shader_parameter("palette_b", next)
-	_shader_material.set_shader_parameter("palette_blend", clampf(blend, 0.0, 1.0))
+	_shader_material.set_shader_parameter("palette_weight", clampi(weight, 0, CycleMath.WEIGHT_ONE))
 
 
-## Sets the cycling uniforms, one entry per range, at most eight (M3 computes them).
+## Sets the cycling uniforms, one entry per range, at most eight. `weights` are
+## the Smooth blends towards the next step, 0 to CycleMath.WEIGHT_ONE.
 func set_cycling(starts: PackedInt32Array, ends: PackedInt32Array, offsets: PackedInt32Array,
-		next_offsets: PackedInt32Array, fractions: PackedFloat32Array) -> void:
+		next_offsets: PackedInt32Array, weights: PackedInt32Array) -> void:
 	var count: int = mini(MAX_RANGES, starts.size())
 	_shader_material.set_shader_parameter("range_count", count)
 	_shader_material.set_shader_parameter("range_start", _padded_ints(starts))
 	_shader_material.set_shader_parameter("range_end", _padded_ints(ends))
 	_shader_material.set_shader_parameter("range_offset", _padded_ints(offsets))
 	_shader_material.set_shader_parameter("range_next_offset", _padded_ints(next_offsets))
-	var padded: PackedFloat32Array = fractions.duplicate()
-	padded.resize(MAX_RANGES)
-	_shader_material.set_shader_parameter("range_frac", padded)
+	_shader_material.set_shader_parameter("range_weight", _padded_ints(weights))
 
 
 ## Sets the cycling uniforms from CycleMath.
 func show_cycling(uniforms: CycleMath.Uniforms) -> void:
-	set_cycling(uniforms.starts, uniforms.ends, uniforms.offsets, uniforms.next_offsets, uniforms.fractions)
+	set_cycling(uniforms.starts, uniforms.ends, uniforms.offsets, uniforms.next_offsets, uniforms.weights)
 
 
 ## No cycling: every index shows its own colour.
 func clear_cycling() -> void:
 	set_cycling(PackedInt32Array(), PackedInt32Array(), PackedInt32Array(), PackedInt32Array(),
-		PackedFloat32Array())
+		PackedInt32Array())
 
 
 ## Repeats the picture `count` × `count` times (3 in tile mode). Reference pictures

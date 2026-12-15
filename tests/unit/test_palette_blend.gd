@@ -102,14 +102,19 @@ func test_stop_editing_limits_and_copies() -> void:
 	assert_bool(blend.equals(copy)).is_true()
 
 
-func test_mixed_colors_match_the_shader_mix() -> void:
-	var day: Palette = _day()
+func test_the_blended_palette_mixes_in_whole_numbers() -> void:
+	var document: Document = Document.create(Vector2i(8, 8), _day())
 	var short: Palette = Palette.new(PackedColorArray([Color.WHITE, Color.WHITE]), "Short")
-	var shown: PaletteBlend.Sample = PaletteBlend.Sample.new(day, short, 0.25)
-	var colors: PackedColorArray = PaletteBlend.mixed_colors(shown, 4)
-	assert_that(colors[1]).is_equal(Color.RED.lerp(Color.WHITE, 0.25))
+	document.add_palette(short)
+	document.palette_blend.assign(_blend(document.get_palette(), short))
+	# 4.5 s: a quarter into the 2-second fade from Day to Short.
+	var colors: PackedColorArray = FrameCompositor.palette_at(document, 4.5)
+	assert_that(colors[1]).is_equal(CycleMath.mix_colors(Color.RED, Color.WHITE, 64))
 	# Past the shorter palette's end it mixes towards black, as the texture is.
-	assert_that(colors[3]).is_equal(Color.BLUE.lerp(Color.BLACK, 0.25))
+	assert_that(colors[3]).is_equal(CycleMath.mix_colors(Color.BLUE, Color.BLACK, 64))
+	assert_that(colors[200]).is_equal(Color.BLACK)
+	# Cycling off: the active palette alone.
+	assert_that(FrameCompositor.palette_at(document, 4.5, false)[1]).is_equal(Color.RED)
 
 
 func test_loop_length_counts_the_blend() -> void:
@@ -293,21 +298,21 @@ func test_the_canvas_mixes_the_two_palettes_at_the_clock_time() -> void:
 	var shader: ShaderMaterial = canvas.get_layer_views()[0].get_shader_material()
 	assert_object(shader.get_shader_parameter("palette_a")).is_same(canvas.get_texture_for(day).texture)
 	assert_object(shader.get_shader_parameter("palette_b")).is_same(canvas.get_texture_for(night).texture)
-	var factor: float = shader.get_shader_parameter("palette_blend")
-	assert_float(factor).is_equal_approx(0.5, 0.0001)
+	var weight: int = shader.get_shader_parameter("palette_weight")
+	assert_int(weight).is_equal(128)
 	# The night texture follows edits to the night palette.
 	night.set_color(0, Color.RED)
 	assert_that(canvas.get_texture_for(night).image.get_pixel(0, 0)).is_equal(Color.RED)
 	# Cycling off (Tab) shows the active palette alone.
 	canvas.set_cycling_enabled(false)
 	assert_object(shader.get_shader_parameter("palette_a")).is_same(canvas.palette_texture.texture)
-	factor = shader.get_shader_parameter("palette_blend")
-	assert_float(factor).is_equal(0.0)
+	weight = shader.get_shader_parameter("palette_weight")
+	assert_int(weight).is_equal(0)
 	canvas.set_cycling_enabled(true)
 	document.palette_blend.enabled = false
 	assert_object(canvas.get_shown_blend()).is_null()
-	factor = shader.get_shader_parameter("palette_blend")
-	assert_float(factor).is_equal(0.0)
+	weight = shader.get_shader_parameter("palette_weight")
+	assert_int(weight).is_equal(0)
 
 
 # The dialog ---------------------------------------------------------------------

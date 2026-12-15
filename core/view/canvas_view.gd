@@ -178,9 +178,10 @@ func _apply_cycling(view: LayerView) -> void:
 	view.show_cycling(CycleMath.uniforms_at(ranges, _cycle_time))
 	var shown: PaletteBlend.Sample = get_shown_blend()
 	if shown == null or not _textures.has(shown.from) or not _textures.has(shown.to):
-		view.set_palettes(_palette_texture.texture, _palette_texture.texture, 0.0)
+		view.set_palettes(_palette_texture.texture, _palette_texture.texture, 0)
 	else:
-		view.set_palettes(_textures[shown.from].texture, _textures[shown.to].texture, shown.factor)
+		view.set_palettes(_textures[shown.from].texture, _textures[shown.to].texture,
+			CycleMath.weight_of(shown.factor))
 
 
 func _on_layer_changed(layer: Layer) -> void:

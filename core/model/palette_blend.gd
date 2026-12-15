@@ -196,13 +196,3 @@ func equals(other: PaletteBlend) -> bool:
 			return false
 	return true
 
-
-## The colours on screen for a sample: `from` mixed towards `to`, entry by entry,
-## as the shader mixes them (entries past a palette's end are black, as on the GPU).
-static func mixed_colors(shown: Sample, size: int) -> PackedColorArray:
-	var colors: PackedColorArray = PackedColorArray()
-	for index: int in size:
-		var a: Color = shown.from.get_color(index) if index < shown.from.size() else Color.BLACK
-		var b: Color = shown.to.get_color(index) if index < shown.to.size() else Color.BLACK
-		colors.append(a.lerp(b, shown.factor))
-	return colors

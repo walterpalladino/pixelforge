@@ -49,7 +49,7 @@ func _check() -> void:
 	# Cycling on the bottom layer: indices 16..19 shifted by 1, so 16 shows 17's colour.
 	var view: LayerView = _canvas.get_layer_view(bottom)
 	view.set_cycling(PackedInt32Array([16]), PackedInt32Array([19]), PackedInt32Array([1]),
-		PackedInt32Array([1]), PackedFloat32Array([0.0]))
+		PackedInt32Array([1]), PackedInt32Array([0]))
 	shown = await _render()
 	for index: int in range(16, 24):
 		var source: int = 16 + (index - 16 + 1) % 4 if index <= 19 else index
@@ -57,9 +57,9 @@ func _check() -> void:
 
 	# Smooth: halfway between offset 0 and offset 1.
 	view.set_cycling(PackedInt32Array([16]), PackedInt32Array([19]), PackedInt32Array([0]),
-		PackedInt32Array([1]), PackedFloat32Array([0.5]))
+		PackedInt32Array([1]), PackedInt32Array([128]))
 	shown = await _render()
-	_expect(shown, 16, colors[16].lerp(colors[17], 0.5), "smooth index 16", 2)
+	_expect(shown, 16, CycleMath.mix_colors(colors[16], colors[17], 128), "smooth index 16", 0)
 
 	# Hiding the top layer shows the bottom layer's first row.
 	top.visible = false

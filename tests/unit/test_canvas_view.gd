@@ -79,7 +79,7 @@ func test_cycling_uniforms_default_to_none_and_pad_to_eight() -> void:
 	var count: int = shader_material.get_shader_parameter("range_count")
 	assert_int(count).is_equal(0)
 	view.set_cycling(PackedInt32Array([4]), PackedInt32Array([7]), PackedInt32Array([1]),
-		PackedInt32Array([2]), PackedFloat32Array([0.5]))
+		PackedInt32Array([2]), PackedInt32Array([128]))
 	count = shader_material.get_shader_parameter("range_count")
 	var starts: PackedInt32Array = shader_material.get_shader_parameter("range_start")
 	assert_int(count).is_equal(1)

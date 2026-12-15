@@ -129,7 +129,7 @@ func test_paused_and_scrubbed_frames_match_playback() -> void:
 	scrubbed.set_cycle_time(clock.time)
 	var a: ShaderMaterial = played.get_layer_views()[0].get_shader_material()
 	var b: ShaderMaterial = scrubbed.get_layer_views()[0].get_shader_material()
-	for uniform: String in ["range_count", "range_start", "range_end", "range_offset", "range_next_offset", "range_frac"]:
+	for uniform: String in ["range_count", "range_start", "range_end", "range_offset", "range_next_offset", "range_weight"]:
 		assert_that(a.get_shader_parameter(uniform)).override_failure_message(uniform) \
 			.is_equal(b.get_shader_parameter(uniform))
 

@@ -15,6 +15,9 @@ const FRAME_RATE: int = 60
 const MAX_LOOP_FRAMES: int = 600
 ## Absorbs float error at exact step boundaries (0.3 s × 10 steps/s is 2.9999…).
 const STEP_EPSILON: float = 0.000001
+## A whole blend weight: blends mix colours with a weight from 0 (the first colour)
+## to WEIGHT_ONE (the second), in whole numbers, on the GPU and the CPU alike.
+const WEIGHT_ONE: int = 256
 
 
 ## The uniforms for one layer at one time: one entry per range, in order.
@@ -26,6 +29,8 @@ class Uniforms:
 	var next_offsets: PackedInt32Array = PackedInt32Array()
 	## 0 for Step ranges.
 	var fractions: PackedFloat32Array = PackedFloat32Array()
+	## The fractions as whole weights (see weight_of()): what the shader gets.
+	var weights: PackedInt32Array = PackedInt32Array()
 
 	func count() -> int:
 		return starts.size()
@@ -89,6 +94,23 @@ static func fraction(cycle: CycleRange, t: float) -> float:
 	return clampf(position - floorf(position), 0.0, 1.0)
 
 
+## A blend fraction (0 to 1) as a whole weight from 0 to WEIGHT_ONE.
+static func weight_of(amount: float) -> int:
+	return clampi(roundi(amount * WEIGHT_ONE), 0, WEIGHT_ONE)
+
+
+## Two 8-bit channel values mixed by a whole weight, rounded to the nearest: the
+## formula the layer shader uses, so CPU and GPU agree to the last bit.
+static func mix_channel(a: int, b: int, weight: int) -> int:
+	return (a * (WEIGHT_ONE - weight) + b * weight + (WEIGHT_ONE >> 1)) >> 8
+
+
+## Two colours mixed channel by channel with mix_channel(); opaque.
+static func mix_colors(a: Color, b: Color, weight: int) -> Color:
+	return Color8(mix_channel(a.r8, b.r8, weight), mix_channel(a.g8, b.g8, weight),
+		mix_channel(a.b8, b.b8, weight))
+
+
 ## The uniforms for `ranges` (already resolved, see effective_ranges()) at `t`.
 static func uniforms_at(ranges: Array[CycleRange], t: float) -> Uniforms:
 	var result: Uniforms = Uniforms.new()
@@ -98,6 +120,7 @@ static func uniforms_at(ranges: Array[CycleRange], t: float) -> Uniforms:
 		result.offsets.append(compute_offset(cycle, t))
 		result.next_offsets.append(next_offset(cycle, t))
 		result.fractions.append(fraction(cycle, t))
+		result.weights.append(weight_of(fraction(cycle, t)))
 	return result
 
 

@@ -53,6 +53,7 @@ func test_smooth_ranges_pass_the_next_step_and_fraction() -> void:
 	assert_array(Array(uniforms.offsets)).is_equal([3])
 	assert_array(Array(uniforms.next_offsets)).is_equal([2])
 	assert_float(uniforms.fractions[0]).is_equal_approx(0.25, 0.0001)
+	assert_int(uniforms.weights[0]).is_equal(64)
 	var step: CycleRange = CycleRange.create(0, 3, 2.0, FORWARD, CycleRange.Mode.STEP)
 	assert_float(CycleMath.uniforms_at([step], 0.625).fractions[0]).is_equal(0.0)
 	assert_int(CycleMath.uniforms_at([step], 0.625).next_offsets[0]).is_equal(2)

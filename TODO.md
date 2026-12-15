@@ -243,7 +243,7 @@ TweenVision (`../tweenvision`, MIT, same author, Godot 4.7, same static-typing r
 - [x] **M3-08** Multiple named palettes per document (e.g. Day, Dusk, Night) on a blend timeline.
   - Done: `PaletteBlend` (core/model): looping stops, each holding its palette `hold` s then fading `fade` s into the next (last fades back to the first); max 16 stops. Document owns it (`palette_blend`, `blend_changed`, `set_palettes()`); removing a palette drops its stops. Saved in .pforge format 2 (`palette_blend`; MigrationChain upgrades v1, `tests/data/v1_two_palettes.pforge`). Moves and sorts that remap pixels reorder same-size sibling palettes too, so blended palettes stay aligned.
 - [x] **M3-09** `CycleClock` computes current/next palette + blend factor; shader mixes `palette_a`/`palette_b`.
-  - Done: `PaletteBlend.sample(t)` on the CycleClock time (no separate clock); CanvasView keeps one PaletteTexture per palette and sets `palette_a`/`palette_b`/`palette_blend` per layer. Cycling off (Tab) shows the active palette alone. `CycleMath.loop_length()` includes the blend period. `PaletteBlend.mixed_colors()` is the CPU mix for M3-16; note the GPU result can differ by 1/255 from `Color.lerp` at mid-fades (rounding): M3-16/M3-G must pick one rounding.
+  - Done: `PaletteBlend.sample(t)` on the CycleClock time (no separate clock); CanvasView keeps one PaletteTexture per palette and sets `palette_a`/`palette_b`/`palette_blend` per layer. Cycling off (Tab) shows the active palette alone. `CycleMath.loop_length()` includes the blend period. blending is now in whole numbers on GPU and CPU alike (see M3-16), so there is no rounding gap.
 - [x] **M3-10** Blend timeline editor UI.
   - Done: Palette > Palette Blend… dialog: palette list (pick active, add copy, delete, rename), on/off, stop rows (palette, hold, fade, up/down/delete), loop length, timeline bar (click to scrub), time slider, Play/Pause. Every edit is one undo step (`PaletteSetCommand`).
 
@@ -260,8 +260,10 @@ TweenVision (`../tweenvision`, MIT, same author, Godot 4.7, same static-typing r
   - Done: tools already wrote and picked raw indices; tested while cycling (pencil and eyedropper) and checked on screen that the canvas shows the cycled slot.
 
 ### CPU compositor
-- [ ] **M3-16** CPU export compositor: evaluates each layer's cycle offsets (and palette blend) at time `t`, composites visible non-Reference layers → RGBA or indexed image; must match the shader exactly.
-- [ ] **M3-17** Tests comparing compositor output to expected frames for each direction and mode.
+- [x] **M3-16** CPU export compositor: evaluates each layer's cycle offsets (and palette blend) at time `t`, composites visible non-Reference layers → RGBA or indexed image; must match the shader exactly.
+  - Done: `core/raster/frame_compositor.gd` (`palette_at`, `layer_colors`, `layer_indices`, `rgba_at`, `indexed_at`, `warnings`). To match exactly, all blending (Smooth steps and palette blend) is whole-number on both sides: weights 0–256 computed on the CPU (`CycleMath.weight_of`), colours mixed as `(a·(256−w) + b·w + 128) >> 8` (`CycleMath.mix_channel`) in the shader and the compositor; shader uniforms are now `palette_weight` and `range_weight[]`. Checked on the GPU: 40 frames with Smooth, ping-pong, document ranges and a palette blend, 20 480 pixels, 0 different; `tools/check_layer_shader.gd` passes with no tolerance. About 17 ms per 320×200 three-layer RGBA frame.
+- [x] **M3-17** Tests comparing compositor output to expected frames for each direction and mode.
+  - Done: `tests/unit/test_frame_compositor.gd`: hand-worked frames for Forward, Reverse, Ping-pong, Smooth; stacking, hidden/Reference layers, switches, document set, overlaps, blend with cycling, indexed frames and warnings.
 
 ### Gate M3
 - [ ] **M3-G** Pause and scrub show frames identical to playback at the same `t` (automated capture comparison of viewport vs compositor).
