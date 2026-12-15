@@ -248,11 +248,16 @@ TweenVision (`../tweenvision`, MIT, same author, Godot 4.7, same static-typing r
   - Done: Palette > Palette Blend… dialog: palette list (pick active, add copy, delete, rename), on/off, stop rows (palette, hold, fade, up/down/delete), loop length, timeline bar (click to scrub), time slider, Play/Pause. Every edit is one undo step (`PaletteSetCommand`).
 
 ### Editor UI
-- [ ] **M3-11** Cycle-range editor (right dock) for the selected layer and for the document set; add/remove (max 8), fields, mode, active; overlap flag.
-- [ ] **M3-12** Range brackets over the palette strip; drag bracket ends to edit.
-- [ ] **M3-13** Tab toggles cycling for the whole document; per-layer switch in the layers panel.
-- [ ] **M3-14** Playback controls (bottom): play, pause, step, scrub slider, current time / loop length.
-- [ ] **M3-15** Drawing while cycling: tools always write/pick raw indices (test with eyedropper).
+- [x] **M3-11** Cycle-range editor (right dock) for the selected layer and for the document set; add/remove (max 8), fields, mode, active; overlap flag.
+  - Done: `ui/cycle_range_panel.gd` under the layers in the right dock. Edits the set the active layer animates with (its own, or the document set with "Use document ranges"); two lines per range (on/off, number, start, end, overlap "!", delete / speed, direction, mode, move). Every edit is one undo step (`RangesCommand`, `CycleRangeSet.assign()`); Add spans primary to secondary.
+- [x] **M3-12** Range brackets over the palette strip; drag bracket ends to edit.
+  - Done: brackets (black with white core, grey when inactive) along the top of the swatches; grab the top part of a range's first or last swatch and drag. Live preview, one undo step on release (`preview_range_bounds()` / `commit_range_edit()`). Lower in a swatch still picks colours.
+- [x] **M3-13** Tab toggles cycling for the whole document; per-layer switch in the layers panel.
+  - Done: Tab toggles `CycleClock.enabled` (taken in `_input` so focus navigation does not eat it, except in text fields and dialogs); also a toggle on the playback bar. Per-layer switch already in the layer rows.
+- [x] **M3-14** Playback controls (bottom): play, pause, step, scrub slider, current time / loop length.
+  - Done: `ui/playback_bar.gd` below the palette strip: cycling switch, rewind, step back, play/pause, step on, scrub over one loop, "time / loop" (loop = LCM of ranges in use and the palette blend; tooltip carries the rounded/capped warning).
+- [x] **M3-15** Drawing while cycling: tools always write/pick raw indices (test with eyedropper).
+  - Done: tools already wrote and picked raw indices; tested while cycling (pencil and eyedropper) and checked on screen that the canvas shows the cycled slot.
 
 ### CPU compositor
 - [ ] **M3-16** CPU export compositor: evaluates each layer's cycle offsets (and palette blend) at time `t`, composites visible non-Reference layers → RGBA or indexed image; must match the shader exactly.

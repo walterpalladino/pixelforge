@@ -12,6 +12,8 @@ const OPEN: StringName = &"open"
 const SAVE: StringName = &"save"
 const SAVE_AS: StringName = &"save_as"
 const SWAP_COLORS: StringName = &"swap_colors"
+## Colour cycling on or off for the whole document (Tab).
+const TOGGLE_CYCLING: StringName = &"toggle_cycling"
 
 
 ## The action a key press asks for, or NONE. Tool keys are not included: the
@@ -38,6 +40,8 @@ static func action_for(event: InputEventKey) -> StringName:
 		return CANCEL
 	if event.keycode == KEY_X and is_plain(event):
 		return SWAP_COLORS
+	if event.keycode == KEY_TAB and is_plain(event):
+		return TOGGLE_CYCLING
 	return NONE
 
 

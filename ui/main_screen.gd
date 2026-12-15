@@ -47,6 +47,12 @@ var layers_panel: LayersPanel:
 var palette_editor: PaletteEditor:
 	get:
 		return _palette_editor
+var cycle_range_panel: CycleRangePanel:
+	get:
+		return _cycle_range_panel
+var playback_bar: PlaybackBar:
+	get:
+		return _playback_bar
 var blend_dialog: PaletteBlendDialog:
 	get:
 		return _blend_dialog
@@ -76,6 +82,8 @@ var _builtin_menu: PopupMenu = PopupMenu.new()
 var _palette_editor: PaletteEditor = PaletteEditor.new()
 var _ramp_editor: RampEditor = RampEditor.new()
 var _blend_dialog: PaletteBlendDialog = PaletteBlendDialog.new()
+var _cycle_range_panel: CycleRangePanel = CycleRangePanel.new()
+var _playback_bar: PlaybackBar = PlaybackBar.new()
 var _from_image_dialog: PaletteFromImageDialog = PaletteFromImageDialog.new()
 var _palette_strip: PaletteStrip = PaletteStrip.new()
 var _clock: CycleClock = CycleClock.new()
@@ -114,6 +122,20 @@ func _ready() -> void:
 	_update_title()
 
 
+## Tab would move the keyboard focus before _unhandled_key_input saw it: take it
+## here for the cycling switch, unless text is being typed.
+func _input(event: InputEvent) -> void:
+	var key: InputEventKey = event as InputEventKey
+	if key == null or Shortcuts.action_for(key) != Shortcuts.TOGGLE_CYCLING:
+		return
+	var focused: Control = get_viewport().gui_get_focus_owner()
+	# In text fields and dialogs Tab keeps its usual job.
+	if focused is LineEdit or focused is TextEdit or (focused != null and focused.get_window() != get_window()):
+		return
+	if handle_key(key):
+		get_viewport().set_input_as_handled()
+
+
 func _unhandled_key_input(event: InputEvent) -> void:
 	var key: InputEventKey = event as InputEventKey
 	if key != null and handle_key(key):
@@ -140,6 +162,8 @@ func handle_key(key: InputEventKey) -> bool:
 			run_file_item(FileItem.SAVE_AS)
 		Shortcuts.SWAP_COLORS:
 			_session.swap_colors()
+		Shortcuts.TOGGLE_CYCLING:
+			_clock.enabled = not _clock.enabled
 		_:
 			return Shortcuts.is_plain(key) and _session.tools.select_by_key(key.keycode)
 	return true
@@ -324,6 +348,9 @@ func _build() -> void:
 	body.add_child(_build_right_dock())
 	_palette_strip.set_session(_session)
 	column.add_child(_palette_strip)
+	_playback_bar.set_session(_session)
+	_playback_bar.set_clock(_clock)
+	column.add_child(_playback_bar)
 	_canvas_area.pointer_pressed.connect(_on_pointer_pressed)
 	_canvas_area.pointer_dragged.connect(_session.drag)
 	_canvas_area.pointer_released.connect(_on_pointer_released)
@@ -431,7 +458,15 @@ func _build_right_dock() -> Control:
 	_layers_panel.set_session(_session)
 	_layers_panel.problem.connect(_report)
 	_layers_panel.reference_requested.connect(run_layer_item.bind(LayerItem.REFERENCE))
-	dock.add_child(_layers_panel)
+	_layers_panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	var stack: VBoxContainer = VBoxContainer.new()
+	dock.add_child(stack)
+	stack.add_child(_layers_panel)
+	stack.add_child(HSeparator.new())
+	_cycle_range_panel.set_session(_session)
+	_cycle_range_panel.problem.connect(_report)
+	_cycle_range_panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	stack.add_child(_cycle_range_panel)
 	return dock
 
 

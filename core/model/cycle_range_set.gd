@@ -96,6 +96,20 @@ func is_shadowed(at: int) -> bool:
 	return false
 
 
+## Takes copies of another set's ranges, as one change (for undo).
+func assign(other: CycleRangeSet) -> void:
+	if equals(other):
+		return
+	for cycle: CycleRange in _ranges:
+		cycle.changed.disconnect(_on_range_changed)
+	_ranges.clear()
+	for cycle: CycleRange in other._ranges:
+		var copy: CycleRange = cycle.clone()
+		copy.changed.connect(_on_range_changed)
+		_ranges.append(copy)
+	changed.emit()
+
+
 ## A deep copy, with copies of every range.
 func clone() -> CycleRangeSet:
 	var copy: CycleRangeSet = CycleRangeSet.new()

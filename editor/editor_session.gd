@@ -42,6 +42,10 @@ var _brush: BrushSettings = BrushSettings.new()
 var _symmetry: Symmetry = Symmetry.new()
 ## The palette's colours before the colour edit being shown live, or empty.
 var _palette_edit_before: PackedColorArray = PackedColorArray()
+## The edited range set and a copy from before a live range edit (dragging a
+## bracket end), until commit_range_edit() makes it one undo step.
+var _range_edit_set: CycleRangeSet = null
+var _range_edit_before: CycleRangeSet = null
 
 
 func _init(edited: Document) -> void:
@@ -59,6 +63,8 @@ func _init(edited: Document) -> void:
 func set_document(edited: Document) -> void:
 	_tools.cancel()
 	_palette_edit_before = PackedColorArray()
+	_range_edit_set = null
+	_range_edit_before = null
 	if _document != null:
 		_document.layers_changed.disconnect(_on_layers_changed)
 		_document.size_changed.disconnect(_on_size_changed)
@@ -178,6 +184,7 @@ func set_active_layer(layer: Layer) -> bool:
 	if _document.index_of(layer) < 0:
 		return false
 	if layer != _active_layer:
+		commit_range_edit()
 		_active_layer = layer
 		active_layer_changed.emit(layer)
 	return true
@@ -200,6 +207,7 @@ func undo() -> bool:
 	if _tools.is_busy():
 		return false
 	commit_palette_edit()
+	commit_range_edit()
 	var command: Command = _undo_stack.undo()
 	if command is LayersCommand:
 		set_active_layer((command as LayersCommand).active_before)
@@ -211,6 +219,7 @@ func redo() -> bool:
 	if _tools.is_busy():
 		return false
 	commit_palette_edit()
+	commit_range_edit()
 	var command: Command = _undo_stack.redo()
 	if command is LayersCommand:
 		set_active_layer((command as LayersCommand).active_after)
@@ -594,6 +603,116 @@ func replace_palette(chosen: Palette, what: String) -> String:
 func set_palette_locked(on: bool) -> void:
 	commit_palette_edit()
 	_document.get_palette().locked = on
+
+
+# Cycle ranges ----------------------------------------------------------------
+# Edits go to the set the active layer animates with: the document's set when the
+# layer uses it, else the layer's own. Each edit is one undo step.
+
+const PROBLEM_RANGES_FULL: String = "A set holds at most 8 cycle ranges."
+
+
+## The range set the editor shows and edits: the active layer's, or the
+## document's when the layer uses it (or there is no layer).
+func edited_ranges() -> CycleRangeSet:
+	if _active_layer == null or _active_layer.use_document_ranges:
+		return _document.cycle_ranges
+	return _active_layer.cycle_ranges
+
+
+## Whether the edited set is the document's.
+func edits_document_ranges() -> bool:
+	return edited_ranges() == _document.cycle_ranges
+
+
+## Adds a range over the primary to the secondary index (at least two entries).
+func add_range() -> String:
+	var ranges: CycleRangeSet = edited_ranges()
+	if ranges.is_full():
+		return PROBLEM_RANGES_FULL
+	var low: int = mini(_document.primary_index, _document.secondary_index)
+	var high: int = maxi(_document.primary_index, _document.secondary_index)
+	if high == low:
+		high = mini(low + 3, _document.get_palette().size() - 1)
+		low = maxi(0, mini(low, high - 1))
+	var after: CycleRangeSet = ranges.clone()
+	after.add(CycleRange.create(low, high))
+	return _push_ranges(ranges, after, "Add Cycle Range")
+
+
+func remove_range(at: int) -> String:
+	var ranges: CycleRangeSet = edited_ranges()
+	var after: CycleRangeSet = ranges.clone()
+	if after.remove(at) == null:
+		return "There is no range %d." % (at + 1)
+	return _push_ranges(ranges, after, "Delete Cycle Range")
+
+
+func move_range(from: int, to: int) -> String:
+	var ranges: CycleRangeSet = edited_ranges()
+	var after: CycleRangeSet = ranges.clone()
+	if not after.move(from, to):
+		return "There is no range to move there."
+	return _push_ranges(ranges, after, "Move Cycle Range")
+
+
+## Gives range `at` the bounds, speed, direction, mode and switch of `edited`.
+func set_range(at: int, edited: CycleRange) -> String:
+	var ranges: CycleRangeSet = edited_ranges()
+	if at < 0 or at >= ranges.count():
+		return "There is no range %d." % (at + 1)
+	var after: CycleRangeSet = ranges.clone()
+	var target: CycleRange = after.get_range(at)
+	target.set_bounds(edited.start_index, edited.end_index)
+	target.speed = edited.speed
+	target.direction = edited.direction
+	target.mode = edited.mode
+	target.active = edited.active
+	return _push_ranges(ranges, after, "Edit Cycle Range")
+
+
+## Moves a range's ends at once, without an undo step yet: for dragging bracket
+## ends. commit_range_edit() makes the undo step.
+func preview_range_bounds(at: int, start: int, end: int) -> String:
+	var ranges: CycleRangeSet = edited_ranges()
+	if at < 0 or at >= ranges.count():
+		return "There is no range %d." % (at + 1)
+	if _range_edit_set != ranges:
+		commit_range_edit()
+		_range_edit_set = ranges
+		_range_edit_before = ranges.clone()
+	ranges.get_range(at).set_bounds(start, end)
+	return ""
+
+
+## Turns the live range edits since the last commit into one undo step.
+func commit_range_edit() -> void:
+	if _range_edit_set == null:
+		return
+	var command: RangesCommand = RangesCommand.new(_range_edit_set, _range_edit_set, "Edit Cycle Range",
+		_range_edit_before)
+	_range_edit_set = null
+	_range_edit_before = null
+	if command.changes_anything():
+		_undo_stack.record(command)
+
+
+## Switches the active layer between its own ranges and the document's. A layer
+## setting, like the other layer switches: not an undo step.
+func set_layer_uses_document_ranges(on: bool) -> String:
+	if _active_layer == null:
+		return PROBLEM_NO_LAYER
+	commit_range_edit()
+	_active_layer.use_document_ranges = on
+	return ""
+
+
+func _push_ranges(ranges: CycleRangeSet, after: CycleRangeSet, what: String) -> String:
+	commit_range_edit()
+	var command: RangesCommand = RangesCommand.new(ranges, after, what)
+	if command.changes_anything():
+		_undo_stack.push(command)
+	return ""
 
 
 # Palette set and blend (time of day) ------------------------------------------

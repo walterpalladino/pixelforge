@@ -40,13 +40,33 @@ func _init() -> void:
 	row.add_child(VSeparator.new())
 	_swatches.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_swatches.picked.connect(_on_picked)
+	_swatches.bracket_dragged.connect(_on_bracket_dragged)
+	_swatches.bracket_released.connect(func() -> void: _session.commit_range_edit())
 	row.add_child(_swatches)
 
 
 func set_session(session: EditorSession) -> void:
 	_session = session
 	session.document_changed.connect(_on_document_changed)
+	session.active_layer_changed.connect(func(_layer: Layer) -> void: _sync_ranges())
 	_on_document_changed()
+
+
+## Moves one end of range `range_at` in the edited set onto entry `index` (the
+## other end follows when they would cross). Live: the release makes the undo step.
+func drag_bracket(range_at: int, side: int, index: int) -> void:
+	var ranges: CycleRangeSet = _session.edited_ranges()
+	if range_at < 0 or range_at >= ranges.count():
+		return
+	var cycle: CycleRange = ranges.get_range(range_at)
+	if side == Swatches.START:
+		_session.preview_range_bounds(range_at, index, maxi(index, cycle.end_index))
+	else:
+		_session.preview_range_bounds(range_at, mini(index, cycle.start_index), index)
+
+
+func _on_bracket_dragged(range_at: int, side: int, index: int) -> void:
+	drag_bracket(range_at, side, index)
 
 
 ## Sets the primary (left button) or secondary (right button) index.
@@ -69,10 +89,26 @@ func _on_document_changed() -> void:
 	if _document != null:
 		_document.palette_changed.disconnect(_sync)
 		_document.properties_changed.disconnect(_sync)
+		_document.ranges_changed.disconnect(_sync_ranges)
+		_document.layer_ranges_changed.disconnect(_on_layer_changed)
+		_document.layer_properties_changed.disconnect(_on_layer_changed)
 	_document = _session.document
 	_document.palette_changed.connect(_sync)
 	_document.properties_changed.connect(_sync)
+	_document.ranges_changed.connect(_sync_ranges)
+	_document.layer_ranges_changed.connect(_on_layer_changed)
+	_document.layer_properties_changed.connect(_on_layer_changed)
 	_sync()
+	_sync_ranges()
+
+
+## Brackets show the set the range editor edits.
+func _sync_ranges() -> void:
+	_swatches.ranges = _session.edited_ranges().get_ranges()
+
+
+func _on_layer_changed(_layer: Layer) -> void:
+	_sync_ranges()
 
 
 func _sync() -> void:
@@ -92,12 +128,21 @@ class Swatches:
 
 	## A swatch was clicked with the left or right button.
 	signal picked(index: int, button: MouseButton)
+	## A bracket end of range `range_at` (START or END) was dragged onto `index`.
+	signal bracket_dragged(range_at: int, side: int, index: int)
+	## The bracket drag ended.
+	signal bracket_released
 
 	const CELL: float = 16.0
 	const MIN_CELL: float = 8.0
 	const MAX_ROWS: int = 4
 	const PRIMARY_MARK: Color = Color.WHITE
 	const SECONDARY_MARK: Color = Color(1.0, 1.0, 1.0, 0.85)
+	const START: int = 0
+	const END: int = 1
+	## The top part of an end swatch that grabs the bracket end instead of picking.
+	const HANDLE_FRACTION: float = 0.45
+	const NO_HANDLE: Vector2i = Vector2i(-1, -1)
 
 	## The side of one swatch at the present width.
 	var cell: float = CELL
@@ -113,6 +158,13 @@ class Swatches:
 		set(value):
 			secondary = value
 			queue_redraw()
+	## The cycle ranges drawn as brackets over the swatches (the edited set).
+	var ranges: Array[CycleRange] = []:
+		set(value):
+			ranges = value
+			queue_redraw()
+
+	var _drag: Vector2i = NO_HANDLE
 
 	func _init() -> void:
 		name = "Swatches"
@@ -138,12 +190,52 @@ class Swatches:
 		var index: int = floori(point.y / cell) * columns() + column
 		return index if index < palette.size() else -1
 
+	## The bracket end under a point as (range, START or END), or NO_HANDLE: the
+	## top part of a range's first or last swatch. Where one swatch is both, its
+	## left half is the start and its right half the end.
+	func handle_at(point: Vector2) -> Vector2i:
+		var index: int = index_at(point)
+		if index < 0:
+			return NO_HANDLE
+		var rect: Rect2 = cell_rect(index)
+		if point.y - rect.position.y > cell * HANDLE_FRACTION:
+			return NO_HANDLE
+		var right_half: bool = point.x - rect.position.x >= cell / 2.0
+		for at: int in ranges.size():
+			var cycle: CycleRange = ranges[at]
+			if index == cycle.end_index and (index != cycle.start_index or right_half):
+				return Vector2i(at, END)
+			if index == cycle.start_index:
+				return Vector2i(at, START)
+		return NO_HANDLE
+
+	func is_dragging_bracket() -> bool:
+		return _drag != NO_HANDLE
+
 	func _gui_input(event: InputEvent) -> void:
 		var click: InputEventMouseButton = event as InputEventMouseButton
-		if click == null or not click.pressed:
+		var motion: InputEventMouseMotion = event as InputEventMouseMotion
+		if motion != null and _drag != NO_HANDLE:
+			var over: int = index_at(motion.position.clamp(Vector2.ZERO, size - Vector2.ONE))
+			if over >= 0:
+				bracket_dragged.emit(_drag.x, _drag.y, over)
+			accept_event()
+			return
+		if click == null:
+			return
+		if not click.pressed:
+			if click.button_index == MOUSE_BUTTON_LEFT and _drag != NO_HANDLE:
+				_drag = NO_HANDLE
+				bracket_released.emit()
+				accept_event()
 			return
 		if click.button_index != MOUSE_BUTTON_LEFT and click.button_index != MOUSE_BUTTON_RIGHT:
 			return
+		if click.button_index == MOUSE_BUTTON_LEFT:
+			_drag = handle_at(click.position)
+			if _drag != NO_HANDLE:
+				accept_event()
+				return
 		var index: int = index_at(click.position)
 		if index >= 0:
 			picked.emit(index, click.button_index)
@@ -176,6 +268,29 @@ class Swatches:
 		var first: Rect2 = cell_rect(primary)
 		draw_rect(first.grow(-1.5), Color.BLACK, false, 3.0)
 		draw_rect(first.grow(-1.5), PRIMARY_MARK, false, 1.0)
+		for cycle: CycleRange in ranges:
+			_draw_bracket(cycle)
+
+	## A bar along the top of the range's swatches with a tick down at each end:
+	## black with a white core, readable over any colour; dimmed when inactive.
+	func _draw_bracket(cycle: CycleRange) -> void:
+		var last: int = mini(cycle.end_index, palette.size() - 1)
+		if cycle.start_index > last:
+			return
+		var core: Color = Color.WHITE if cycle.active else Color(0.6, 0.6, 0.6)
+		var tick: float = floorf(cell * HANDLE_FRACTION)
+		for index: int in range(cycle.start_index, last + 1):
+			var rect: Rect2 = cell_rect(index)
+			draw_rect(Rect2(rect.position, Vector2(rect.size.x, 3.0)), Color.BLACK)
+			draw_rect(Rect2(rect.position + Vector2(0.0, 1.0), Vector2(rect.size.x, 1.0)), core)
+		var start: Rect2 = cell_rect(cycle.start_index)
+		draw_rect(Rect2(start.position, Vector2(3.0, tick)), Color.BLACK)
+		draw_rect(Rect2(start.position + Vector2(1.0, 1.0), Vector2(1.0, tick - 2.0)), core)
+		if last == cycle.end_index:
+			var end: Rect2 = cell_rect(last)
+			var x: float = end.end.x - 3.0
+			draw_rect(Rect2(Vector2(x, end.position.y), Vector2(3.0, tick)), Color.BLACK)
+			draw_rect(Rect2(Vector2(x + 1.0, end.position.y + 1.0), Vector2(1.0, tick - 2.0)), core)
 
 	## Picks the swatch size and asks for the height the rows need at the
 	## present width. Runs on every resize; before the first layout (no width
