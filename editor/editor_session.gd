@@ -56,10 +56,15 @@ var floating: FloatingSelection:
 var text_editing: TextEditing:
 	get:
 		return _text
-## What the last open() warned about: damaged parts, missing fonts.
+## What the last open() or import_picture() warned about: damaged parts, missing
+## fonts, colours changed.
 var open_warnings: PackedStringArray:
 	get:
 		return _open_warnings
+## What the last export could not keep (transparency, Smooth cycling, …).
+var export_warnings: PackedStringArray:
+	get:
+		return _export_warnings
 
 var _document: Document = null
 var _undo_stack: UndoStack = null
@@ -73,6 +78,7 @@ var _float: FloatingSelection = null
 var _text: TextEditing = null
 var _text_tool: TextTool = TextTool.new()
 var _open_warnings: PackedStringArray = PackedStringArray()
+var _export_warnings: PackedStringArray = PackedStringArray()
 ## The palette's colours before the colour edit being shown live, or empty.
 var _palette_edit_before: PackedColorArray = PackedColorArray()
 ## The edited range set and a copy from before a live range edit (dragging a
@@ -162,6 +168,71 @@ func open(path: String) -> String:
 	_open_warnings = result.warnings.duplicate()
 	_open_warnings.append_array(missing_font_warnings())
 	return ""
+
+
+## Imports a picture file (PNG, GIF, ILBM, BMP, PCX, JPG, WebP, TGA) as a new,
+## untitled document; see PictureImport. Returns what went wrong, or an empty
+## string; on failure the current document stays. `open_warnings` then holds what
+## changed on the way in.
+func import_picture(path: String, all_frames: bool = false) -> String:
+	var outcome: PictureImport.Outcome = PictureImport.read(path, all_frames)
+	if not outcome.error.is_empty():
+		return outcome.error
+	set_document(outcome.document)
+	_open_warnings = PackedStringArray(outcome.warnings)
+	return ""
+
+
+# Export: see PictureExport. Each returns what went wrong, or an empty string;
+# `export_warnings` then holds what the file could not keep. Transparent pixels
+# that a format cannot keep take the document's background index.
+
+## An indexed picture (PNG, GIF, ILBM, BMP or PCX by extension) of the frame at
+## `t`. ILBM keeps the cycle ranges when `cycling` and the layers allow it (see
+## ilbm_problems()).
+func export_picture(path: String, t: float, cycling: bool = true) -> String:
+	_settle_for_export()
+	return _finish_export(PictureExport.write_picture(_document, path, t, _document.background_index, cycling))
+
+
+## The frame at `t` as an RGBA PNG.
+func export_rgba_png(path: String, t: float) -> String:
+	_settle_for_export()
+	return _finish_export(PictureExport.write_rgba_png(_document, path, t))
+
+
+## One RGBA PNG per Pixel and Text layer, named after `path`.
+func export_layer_pngs(path: String, t: float) -> String:
+	_settle_for_export()
+	return _finish_export(PictureExport.write_layer_pngs(_document, path, t))
+
+
+## The cycling loop as an animated GIF.
+func export_animated_gif(path: String) -> String:
+	_settle_for_export()
+	return _finish_export(PictureExport.write_animated_gif(_document, path, _document.background_index))
+
+
+## The cycling loop as a PNG sprite strip or grid, with a JSON file beside it.
+func export_sprite_sheet(path: String, grid: bool) -> String:
+	_settle_for_export()
+	return _finish_export(PictureExport.write_sprite_sheet(_document, path, grid))
+
+
+## Why an ILBM cannot keep the document's cycling; empty when it can.
+func ilbm_problems() -> PackedStringArray:
+	return PictureExport.ilbm_cycling(_document).problems
+
+
+func _settle_for_export() -> void:
+	_tools.cancel()
+	commit_float()
+	commit_text()
+
+
+func _finish_export(outcome: PictureExport.Outcome) -> String:
+	_export_warnings = PackedStringArray(outcome.warnings)
+	return outcome.error
 
 
 ## Saves to a .pforge file and makes the document clean. Returns what went wrong,

@@ -2,7 +2,7 @@ class_name MainScreen
 extends Control
 ## The editor's one window: a menu bar over the left dock (toolbox and tool
 ## options), the canvas area and the right dock (layers). Menus: File (New, Open,
-## Save, Save As), Edit (undo, clipboard, selection fill), Image (canvas
+## Save, Save As, Import, the exports), Edit (undo, clipboard, selection fill), Image (canvas
 ## operations), Layer (layer operations), Palette (the palette editor), Select
 ## (selection and floating selection) and View (aspect correction, grids, tile mode).
 
@@ -19,8 +19,14 @@ const LEFT_DOCK_WIDTH: float = 210.0
 const RIGHT_DOCK_WIDTH: float = 250.0
 ## Pictures a Reference layer can show.
 const IMAGE_FILTER: String = "*.png, *.jpg, *.jpeg, *.webp, *.bmp, *.tga ; Images"
+const EXPORT_TITLES: Dictionary[FileItem, String] = {
+	FileItem.EXPORT: "Export Picture", FileItem.EXPORT_RGBA: "Export Truecolour PNG",
+	FileItem.EXPORT_LAYERS: "Export Layers as PNG", FileItem.EXPORT_ANIMATED_GIF: "Export Animated GIF",
+	FileItem.EXPORT_SPRITE_STRIP: "Export Sprite Strip", FileItem.EXPORT_SPRITE_GRID: "Export Sprite Grid",
+}
 
-enum FileItem { NEW, OPEN, SAVE, SAVE_AS }
+enum FileItem { NEW, OPEN, SAVE, SAVE_AS, IMPORT, EXPORT, EXPORT_RGBA, EXPORT_LAYERS, EXPORT_ANIMATED_GIF,
+	EXPORT_SPRITE_STRIP, EXPORT_SPRITE_GRID }
 enum ImageItem { RESIZE, FLIP_HORIZONTAL, FLIP_VERTICAL, ROTATE_CLOCKWISE, ROTATE_COUNTERCLOCKWISE, CROP }
 enum EditItem { UNDO, REDO, CUT, COPY, PASTE, DELETE, FILL, REPLACE_INDEX }
 enum BrushItem { MAKE, FLIP_HORIZONTAL, FLIP_VERTICAL, ROTATE_CLOCKWISE, ROTATE_COUNTERCLOCKWISE, DOUBLE, HALVE,
@@ -102,6 +108,18 @@ var _file_menu: PopupMenu = PopupMenu.new()
 var _new_dialog: NewDocumentDialog = NewDocumentDialog.new()
 var _open_dialog: FileDialog = FileDialog.new()
 var _save_dialog: FileDialog = FileDialog.new()
+var _import_dialog: FileDialog = FileDialog.new()
+var _export_dialog: FileDialog = FileDialog.new()
+## Which export the export dialog is for.
+var _export_kind: FileItem = FileItem.EXPORT
+## Asks whether to import every frame of an animated GIF.
+var _frames_dialog: ConfirmationDialog = ConfirmationDialog.new()
+var _pending_import: String = ""
+## Asks what to do when an ILBM cannot keep the document's cycling.
+var _ilbm_dialog: ConfirmationDialog = ConfirmationDialog.new()
+var _pending_export: String = ""
+## The name exports start from: the imported picture's, else the document's.
+var _export_name: String = ""
 var _error_dialog: AcceptDialog = AcceptDialog.new()
 var _discard_dialog: ConfirmationDialog = ConfirmationDialog.new()
 var _image_menu: PopupMenu = PopupMenu.new()
@@ -265,6 +283,93 @@ func run_file_item(item: FileItem) -> void:
 			var path: String = _session.document.file_path
 			_save_dialog.current_path = path if not path.is_empty() else UNTITLED + "." + DocumentFile.EXTENSION
 			_save_dialog.popup_centered_ratio(0.6)
+		FileItem.IMPORT:
+			_confirm_discard(_import_dialog.popup_centered_ratio.bind(0.6))
+		_:
+			_export_kind = item
+			_export_dialog.title = EXPORT_TITLES[item]
+			_export_dialog.filters = PictureFile.EXPORT_FILTERS if item == FileItem.EXPORT \
+				else PackedStringArray(["*.gif ; GIF"] if item == FileItem.EXPORT_ANIMATED_GIF else ["*.png ; PNG"])
+			_export_dialog.current_file = export_base_name() + export_extension(item)
+			_export_dialog.popup_centered_ratio(0.6)
+
+
+## The file name exports start from, without extension.
+func export_base_name() -> String:
+	if not _export_name.is_empty():
+		return _export_name
+	var path: String = _session.document.file_path
+	return path.get_file().get_basename() if not path.is_empty() else UNTITLED
+
+
+static func export_extension(item: FileItem) -> String:
+	return ".gif" if item == FileItem.EXPORT_ANIMATED_GIF else ".png"
+
+
+## Imports a picture as a new document; an animated GIF first asks whether to
+## take all its frames. Returns the problem reported, or "".
+func import_from(path: String) -> String:
+	var frames: int = PictureFile.frame_count(path)
+	if frames > 1 and is_inside_tree():
+		_pending_import = path
+		_frames_dialog.dialog_text = "This GIF has %d frames. Import every frame (each becomes a layer), " % frames \
+			+ "or only the first?"
+		_frames_dialog.popup_centered()
+		return ""
+	return finish_import(path, false)
+
+
+func finish_import(path: String, all_frames: bool) -> String:
+	var problem: String = _session.import_picture(path, all_frames)
+	if problem.is_empty():
+		_export_name = path.get_file().get_basename()
+		_report("\n\n".join(_session.open_warnings))
+	_report(problem)
+	return problem
+
+
+## Runs the export chosen in the File menu (`_export_kind`) to `path`, adding the
+## extension when it is missing. An ILBM that cannot keep the cycling asks first.
+## Returns the problem reported, or "".
+func export_to(path: String) -> String:
+	var t: float = _clock.time
+	var problem: String = ""
+	match _export_kind:
+		FileItem.EXPORT:
+			var full: String = path if PictureFile.format_for(path) >= 0 else path + ".png"
+			var problems: PackedStringArray = _session.ilbm_problems()
+			if PictureFile.format_for(full) == PictureFile.Format.ILBM and not problems.is_empty() and is_inside_tree():
+				_pending_export = full
+				_ilbm_dialog.dialog_text = "\n".join(problems) + "\n\nSave the picture as it shows now, without " \
+					+ "cycling? An animated GIF can keep the cycling instead."
+				_ilbm_dialog.popup_centered()
+				return ""
+			problem = _session.export_picture(full, t)
+		FileItem.EXPORT_RGBA:
+			problem = _session.export_rgba_png(_with(path, ".png"), t)
+		FileItem.EXPORT_LAYERS:
+			problem = _session.export_layer_pngs(_with(path, ".png"), t)
+		FileItem.EXPORT_ANIMATED_GIF:
+			problem = _session.export_animated_gif(_with(path, ".gif"))
+		FileItem.EXPORT_SPRITE_STRIP, FileItem.EXPORT_SPRITE_GRID:
+			problem = _session.export_sprite_sheet(_with(path, ".png"), _export_kind == FileItem.EXPORT_SPRITE_GRID)
+	return _finish_export(problem)
+
+
+## Saves the ILBM waiting in `_pending_export` without its cycling.
+func export_without_cycling() -> String:
+	return _finish_export(_session.export_picture(_pending_export, _clock.time, false))
+
+
+func _finish_export(problem: String) -> String:
+	if problem.is_empty() and not _session.export_warnings.is_empty():
+		_report("The file was saved. It could not keep everything:\n\n" + "\n\n".join(_session.export_warnings))
+	_report(problem)
+	return problem
+
+
+static func _with(path: String, extension: String) -> String:
+	return path if path.to_lower().ends_with(extension) else path + extension
 
 
 func run_image_item(item: ImageItem) -> void:
@@ -504,6 +609,14 @@ func _build() -> void:
 	_file_menu.add_separator()
 	_file_menu.add_item("Save", FileItem.SAVE)
 	_file_menu.add_item("Save As…", FileItem.SAVE_AS)
+	_file_menu.add_separator()
+	_file_menu.add_item("Import Picture…", FileItem.IMPORT)
+	_file_menu.add_item("Export Picture…", FileItem.EXPORT)
+	_file_menu.add_item("Export Truecolour PNG…", FileItem.EXPORT_RGBA)
+	_file_menu.add_item("Export Layers as PNG…", FileItem.EXPORT_LAYERS)
+	_file_menu.add_item("Export Animated GIF…", FileItem.EXPORT_ANIMATED_GIF)
+	_file_menu.add_item("Export Sprite Strip…", FileItem.EXPORT_SPRITE_STRIP)
+	_file_menu.add_item("Export Sprite Grid…", FileItem.EXPORT_SPRITE_GRID)
 	_file_menu.id_pressed.connect(_on_file_menu_id)
 	_menu_bar.add_child(_file_menu)
 	_build_edit_menu()
@@ -617,6 +730,32 @@ func _build() -> void:
 	_font_dialog.filters = FontImport.FILTERS
 	_font_dialog.file_selected.connect(load_font_from)
 	add_child(_font_dialog)
+	for dialog: FileDialog in [_import_dialog, _export_dialog]:
+		dialog.access = FileDialog.ACCESS_FILESYSTEM
+		dialog.use_native_dialog = true
+		add_child(dialog)
+	_import_dialog.file_mode = FileDialog.FILE_MODE_OPEN_FILE
+	_import_dialog.title = "Import Picture"
+	_import_dialog.filters = PictureFile.IMPORT_FILTERS
+	_import_dialog.file_selected.connect(import_from)
+	_export_dialog.file_mode = FileDialog.FILE_MODE_SAVE_FILE
+	_export_dialog.file_selected.connect(export_to)
+	_frames_dialog.title = "Animated GIF"
+	_frames_dialog.ok_button_text = "All Frames"
+	_frames_dialog.add_button("First Frame Only", false, "first")
+	_frames_dialog.confirmed.connect(func() -> void: finish_import(_pending_import, true))
+	_frames_dialog.custom_action.connect(func(_action: StringName) -> void:
+		_frames_dialog.hide()
+		finish_import(_pending_import, false))
+	add_child(_frames_dialog)
+	_ilbm_dialog.title = "Colour Cycling"
+	_ilbm_dialog.ok_button_text = "Save Without Cycling"
+	_ilbm_dialog.add_button("Export Animated GIF…", false, "gif")
+	_ilbm_dialog.confirmed.connect(export_without_cycling)
+	_ilbm_dialog.custom_action.connect(func(_action: StringName) -> void:
+		_ilbm_dialog.hide()
+		run_file_item(FileItem.EXPORT_ANIMATED_GIF))
+	add_child(_ilbm_dialog)
 	_font_cell_dialog.title = "Font Cell Size"
 	_font_cell_dialog.size_chosen.connect(func(cell: Vector2i) -> void: finish_font_load(_pending_font, cell))
 	add_child(_font_cell_dialog)
@@ -969,6 +1108,7 @@ func _on_document_changed() -> void:
 		_shown_document.dirty_changed.disconnect(_on_dirty_changed)
 	_shown_document = _session.document
 	_shown_document.dirty_changed.connect(_on_dirty_changed)
+	_export_name = ""
 	_canvas_area.set_document(_shown_document)
 	_update_selection_outline()
 	# Each document starts its cycling from time 0.

@@ -322,17 +322,28 @@ TweenVision (`../tweenvision`, MIT, same author, Godot 4.7, same static-typing r
 ## M5 — Import & export
 
 ### Codecs (custom, unit-tested)
-- [ ] **M5-01** PNG indexed reader: parse chunks, `PLTE`, `tRNS`, keep palette order; zlib via `PackedByteArray.decompress` (DEFLATE).
-- [ ] **M5-02** PNG indexed writer: `PLTE` + `tRNS`, CRC32, zlib stream; test header meets PNG requirements.
-- [ ] **M5-03** PNG RGBA import (via `Image.load`, then quantize) and export flattened or per layer (`save_png`).
-- [ ] **M5-04** GIF LZW decoder: first frame or all frames.
-- [ ] **M5-05** GIF LZW encoder: static, and animated with cycling baked (frames from compositor, loop length + cap).
-- [ ] **M5-06** ILBM/IFF reader: `BMHD`, `CMAP`, `BODY` (ByteRun1), `CRNG` / `CCRT` → document ranges.
-- [ ] **M5-07** ILBM/IFF writer with `CRNG`; warn and offer to bake when layer ranges are incompatible.
-- [ ] **M5-08** BMP 8-bit reader/writer.
-- [ ] **M5-09** PCX 8-bit reader/writer (RLE).
-- [ ] **M5-10** JPG, WebP, TGA import via `Image.load` + quantize.
-- [ ] **M5-11** Sprite-sheet export: cycle frames as PNG strip or grid.
+- [x] **M5-01** PNG indexed reader: parse chunks, `PLTE`, `tRNS`, keep palette order; zlib via `PackedByteArray.decompress` (DEFLATE).
+  - Done: `core/io/png_codec.gd` (`PngCodec`). Bit depths 1/2/4/8, all five row filters, Adam7, CRC checked (damage in an optional chunk is skipped). `tRNS` under half opacity makes pixels transparent (partial alpha warns); fully transparent entries at the end of `PLTE` are dropped, so the writer's transparency entry does not grow the palette. Other colour types go to `Image.load_png_from_buffer` and come back as truecolour. Picture value: `IndexedPicture` (RG8 + colours + ranges + aspect + delay); results: `PictureContents`; dispatch by first bytes: `PictureFile`.
+- [x] **M5-02** PNG indexed writer: `PLTE` + `tRNS`, CRC32, zlib stream; test header meets PNG requirements.
+  - Done: smallest bit depth for the palette, filter 0, one IDAT via `compress(DEFLATE)`. Tests check chunk order and CRCs, the zlib header (CM 8, CINFO ≤ 7, FCHECK, no dictionary) and the Adler-32 against the rows, and that Godot's own loader reads the file the same.
+- [x] **M5-03** PNG RGBA import (via `Image.load`, then quantize) and export flattened or per layer (`save_png`).
+  - Done: import in `editor/picture_import.gd` (`PictureImport`): exact colours when ≤ 256, else median cut to 256 (`Quantizer`), nearest in OKLab; alpha < 128 transparent. Export: File > Export Truecolour PNG (`FrameCompositor.rgba_at`, Smooth exact) and Export Layers as PNG (`name_01_Layer.png`, every Pixel/Text layer, hidden ones too). Exports use the clock's current time. The import dialog (mode, dithering, new layer) stays M5-15.
+- [x] **M5-04** GIF LZW decoder: first frame or all frames.
+  - Done: `core/io/gif_codec.gd` (`GifCodec`). Frames composed as viewers show them (rectangles, transparent index, disposal 1–3, interlace); local tables merged into one palette (nearest colour past 256, with a warning). All frames become layers (first visible, max 32); File > Import asks All Frames / First Frame Only.
+- [x] **M5-05** GIF LZW encoder: static, and animated with cycling baked (frames from compositor, loop length + cap).
+  - Done: encoder ported from TweenVision, widened to code sizes 2–8. `PictureExport.write_animated_gif()`: frames at 60/s over `CycleMath.loop_length()` (cap 600 with warning), one GIF frame per change, delays in hundredths, changes under 2/100 s dropped. Only changed rows are stored unless a frame has transparency (then whole frames, disposal 2). A `PIXFORGE1.0` application block keeps the palette's real length. Checked against ImageMagick frame by frame. Gap: 600 frames of 320×200 take ~6 s with no progress shown (TweenVision's background export job is the pattern for later).
+- [x] **M5-06** ILBM/IFF reader: `BMHD`, `CMAP`, `BODY` (ByteRun1), `CRNG` / `CCRT` → document ranges.
+  - Done: `core/io/ilbm_codec.gd` (`IlbmCodec`) + `iff_form.gd` (ported). 1–8 planes, EHB, PBM (chunky DPaint files), mask plane or transparent colour, 4-bit `CMAP` widened unless BMHD flag `CMAPOK`; HAM and 24-bit refused. Ranges (speed = rate × 60 / 16384, to 0.01) fill the document set; imported layers use it. `xAspect:yAspect` → pixel aspect.
+- [x] **M5-07** ILBM/IFF writer with `CRNG`; warn and offer to bake when layer ranges are incompatible.
+  - Done: ByteRun1, planes for the palette, mask plane for transparency (no entry spent), `CMAP` at its real length, `CRNG` per range over the uncycled picture, aspect as the closest byte ratio. `PictureExport.ilbm_cycling()`: compatible when every visible layer uses the document ranges, or all have equal effective ranges; Ping-pong is refused. Otherwise File > Export asks: Save Without Cycling (picture at the current time) or Export Animated GIF. Verified with ffmpeg's ILBM decoder.
+- [x] **M5-08** BMP 8-bit reader/writer.
+  - Done: `core/io/bmp_codec.gd`. Reads 1/4/8-bit, RLE4/RLE8 (skipped pixels transparent), top-down, OS/2 headers; 16–32-bit go to Godot as truecolour. Writes 8-bit uncompressed with `biClrUsed` = palette length.
+- [x] **M5-09** PCX 8-bit reader/writer (RLE).
+  - Done: `core/io/pcx_codec.gd`. Reads 8-bit (VGA palette), 1/2/4-bit and 4-plane EGA (header palette), 24-bit as truecolour. Writes 8-bit RLE; the palette's real length goes in the header filler ("PF" + count at byte 74). Note: ImageMagick reads its own 1-bit PCX inverted; PixelForge follows the file's palette, as ffmpeg does.
+- [x] **M5-10** JPG, WebP, TGA import via `Image.load` + quantize.
+  - Done: `PictureFile.read_bytes()` loads them with Godot's loaders, then `PictureImport.quantized()` (see M5-03). Pictures under 8 × 8 sit in the corner of an 8 × 8 canvas (warning); over 1024 are refused.
+- [x] **M5-11** Sprite-sheet export: cycle frames as PNG strip or grid.
+  - Done: `PictureExport.write_sprite_sheet()`, File > Export Sprite Strip / Sprite Grid: RGBA frames over the loop, unchanged frames joined, grid about square, max 16384 px a side (error suggests the grid), plus `name.json` (frame rects, `duration_ms`, `loop_ms`).
 
 ### Quantizing & truecolour import
 - [ ] **M5-12** Nearest-colour mapping in OKLab.
