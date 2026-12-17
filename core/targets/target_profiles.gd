@@ -67,7 +67,10 @@ static func choice_of(document: Document) -> Choice:
 ## The profiles shipped with PixelForge, in the order the New dialog lists them:
 ## one line per machine, such as `ZxSpectrumProfile.new(),`.
 static func built_in() -> Array[TargetProfile]:
-	return []
+	var profiles: Array[TargetProfile] = [
+		ZxSpectrumProfile.new(),
+	]
+	return profiles
 
 
 static func _load() -> void:

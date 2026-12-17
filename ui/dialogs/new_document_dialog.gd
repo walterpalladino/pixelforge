@@ -98,8 +98,8 @@ func refresh_targets() -> void:
 				entry.profile = profile
 				entry.mode = mode
 				entry.screen = screen
-				var screen_name: String = " (%s)" % screen.name if mode.screens.size() > 1 else ""
-				_target_choice.add_item("%s%s — %d×%d" % [mode.name, screen_name, screen.size.x, screen.size.y],
+				# The machine too: the closed button shows only the item.
+				_target_choice.add_item("%s — %d×%d" % [profile.describe(mode, screen), screen.size.x, screen.size.y],
 					_targets.size())
 				_targets.append(entry)
 	var visible_row: bool = not _targets.is_empty()

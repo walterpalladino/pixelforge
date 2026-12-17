@@ -34,7 +34,7 @@ const EXPORT_TITLES: Dictionary[FileItem, String] = {
 
 enum FileItem { NEW, OPEN, SAVE, SAVE_AS, IMPORT, EXPORT, EXPORT_RGBA, EXPORT_LAYERS, EXPORT_ANIMATED_GIF,
 	EXPORT_SPRITE_STRIP, EXPORT_SPRITE_GRID, EXPORT_GODOT }
-enum ImageItem { RESIZE, FLIP_HORIZONTAL, FLIP_VERTICAL, ROTATE_CLOCKWISE, ROTATE_COUNTERCLOCKWISE, CROP, STRICT, FIX_CLASHES }
+enum ImageItem { RESIZE, FLIP_HORIZONTAL, FLIP_VERTICAL, ROTATE_CLOCKWISE, ROTATE_COUNTERCLOCKWISE, CROP, STRICT, FIX_CLASHES, TARGET }
 enum EditItem { UNDO, REDO, CUT, COPY, PASTE, DELETE, FILL, REPLACE_INDEX, PREFERENCES }
 enum BrushItem { MAKE, FLIP_HORIZONTAL, FLIP_VERTICAL, ROTATE_CLOCKWISE, ROTATE_COUNTERCLOCKWISE, DOUBLE, HALVE,
 	BUILTIN }
@@ -141,6 +141,8 @@ var _clashes_shown: bool = true
 ## View when the target has it.
 var _attribute_choice: StringName = &""
 var _attribute_menu: PopupMenu = PopupMenu.new()
+## Image > Target: None, then every screen of every machine.
+var _target_menu: PopupMenu = PopupMenu.new()
 var _manual_window: ManualWindow = null
 var _licenses_dialog: LicensesDialog = null
 var _shortcuts_window: ShortcutsWindow = ShortcutsWindow.new()
@@ -815,6 +817,34 @@ func show_clashes() -> void:
 	_sync_view_menu()
 
 
+## Makes the document follow a target (M7-06; an empty profile id for none) and
+## says what about it does not suit the target yet (palette, size).
+func choose_target(profile_id: StringName, mode_id: StringName, screen_id: StringName) -> void:
+	if profile_id.is_empty():
+		_session.clear_target()
+		return
+	var problem: String = _session.set_target(profile_id, mode_id, screen_id)
+	if problem.is_empty():
+		problem = "\n".join(TargetCheck.problems(_session.document))
+	_report(problem)
+
+
+func _fill_target_menu() -> void:
+	_target_menu.clear()
+	var document: Document = _session.document
+	_target_menu.add_radio_check_item("None")
+	_target_menu.set_item_metadata(0, "//")
+	_target_menu.set_item_checked(0, not document.has_target())
+	for profile: TargetProfile in TargetProfiles.all():
+		for mode: TargetMode in profile.modes:
+			for screen: TargetScreen in mode.screens:
+				_target_menu.add_radio_check_item("%s — %d×%d" % [profile.describe(mode, screen), screen.size.x, screen.size.y])
+				var at: int = _target_menu.item_count - 1
+				_target_menu.set_item_metadata(at, "%s/%s/%s" % [profile.id, mode.id, screen.id])
+				_target_menu.set_item_checked(at, document.target_profile == profile.id
+					and document.target_mode == mode.id and document.target_screen == screen.id)
+
+
 ## Shows the attribute view (M7-05) chosen last, or the target's first; hides it
 ## when shown.
 func toggle_attributes() -> void:
@@ -1428,6 +1458,11 @@ func _build_image_menu() -> void:
 	_image_menu.add_separator()
 	_menu_item(_image_menu, "Crop to Selection", ImageItem.CROP, &"crop", [], run_image_item.bind(ImageItem.CROP))
 	_image_menu.add_separator()
+	_target_menu.name = "Target"
+	_target_menu.index_pressed.connect(func(at: int) -> void:
+		var ids: PackedStringArray = str(_target_menu.get_item_metadata(at)).split("/")
+		choose_target(StringName(ids[0]), StringName(ids[1]), StringName(ids[2])))
+	_image_menu.add_submenu_node_item("Target", _target_menu, ImageItem.TARGET)
 	_menu_item(_image_menu, "Strict Mode", ImageItem.STRICT, &"strict_mode", [], run_image_item.bind(ImageItem.STRICT), false, true)
 	_menu_item(_image_menu, "Fix Clashes", ImageItem.FIX_CLASHES, &"fix_clashes", [], run_image_item.bind(ImageItem.FIX_CLASHES))
 	_menu_syncs[_image_menu] = _sync_image_menu
@@ -1440,6 +1475,7 @@ func _sync_image_menu() -> void:
 	_image_menu.set_item_disabled(_image_menu.get_item_index(ImageItem.CROP),
 		not _session.selection.has_selection() and not _session.is_floating())
 	_set_checked(_image_menu, ImageItem.STRICT, _session.strict)
+	_fill_target_menu()
 	_image_menu.set_item_disabled(_image_menu.get_item_index(ImageItem.STRICT), _session.target_choice() == null)
 	_image_menu.set_item_disabled(_image_menu.get_item_index(ImageItem.FIX_CLASHES), _session.clashes.count() == 0)
 

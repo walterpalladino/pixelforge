@@ -12,6 +12,7 @@ PixelForge draws pictures with a palette: every pixel holds a palette index, not
 - [Selections and brushes](#selections-and-brushes)
 - [Text](#text)
 - [Canvas and view](#canvas-and-view)
+- [Retro targets](#retro-targets)
 - [Files, import and export](#files-import-and-export)
 - [Preferences](#preferences)
 - [Saving and safety](#saving-and-safety)
@@ -146,6 +147,18 @@ Fonts loaded from files are kept inside the document, so it opens the same on an
 - View > **Tile Mode** repeats the picture around itself and wraps strokes at the edges, for seamless tiles.
 - View > **1x Preview** shows the picture at its real size in the right dock.
 - Image > **Resize Canvas...**, flip, rotate, and crop work on every layer at once.
+
+## Retro targets
+
+A *target* is a real machine's screen mode, with its limits. PixelForge knows the **ZX Spectrum**: a 256 x 192 screen in its 15 colours (entries 0-7 normal, 8-15 bright; black is in both halves), where each 8 x 8 cell may show 2 colours (ink and paper), both normal or both bright.
+
+- File > **New...**: choose a **Target** to make a document for it, with the machine's size and palette. Image > **Target** sets or clears the target of the open document; its canvas must already have the screen's size.
+- View > **Clash Overlay** outlines in red and white each cell that breaks the target's limits. With the pointer over it, the status bar says what is wrong.
+- Image > **Strict Mode** makes every tool skip pixels that would break a cell that is right. Cells already broken can still be painted, so you can mend them.
+- Image > **Fix Clashes** mends the broken cells (only those the selection touches, if there is one): each keeps the colours most of its pixels show and the rest take the nearest of them. One undo step.
+- View > **Attribute View** shows the picture as the machine keeps it: each cell's colours as bands, most used first. The status bar lists the colours of the cell under the pointer.
+
+Limits are checked on the picture as it is exported: shown layers only, Reference layers left out, clear pixels showing the background colour. Fixes are written to the layer that shows each pixel; locked and Text layers are left as they are.
 
 ## Files, import and export
 
