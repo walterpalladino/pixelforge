@@ -1,9 +1,10 @@
 class_name TargetExporter
 extends RefCounted
 ## A file format of the machine itself, such as the ZX Spectrum's .scr or C64
-## Koala: each profile extends this for its formats. It gets the picture as
-## exported (IndexedPicture: stacked indices and the palette) and returns the
-## file's bytes.
+## Koala: each profile extends this for its formats. Writing gets the picture as
+## exported with what the target keeps per cell (AttributePicture: the Spectrum's
+## ink, paper and FLASH) and returns the file's bytes. A format can also be read
+## (M7-09): File > Import Picture opens it as a document of its mode.
 
 var id: StringName
 ## As the export menu shows it ("Koala Painter").
@@ -26,11 +27,32 @@ func writes_mode(mode_id: StringName) -> bool:
 	return modes.is_empty() or modes.has(mode_id)
 
 
-## Why `picture` cannot be written in this format, for the user; empty when it can.
-func problems(_picture: IndexedPicture, _mode: TargetMode) -> PackedStringArray:
+## The file dialog filter ("*.scr ; ZX Spectrum screen").
+func filter() -> String:
+	return "*.%s ; %s" % [extension, name]
+
+
+## Why `shown` cannot be written in this format, for the user; empty when it can.
+func problems(_shown: AttributePicture, _mode: TargetMode) -> PackedStringArray:
 	return PackedStringArray()
 
 
 ## The file's bytes. Call only when problems() is empty.
-func write(_picture: IndexedPicture, _mode: TargetMode) -> PackedByteArray:
+func write(_shown: AttributePicture, _mode: TargetMode) -> PackedByteArray:
 	return PackedByteArray()
+
+
+## Whether this format can be read.
+func can_read() -> bool:
+	return false
+
+
+## Whether `bytes`, from a file with this extension (lower case, no dot), look
+## like this format.
+func recognizes(_bytes: PackedByteArray, _file_extension: String) -> bool:
+	return false
+
+
+## The picture in `bytes`, for a document of `profile`.
+func read(_bytes: PackedByteArray) -> TargetImport:
+	return TargetImport.failure("%s files cannot be read." % name)

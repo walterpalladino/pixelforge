@@ -4,8 +4,8 @@ extends TargetProfile
 ## of one ink and one paper colour and a shared BRIGHT bit (SpectrumCellRule), in
 ## the machine's 15 colours (the built-in "ZX Spectrum" palette, kept locked:
 ## entries 0-7 normal, 8-15 bright, bits G R B). FLASH (M7-07) swaps a cell's
-## colours every 16 frames. Its own attribute view comes in M7-08 and .scr files
-## in M7-09.
+## colours every 16 frames. Its attribute view, Ink & Paper, came in M7-08, and
+## .scr screen files (ScrFormat) in M7-09.
 
 const ID: StringName = &"zx_spectrum"
 const SCREEN_SIZE: Vector2i = Vector2i(256, 192)
@@ -30,3 +30,4 @@ func _init() -> void:
 	screen.flash = true
 	screen.flash_seconds = FLASH_FRAMES / FRAME_RATE
 	modes.append(screen)
+	exporters.append(ScrFormat.new())

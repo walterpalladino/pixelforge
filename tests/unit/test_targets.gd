@@ -200,14 +200,17 @@ func test_rules_check_the_picture_as_exported() -> void:
 
 func test_an_exporter_writes_its_mode() -> void:
 	var exporter: TargetExporter = _profile().exporters_for(&"cells")[0]
-	var picture: IndexedPicture = IndexedPicture.create(Vector2i(32, 16), PackedColorArray(TestTarget.FIXED))
-	picture.pixels.set_pixel(3, 2, IndexImage.encode(2, IndexImage.OPAQUE))
-	assert_array(Array(exporter.problems(picture, _profile().get_mode(&"cells")))).is_empty()
-	var bytes: PackedByteArray = exporter.write(picture, _profile().get_mode(&"cells"))
+	var picture: Image = IndexImage.create(Vector2i(32, 16))
+	picture.set_pixel(3, 2, IndexImage.encode(2, IndexImage.OPAQUE))
+	var shown: AttributePicture = AttributePicture.new(picture, 0)
+	assert_array(Array(exporter.problems(shown, _profile().get_mode(&"cells")))).is_empty()
+	var bytes: PackedByteArray = exporter.write(shown, _profile().get_mode(&"cells"))
 	assert_int(bytes.size()).is_equal(32 * 16)
 	assert_int(bytes[2 * 32 + 3]).is_equal(2)
-	var wrong: IndexedPicture = IndexedPicture.create(Vector2i(8, 8), PackedColorArray(TestTarget.FIXED))
+	var wrong: AttributePicture = AttributePicture.new(IndexImage.create(Vector2i(8, 8)), 0)
 	assert_str(exporter.problems(wrong, _profile().get_mode(&"cells"))[0]).contains("32×16")
+	assert_bool(exporter.can_read()).is_false()
+	assert_str(exporter.filter()).is_equal("*.raw ; Raw bytes")
 
 
 # Documents and files ---------------------------------------------------------------

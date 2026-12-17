@@ -62,7 +62,49 @@ class Outcome:
 
 
 static func read(path: String, all_frames: bool = false) -> Outcome:
-	return from_contents(PictureFile.read(path, all_frames), path.get_file().get_basename())
+	var title: String = path.get_file().get_basename()
+	var bytes: PackedByteArray = FileAccess.get_file_as_bytes(path)
+	var extension: String = path.get_extension().to_lower()
+	for profile: TargetProfile in TargetProfiles.all():
+		for format: TargetExporter in profile.exporters:
+			if not bytes.is_empty() and format.can_read() and format.recognizes(bytes, extension):
+				return from_target(format.read(bytes), profile, title)
+	return from_contents(PictureFile.read(path, all_frames), title)
+
+
+## A machine's own file (M7-09: a ZX Spectrum .scr) as a document of its mode:
+## its size, palette, target and per-cell attributes.
+static func from_target(read: TargetImport, profile: TargetProfile, title: String) -> Outcome:
+	var outcome: Outcome = Outcome.new()
+	if not read.is_ok():
+		outcome.error = read.error
+		return outcome
+	for warning: String in read.warnings:
+		outcome.warn(warning)
+	outcome.document = read.make_document(profile, title)
+	if outcome.document == null:
+		outcome.error = "%s has no such mode." % profile.name
+	return outcome
+
+
+## The import dialog's filters: every picture format, and the machines' own
+## formats that can be read.
+static func import_filters() -> PackedStringArray:
+	var extensions: PackedStringArray = PackedStringArray()
+	var own: PackedStringArray = PackedStringArray()
+	for profile: TargetProfile in TargetProfiles.all():
+		for format: TargetExporter in profile.exporters:
+			if format.can_read() and not extensions.has("*." + format.extension):
+				extensions.append("*." + format.extension)
+				own.append(format.filter())
+	var filters: PackedStringArray = PackedStringArray()
+	for filter: String in PictureFile.IMPORT_FILTERS:
+		var parts: PackedStringArray = filter.split(" ; ")
+		var patterns: PackedStringArray = PackedStringArray([parts[0]])
+		patterns.append_array(extensions)
+		filters.append(", ".join(patterns) + " ; " + parts[1])
+	filters.append_array(own)
+	return filters
 
 
 static func from_contents(contents: PictureContents, title: String) -> Outcome:

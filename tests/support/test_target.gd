@@ -65,13 +65,17 @@ class RawExporter:
 	func _init() -> void:
 		super(&"raw", "Raw bytes", "raw", [&"cells"] as Array[StringName])
 
-	func problems(picture: IndexedPicture, _mode: TargetMode) -> PackedStringArray:
-		if picture.size != Vector2i(32, 16):
+	func problems(shown: AttributePicture, _mode: TargetMode) -> PackedStringArray:
+		if shown.size != Vector2i(32, 16):
 			return PackedStringArray(["Raw pictures are 32×16."])
 		return PackedStringArray()
 
-	func write(picture: IndexedPicture, _mode: TargetMode) -> PackedByteArray:
-		return picture.indices()
+	func write(shown: AttributePicture, _mode: TargetMode) -> PackedByteArray:
+		var bytes: PackedByteArray = PackedByteArray()
+		for y: int in shown.size.y:
+			for x: int in shown.size.x:
+				bytes.append(shown.index_at(x, y))
+		return bytes
 
 
 func _init() -> void:

@@ -723,6 +723,35 @@ func export_picture(path: String, t: float, cycling: bool = true, fill_index: in
 	return _finish_export(PictureExport.write_picture(_document, path, t, _fill(fill_index), cycling, palette))
 
 
+## The formats of the document's target that write its mode (M7-09: the ZX
+## Spectrum's .scr); empty without a known target.
+func target_formats() -> Array[TargetExporter]:
+	var choice: TargetProfiles.Choice = target_choice()
+	if choice == null:
+		return []
+	return choice.profile.exporters_for(choice.mode.id)
+
+
+## Writes the picture as exported in the target's own format, chosen by the file's
+## extension (else the first). Refused while it breaks the target's limits.
+func export_target(path: String) -> String:
+	_settle_for_export()
+	_export_warnings = PackedStringArray()
+	var formats: Array[TargetExporter] = target_formats()
+	if formats.is_empty():
+		return "The document's target has no file format of its own."
+	var format: TargetExporter = formats[0]
+	for candidate: TargetExporter in formats:
+		if path.get_extension().to_lower() == candidate.extension:
+			format = candidate
+	var mode: TargetMode = target_choice().mode
+	var shown: AttributePicture = AttributePicture.of(_document, mode)
+	var problems: PackedStringArray = format.problems(shown, mode)
+	if not problems.is_empty():
+		return "\n".join(problems)
+	return PictureFile.save_bytes(format.write(shown, mode), path)
+
+
 ## The frame at `t` as an RGBA PNG.
 func export_rgba_png(path: String, t: float) -> String:
 	_settle_for_export()

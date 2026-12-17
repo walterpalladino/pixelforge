@@ -29,11 +29,11 @@ const EXPORT_TITLES: Dictionary[FileItem, String] = {
 	FileItem.EXPORT: "Export Picture", FileItem.EXPORT_RGBA: "Export Truecolour PNG",
 	FileItem.EXPORT_LAYERS: "Export Layers as PNG", FileItem.EXPORT_ANIMATED_GIF: "Export Animated GIF",
 	FileItem.EXPORT_SPRITE_STRIP: "Export Sprite Strip", FileItem.EXPORT_SPRITE_GRID: "Export Sprite Grid",
-	FileItem.EXPORT_GODOT: "Export for Godot",
+	FileItem.EXPORT_GODOT: "Export for Godot", FileItem.EXPORT_TARGET: "Export for Target",
 }
 
 enum FileItem { NEW, OPEN, SAVE, SAVE_AS, IMPORT, EXPORT, EXPORT_RGBA, EXPORT_LAYERS, EXPORT_ANIMATED_GIF,
-	EXPORT_SPRITE_STRIP, EXPORT_SPRITE_GRID, EXPORT_GODOT }
+	EXPORT_SPRITE_STRIP, EXPORT_SPRITE_GRID, EXPORT_GODOT, EXPORT_TARGET }
 enum ImageItem { RESIZE, FLIP_HORIZONTAL, FLIP_VERTICAL, ROTATE_CLOCKWISE, ROTATE_COUNTERCLOCKWISE, CROP, STRICT, FIX_CLASHES, TARGET, SCALE, FLASH }
 enum EditItem { UNDO, REDO, CUT, COPY, PASTE, DELETE, FILL, REPLACE_INDEX, PREFERENCES }
 enum BrushItem { MAKE, FLIP_HORIZONTAL, FLIP_VERTICAL, ROTATE_CLOCKWISE, ROTATE_COUNTERCLOCKWISE, DOUBLE, HALVE,
@@ -484,8 +484,9 @@ func run_file_item(item: FileItem) -> void:
 		_:
 			_export_kind = item
 			_export_dialog.title = EXPORT_TITLES[item]
-			_export_dialog.filters = export_filters(item)
-			_export_dialog.current_file = export_base_name() + export_extension(item)
+			_export_dialog.filters = export_filters(item) if item != FileItem.EXPORT_TARGET else target_filters()
+			_export_dialog.current_file = export_base_name() + (export_extension(item)
+				if item != FileItem.EXPORT_TARGET else "." + _session.target_formats()[0].extension)
 			_export_dialog.popup_centered_ratio(0.6)
 
 
@@ -515,6 +516,19 @@ static func export_filters(item: FileItem) -> PackedStringArray:
 		FileItem.EXPORT_GODOT:
 			return PackedStringArray(["*.tscn ; Godot Scene"])
 	return PackedStringArray(["*.png ; PNG"])
+
+
+## The file dialog filters of the target's own formats (M7-09).
+func target_filters() -> PackedStringArray:
+	var filters: PackedStringArray = PackedStringArray()
+	for format: TargetExporter in _session.target_formats():
+		filters.append(format.filter())
+	return filters
+
+
+## File > Export for Target needs a target with a format of its own.
+func _sync_file_menu() -> void:
+	_file_menu.set_item_disabled(_file_menu.get_item_index(FileItem.EXPORT_TARGET), _session.target_formats().is_empty())
 
 
 ## Imports a picture as a new document; an animated GIF first asks whether to
@@ -610,6 +624,11 @@ func export_to(path: String) -> String:
 			problem = _session.export_sprite_sheet(_with(path, ".png"), _export_kind == FileItem.EXPORT_SPRITE_GRID)
 		FileItem.EXPORT_GODOT:
 			problem = _session.export_godot(_with(path, ".tscn"))
+		FileItem.EXPORT_TARGET:
+			var formats: Array[TargetExporter] = _session.target_formats()
+			var known: bool = formats.any(func(format: TargetExporter) -> bool:
+				return path.get_extension().to_lower() == format.extension)
+			problem = _session.export_target(path if known or formats.is_empty() else path + "." + formats[0].extension)
 	return _finish_export(problem)
 
 
@@ -1060,6 +1079,9 @@ func _build() -> void:
 	_menu_item(_file_menu, "Export Sprite Strip…", FileItem.EXPORT_SPRITE_STRIP, &"export_sprite_strip", [], run_file_item.bind(FileItem.EXPORT_SPRITE_STRIP))
 	_menu_item(_file_menu, "Export Sprite Grid…", FileItem.EXPORT_SPRITE_GRID, &"export_sprite_grid", [], run_file_item.bind(FileItem.EXPORT_SPRITE_GRID))
 	_menu_item(_file_menu, "Export for Godot…", FileItem.EXPORT_GODOT, &"export_godot", [], run_file_item.bind(FileItem.EXPORT_GODOT))
+	_menu_item(_file_menu, "Export for Target…", FileItem.EXPORT_TARGET, &"export_target", [], run_file_item.bind(FileItem.EXPORT_TARGET))
+	_menu_syncs[_file_menu] = _sync_file_menu
+	_file_menu.about_to_popup.connect(_sync_file_menu)
 	_file_menu.id_pressed.connect(_on_file_menu_id)
 	_menu_bar.add_child(_file_menu)
 	_build_edit_menu()
@@ -1224,7 +1246,7 @@ func _build() -> void:
 		add_child(dialog)
 	_import_dialog.file_mode = FileDialog.FILE_MODE_OPEN_FILE
 	_import_dialog.title = "Import Picture"
-	_import_dialog.filters = PictureFile.IMPORT_FILTERS
+	_import_dialog.filters = PictureImport.import_filters()
 	_import_dialog.file_selected.connect(import_from)
 	_export_dialog.file_mode = FileDialog.FILE_MODE_SAVE_FILE
 	_export_dialog.file_selected.connect(export_to)

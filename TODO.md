@@ -483,7 +483,12 @@ TweenVision (`../tweenvision`, MIT, same author, Godot 4.7, same static-typing r
     - .pforge format 6: "target" keeps "cell_width", "cell_height", "flags" and "colors" (hex). Fixture `tests/data/v5_flash.pforge`.
     - Tests: `tests/unit/test_attribute_editor.gd`; test_flash and test_attributes moved to the new API.
     - Not yet: conversion (Image > Target) does not store the ink and paper it chose; cells get them from the pixels (paper = most used).
-- [ ] **M7-09** `.scr` import/export (6,912 bytes: 6,144 bitmap + 768 attributes) + round-trip test.
+- [x] **M7-09** `.scr` import/export (6,912 bytes: 6,144 bitmap + 768 attributes) + round-trip test.
+    - `core/targets/zx_spectrum/scr_format.gd` (ScrFormat, the Spectrum profile's exporter): bitmap rows in the machine's order (`bitmap_address(y, column)`: thirds, then character-row line, then character row), bit 7 leftmost, 1 = ink; attributes FLASH, BRIGHT, paper, ink. Writing takes each cell's ink and paper from SpectrumAttributeView.attribute_of() (a cell with no ink: black, or white on black paper); reading sets the pixels and keeps every cell's ink, paper and FLASH (TargetCells), so a file comes back byte for byte (except the bitmap of cells whose ink and paper are the same colour). Refuses a picture that is not 256×192 or breaks the limits ("N cells break the Spectrum's limits: Image > Fix Clashes mends them.").
+    - `TargetExporter` now writes an `AttributePicture` (the picture as exported with the kept cells) instead of an IndexedPicture, gives its file filter(), and can read: can_read(), recognizes(bytes, extension), read(bytes) → `core/targets/target_import.gd` (TargetImport: mode, screen, pixels, cells, or an error; make_document(profile, title)).
+    - Import: `PictureImport.read()` tries every profile's readable formats first (by extension, so it stays in core/targets: io may not use targets); `PictureImport.import_filters()` adds their extensions to the import dialog. The document gets the mode's size, locked palette, target and cells, one layer named after the file, and is clean.
+    - Export: File > Export for Target… (`export_target`, greyed out unless the target has a format; the File menu now syncs like the others): `EditorSession.target_formats()` and `export_target(path)` (format by extension, else the first).
+    - Tests: `tests/unit/test_scr.gd` (row order, a hand-made screen, byte-for-byte round trips of random screens, a drawn picture out and back, refusals, the menu and filters).
 
 ### C64
 - [ ] **M7-10** Hires bitmap profile: 320×200, 8×8 cell 2 of 16 colours; Art Studio export (bitmap + screen RAM).

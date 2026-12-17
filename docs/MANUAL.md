@@ -162,6 +162,7 @@ A *target* is a real machine's screen mode, with its limits. PixelForge knows th
 - Image > **Fix Clashes** mends the broken cells (only those the selection touches, if there is one): each keeps the colours most of its pixels show and the rest take the nearest of them. One undo step.
 - View > **Attribute View** shows the picture as the machine keeps it. On the Spectrum, **Ink & Paper** (View > Choose Attribute View) draws each cell as its paper with its ink in a square in the middle (a checkerboard when the cell flashes); **Cell Colours** draws each cell's colours as bands, most used first. The status bar says the values of the cell under the pointer ("Ink 2, Paper 7, Bright 0, Flash 0"), as it does while the Attribute tool is chosen.
 - The **Attribute** tool (A) paints attributes onto whole cells, as Spectrum paint programs do: each cell you click or drag over takes the primary colour as its ink and the secondary as its paper (the right button swaps them), and the pixels keep their shape. Its options choose what it paints: Ink and Paper can be left out (paint only the paper, say), and Bright and Flash can be kept, turned off or turned on. Choosing a bright colour makes the cell bright, unless Bright is set. Alt-click picks a cell's ink and paper as the primary and secondary colours. A cell that broke the rules comes out right. One undo step per stroke.
+- File > **Export for Target...** writes a **.scr** screen (6,912 bytes: the bitmap and one attribute byte per cell), which emulators load as it is. Every cell must keep to the limits first (Image > **Fix Clashes**). File > **Import Picture...** opens a .scr as a Spectrum document, keeping every cell's ink, paper, BRIGHT and FLASH, so exporting it again gives the same file. (Only a cell whose ink and paper are the same colour loses its hidden pattern: no pixel can show it.)
 - PixelForge keeps each cell's ink and paper with the document, as the Spectrum does. The pixels say which colours a cell shows; the kept ink and paper say which of them is the ink, and keep the ink of a cell that is all paper (it shows when the cell flashes). A cell nobody has given an ink or paper takes the colour most of its pixels show as its paper.
 - Image > **Toggle Flash** makes the cells the selection touches **flash**, as the Spectrum's FLASH does: ink and paper swap every 0.32 seconds (16 frames at 50 Hz). Choose it again to stop them (when every touched cell already flashes); the Attribute tool can set FLASH too. The canvas flashes while colour cycling is on and follows the playback bar, so you can step through it; with cycling off, cells hold still. A cell of one colour flashes to its kept ink, and not at all until it has one. Flashing, ink and paper are kept in the document; flips and rotations take them along, while resizing and scaling clear them. One undo step.
 
@@ -171,7 +172,7 @@ Limits are checked on the picture as it is exported: shown layers only, Referenc
 
 **Documents** (`.pforge`) keep everything: layers, palettes, ranges, blending, text and embedded fonts.
 
-**File > Import Picture...** opens PNG, GIF, ILBM (IFF/LBM, with its colour cycling), BMP, PCX, JPG, WebP and TGA as a new document. A picture with more than 256 colours goes through a dialog that maps it to the current palette or makes a new one, with or without dithering, and shows the result before and after. An animated GIF can bring every frame as a layer.
+**File > Import Picture...** opens PNG, GIF, ILBM (IFF/LBM, with its colour cycling), BMP, PCX, JPG, WebP and TGA as a new document, and ZX Spectrum screens (.scr) as Spectrum documents (see [Retro targets](#retro-targets)). A picture with more than 256 colours goes through a dialog that maps it to the current palette or makes a new one, with or without dithering, and shows the result before and after. An animated GIF can bring every frame as a layer.
 
 | File > | Makes |
 | --- | --- |
@@ -181,6 +182,7 @@ Limits are checked on the picture as it is exported: shown layers only, Referenc
 | Export Animated GIF... | One full loop of cycling and blending |
 | Export Sprite Strip... and Sprite Grid... | The loop's frames in one PNG, plus a JSON file with their places and times |
 | Export for Godot... | A scene for the Godot engine that cycles in the game exactly as here |
+| Export for Target... | The picture in the target machine's own format: a ZX Spectrum .scr screen |
 
 Exports leave out hidden layers and Reference layers. When a format cannot keep something (Smooth cycling, palette blending, transparency in a full palette), PixelForge says so and offers a choice before writing.
 
