@@ -2,10 +2,15 @@ class_name StatusBar
 extends PanelContainer
 ## The line at the bottom of the window (M6-03): the pixel under the pointer, the
 ## palette index there (the top visible layer's, as the eyedropper picks it) with
-## that entry's colour, the zoom, and the selection's size.
+## that entry's colour, the zoom, and the selection's size. Its height stays the
+## same whatever it shows. It keeps clear of the window's rounded corners on macOS.
 
 const SWATCH: Vector2 = Vector2(12.0, 12.0)
 const GAP: int = 16
+## Space added inside the bar's own frame: at the sides, clear of the window's
+## rounded corners, and under the text, above the window's bottom edge.
+const SIDE_MARGIN: int = 10
+const BOTTOM_MARGIN: int = 2
 
 var _session: EditorSession = null
 var _cursor: Label = Label.new()
@@ -16,14 +21,21 @@ var _zoom: Label = Label.new()
 var _selection: Label = Label.new()
 var _pixel: Vector2i = Vector2i(-1, -1)
 var _inside: bool = false
+var _row: HBoxContainer = HBoxContainer.new()
 
 
 func _init() -> void:
 	name = "StatusBar"
 	theme_type_variation = &"Strip"
-	var row: HBoxContainer = HBoxContainer.new()
+	var margin: MarginContainer = MarginContainer.new()
+	margin.add_theme_constant_override("margin_left", SIDE_MARGIN)
+	margin.add_theme_constant_override("margin_right", SIDE_MARGIN)
+	margin.add_theme_constant_override("margin_bottom", BOTTOM_MARGIN)
+	add_child(margin)
+	var row: HBoxContainer = _row
+	row.name = "Row"
 	row.add_theme_constant_override("separation", GAP)
-	add_child(row)
+	margin.add_child(row)
 	_cursor.name = "Cursor"
 	_cursor.custom_minimum_size = Vector2(90.0, 0.0)
 	_cursor.tooltip_text = "Pixel under the pointer (x, y)"
@@ -55,6 +67,18 @@ func _init() -> void:
 	for label: Label in [_cursor, _index, _color, _selection, _zoom]:
 		label.mouse_filter = Control.MOUSE_FILTER_PASS
 	show_cursor(Vector2i(-1, -1), false)
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_THEME_CHANGED:
+		_fix_height()
+
+
+## As tall as the swatch or a line of text, whichever is taller, shown or not.
+func _fix_height() -> void:
+	var font: Font = get_theme_default_font()
+	var line: float = font.get_height(get_theme_default_font_size()) if font != null else 0.0
+	_row.custom_minimum_size = Vector2(0.0, maxf(SWATCH.y, ceilf(line)))
 
 
 func set_session(session: EditorSession) -> void:

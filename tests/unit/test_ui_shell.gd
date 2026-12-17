@@ -92,6 +92,41 @@ func test_status_bar_shows_pixel_index_and_colour() -> void:
 	assert_bool(swatch.visible).is_false()
 
 
+func test_status_bar_keeps_its_height() -> void:
+	var screen: MainScreen = _screen()
+	add_child(screen)
+	var bar: Control = screen.find_child("StatusBar", true, false) as Control
+	# Over a painted pixel the colour swatch shows; off the picture it does not.
+	screen.session.document.get_layer(0).set_pixel(3, 4, 5)
+	screen.canvas_area.cursor_moved.emit(Vector2i(3, 4), true)
+	assert_bool((bar.find_child("Swatch", true, false) as Control).visible).is_true()
+	var over: float = bar.get_combined_minimum_size().y
+	assert_float(over).is_greater_equal(StatusBar.SWATCH.y)
+	screen.canvas_area.cursor_moved.emit(Vector2i(-2, 4), false)
+	assert_float(bar.get_combined_minimum_size().y).is_equal(over)
+	# In either font.
+	AppSettings.pixel_font = false
+	screen.apply_settings()
+	over = bar.get_combined_minimum_size().y
+	screen.canvas_area.cursor_moved.emit(Vector2i(3, 4), true)
+	assert_float(bar.get_combined_minimum_size().y).is_equal(over)
+	AppSettings.reset()
+
+
+func test_status_bar_keeps_clear_of_rounded_window_corners() -> void:
+	var screen: MainScreen = _screen()
+	add_child(screen)
+	var bar: Control = screen.find_child("StatusBar", true, false) as Control
+	var row: Control = bar.find_child("Row", true, false) as Control
+	var margin: MarginContainer = row.get_parent() as MarginContainer
+	var extra: Vector2 = bar.get_combined_minimum_size() - row.get_combined_minimum_size()
+	# Clear of the corners at both sides, and more room under the text than over it.
+	assert_float(extra.x).is_greater_equal(2.0 * StatusBar.SIDE_MARGIN)
+	assert_int(margin.get_theme_constant(&"margin_left")).is_equal(StatusBar.SIDE_MARGIN)
+	assert_int(margin.get_theme_constant(&"margin_right")).is_equal(StatusBar.SIDE_MARGIN)
+	assert_int(margin.get_theme_constant(&"margin_bottom")).is_greater(margin.get_theme_constant(&"margin_top"))
+
+
 func test_status_bar_shows_zoom_and_selection_size() -> void:
 	var screen: MainScreen = _screen()
 	screen.canvas_area.zoom_changed.emit(3)
