@@ -512,7 +512,12 @@ TweenVision (`../tweenvision`, MIT, same author, Godot 4.7, same static-typing r
     - Tests: `tests/unit/test_c64_sprites.gd` (13): modes and sheets, limits, shared colours, fix, the strict judge against full checks over 400 random writes, the view and Attribute tool, conversion, reading 1.8 / V1 / V5 / hires, byte-for-byte round trips (1-64 sprites, both kinds), a drawn sheet out and back, refusals, menus.
     - Measured: a 320×200 picture to a 32-sprite multicolour sheet (ordered dither) 92 ms, no clashes; SpritePad export 12 ms (2,051 bytes).
     - To check in M7-14: opening the exports in SpritePad and showing the blocks on a C64 (emulator).
-- [ ] **M7-13** Screen RAM / colour RAM attribute view. (Mostly done: M7-11's Screen & Colour RAM view and M7-12's Sprite Colours view; left: deciding whether anything more is needed, such as showing the shared colours apart.)
+- [x] **M7-13** Screen RAM / colour RAM attribute view.
+    - Already there: M7-10's Screen RAM (hires), M7-11's Screen & Colour RAM (multicolour), M7-12's Sprite Colours.
+    - `CellSlotsView.part()`: a view of some of the slots (`presented`; fields and bands of those slots only, slots still worked out over all of them). Multicolour now lists Screen & Colour RAM, **Screen RAM** (Screen hi, Screen lo) and **Colour RAM**, then Cell Colours; the formats still write through the whole view.
+    - Moving colours: painting a slot a colour another slot of the cell holds moves it there with its pixels as they are, and the slots swap (`paint_slots()`: pixels whose colour the cell keeps stay; the others take their slot's new colour, or the first new colour no pixels show). Shared sprite slots are never swapped. Plans the colour RAM without redrawing; Koala writes each colour where it was put.
+    - `EditorSession.paint_view()` prefers the view shown when it can paint, so the Attribute tool paints the colour RAM with the primary colour in the Colour RAM view.
+    - Tests: `tests/unit/test_c64_ram_views.gd` (6).
 - [ ] **M7-14** Emulator round-trip verification procedure (documented).
 
 ### Amiga (third)

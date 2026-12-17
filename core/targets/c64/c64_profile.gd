@@ -9,7 +9,8 @@ extends TargetProfile
 ## - "Multicolour Bitmap" (M7-11): 160×200 double-wide pixels in 4×8 cells of
 ##   three free colours each (screen RAM high and low nibbles, colour RAM) beside
 ##   one background colour for the whole picture ($D021: the document's background
-##   colour). Koala Painter files (KoalaFormat).
+##   colour). Koala Painter files (KoalaFormat). Views (M7-13): Screen & Colour
+##   RAM, then each alone: Screen RAM (high and low nibbles) and Colour RAM.
 ## - "Hires Sprites" and "Multicolour Sprites" (M7-12): sheets of 1, 8, 32 or 64
 ##   sprites, 8 to a row, left to right then down. A hires sprite is 24×21 pixels
 ##   of one colour of its own; a multicolour sprite 12×21 double-wide pixels of one
@@ -59,8 +60,11 @@ func _init() -> void:
 	multicolor.rules.append(slots)
 	multicolor.attribute_cell = MULTICOLOR_CELL
 	multicolor.kept_colors = 3
-	multicolor.attribute_views.append(CellSlotsView.new(&"screen_colour_ram", "Screen & Colour RAM", MULTICOLOR_CELL,
-		PackedStringArray(["Screen hi", "Screen lo", "Colour RAM"])))
+	var both: CellSlotsView = CellSlotsView.new(&"screen_colour_ram", "Screen & Colour RAM", MULTICOLOR_CELL,
+		PackedStringArray(["Screen hi", "Screen lo", "Colour RAM"]))
+	multicolor.attribute_views.append(both)
+	multicolor.attribute_views.append(both.part(&"screen_ram", "Screen RAM", PackedInt32Array([0, 1])))
+	multicolor.attribute_views.append(both.part(&"colour_ram", "Colour RAM", PackedInt32Array([2])))
 	multicolor.attribute_views.append(CellColorsView.of(slots))
 	modes.append(multicolor)
 	modes.append(_sprite_mode(SPRITE_HIRES, "Hires Sprites", SPRITE, PIXEL_ASPECT, hires))

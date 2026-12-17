@@ -480,12 +480,18 @@ const PROBLEM_LOCKED_PIXELS: String = "Some pixels are on locked or text layers 
 const PROBLEM_NO_ATTRIBUTES: String = "The document's target has no attributes to paint."
 
 
-## The attribute view the Attribute tool paints with (M7-08): the first of the
-## target mode's views that can change a value, or null.
+## The attribute view the Attribute tool paints with (M7-08): the view shown when
+## it can change a value (M7-13: so the C64's Colour RAM view paints the colour
+## RAM), else the first of the target mode's views that can, or null.
 func paint_view() -> AttributeView:
 	var choice: TargetProfiles.Choice = target_choice()
 	if choice == null:
 		return null
+	var showing: AttributeView = _attributes.get_view()
+	if showing != null and choice.mode.attribute_views.has(showing):
+		for field: int in showing.fields().size():
+			if showing.can_edit(field):
+				return showing
 	for view: AttributeView in choice.mode.attribute_views:
 		for field: int in view.fields().size():
 			if view.can_edit(field):

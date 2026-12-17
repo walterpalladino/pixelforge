@@ -13,7 +13,15 @@ extends AttributeView
 ##
 ## Fields: one colour per slot. Drawn as bands from the top: the background, then
 ## each slot (a slot with no colour shows the background). Painting a slot
-## recolours its pixels and keeps the new colour.
+## recolours its pixels and keeps the new colour; painting it a colour another
+## slot of the cell holds moves that colour there instead, its pixels as they
+## are, and the two slots swap (M7-13: so a colour can be moved into the colour
+## RAM). See paint_slots().
+##
+## A view may present only some of the slots (`presented`, M7-13: the C64's
+## Screen RAM and Colour RAM views, made with part()): its fields are those slots,
+## drawn as bands of their own (no background band); which colour sits in which
+## slot is worked out over all of them, as in the whole view.
 ##
 ## Shared slots (`shared_slots`, M7-12: a C64 multicolour sprite's two
 ## multicolours) hold the same colours in every cell: the ones
@@ -27,6 +35,8 @@ var background_free: bool
 var largest: int
 ## The slots every cell shares, in order.
 var shared_slots: PackedInt32Array
+## The slots the view's fields are, in order (every slot when empty).
+var presented: PackedInt32Array
 
 
 func _init(view_id: StringName, view_name: String, cell_size: Vector2i, names: PackedStringArray,
@@ -38,48 +48,116 @@ func _init(view_id: StringName, view_name: String, cell_size: Vector2i, names: P
 	shared_slots = shared
 
 
+## The same slots, presenting only `slots` as its fields.
+func part(view_id: StringName, view_name: String, slots: PackedInt32Array) -> CellSlotsView:
+	var made: CellSlotsView = CellSlotsView.new(view_id, view_name, cell, slot_names, background_free, largest,
+		shared_slots)
+	made.presented = slots
+	return made
+
+
+## The slots the fields are, in order.
+func field_slots() -> PackedInt32Array:
+	if not presented.is_empty():
+		return presented
+	var all: PackedInt32Array = PackedInt32Array()
+	for slot: int in slot_names.size():
+		all.append(slot)
+	return all
+
+
 func fields() -> Array[AttributeField]:
 	var made: Array[AttributeField] = []
-	for slot_name: String in slot_names:
-		made.append(AttributeField.new(StringName(slot_name.to_snake_case()), slot_name,
+	for slot: int in field_slots():
+		made.append(AttributeField.new(StringName(slot_names[slot].to_snake_case()), slot_names[slot],
 			AttributeField.Kind.COLOR, largest))
 	return made
 
 
 func values(shown: AttributePicture, pixel: Vector2i) -> PackedInt32Array:
-	return slots_of(shown, cell_rect(pixel, shown.size))
+	var slots: PackedInt32Array = slots_of(shown, cell_rect(pixel, shown.size))
+	var picked: PackedInt32Array = PackedInt32Array()
+	for slot: int in field_slots():
+		picked.append(slots[slot])
+	return picked
 
 
 func can_edit(field: int) -> bool:
-	return field >= 0 and field < slot_names.size() and not shared_slots.has(field)
+	var slots: PackedInt32Array = field_slots()
+	return field >= 0 and field < slots.size() and not shared_slots.has(slots[field])
 
 
 func set_value(shown: AttributePicture, pixel: Vector2i, field: int, value: int) -> bool:
 	if not can_edit(field):
 		return false
 	var wanted: PackedInt32Array = PackedInt32Array()
-	wanted.resize(slot_names.size())
+	wanted.resize(field_slots().size())
 	wanted.fill(-1)
 	wanted[field] = value
 	return paint(shown, pixel, wanted)
 
 
+## `wanted` has one value per field (-1 leaves one).
 func paint(shown: AttributePicture, pixel: Vector2i, wanted: PackedInt32Array) -> bool:
+	var by_slot: PackedInt32Array = PackedInt32Array()
+	by_slot.resize(slot_names.size())
+	by_slot.fill(-1)
+	var slots: PackedInt32Array = field_slots()
+	for field: int in mini(wanted.size(), slots.size()):
+		if not shared_slots.has(slots[field]):
+			by_slot[slots[field]] = wanted[field]
+	return paint_slots(shown, pixel, by_slot)
+
+
+## As paint(), with one value per slot. The slots take the values; a slot whose
+## colour another slot takes (and that is not given one) takes that slot's old
+## colour, so the two swap. Then pixels whose colour the cell still holds keep
+## it; the others take their slot's new colour, or, when the cell's other pixels
+## already show that one, the first new colour no pixels show yet.
+func paint_slots(shown: AttributePicture, pixel: Vector2i, wanted: PackedInt32Array) -> bool:
 	var place: Rect2i = cell_rect(pixel, shown.size)
 	if not place.has_area():
 		return false
 	var now: PackedInt32Array = slots_of(shown, place)
 	var after: PackedInt32Array = now.duplicate()
 	for slot: int in mini(wanted.size(), after.size()):
-		if wanted[slot] >= 0 and not shared_slots.has(slot):
-			after[slot] = wanted[slot]
+		var value: int = wanted[slot]
+		if value < 0 or shared_slots.has(slot) or value == now[slot]:
+			continue
+		var other: int = now.find(value)
+		if other >= 0 and other != slot and not shared_slots.has(other) \
+				and (other >= wanted.size() or wanted[other] < 0):
+			after[other] = now[slot]
+		after[slot] = value
+	var counts: PackedInt32Array = shown.counts_in(place)
+	# Colours some pixels show and keep: taken.
+	var taken: PackedByteArray = PackedByteArray()
+	taken.resize(256)
+	for index: int in after:
+		if index >= 0 and counts[index] > 0:
+			taken[index] = 1
+	var target: PackedInt32Array = PackedInt32Array()
+	for slot: int in now.size():
+		var colour: int = now[slot]
+		if colour >= 0 and counts[colour] > 0 and taken[colour] == 1:
+			target.append(colour)
+			continue
+		var pick: int = after[slot]
+		if pick >= 0 and taken[pick] == 1 and not (colour < 0 or counts[colour] == 0):
+			for other: int in after:
+				if other >= 0 and taken[other] == 0:
+					pick = other
+					break
+		if pick >= 0 and colour >= 0 and counts[colour] > 0:
+			taken[pick] = 1
+		target.append(pick)
 	var changed: bool = false
 	for y: int in range(place.position.y, place.end.y):
 		for x: int in range(place.position.x, place.end.x):
 			var index: int = shown.index_at(x, y)
 			var slot: int = slot_for(index, now, shown.background)
-			if slot >= 0 and after[slot] >= 0 and after[slot] != index:
-				shown.set_index(x, y, after[slot])
+			if slot >= 0 and target[slot] >= 0 and target[slot] != index:
+				shown.set_index(x, y, target[slot])
 				changed = true
 	if shown.cells != null and shown.cells.colors_at(place.position) != after:
 		shown.cells.set_colors(shown.cells.cell_at(place.position), after)
@@ -89,17 +167,19 @@ func paint(shown: AttributePicture, pixel: Vector2i, wanted: PackedInt32Array) -
 
 func render(shown: AttributePicture, area: Rect2i, into: Image) -> void:
 	var whole: Rect2i = cells_of(area, shown.size)
-	var bands: int = slot_names.size() + (1 if background_free else 0)
+	var drawn: PackedInt32Array = field_slots()
+	var with_background: bool = background_free and presented.is_empty()
+	var bands: int = drawn.size() + (1 if with_background else 0)
 	var shared: PackedInt32Array = shared_of(shown)
 	for top: int in range(whole.position.y, whole.end.y, cell.y):
 		for left: int in range(whole.position.x, whole.end.x, cell.x):
 			var place: Rect2i = Rect2i(left, top, cell.x, cell.y).intersection(whole)
 			var slots: PackedInt32Array = slots_of(shown, place, shared)
 			var colours: PackedInt32Array = PackedInt32Array()
-			if background_free:
+			if with_background:
 				colours.append(shown.background)
-			for index: int in slots:
-				colours.append(index if index >= 0 else shown.background)
+			for slot: int in drawn:
+				colours.append(slots[slot] if slots[slot] >= 0 else shown.background)
 			for band: int in bands:
 				var from: int = place.position.y + floori(float(place.size.y * band) / bands)
 				var to: int = place.position.y + floori(float(place.size.y * (band + 1)) / bands)
