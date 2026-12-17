@@ -30,19 +30,19 @@ static func region(picture: Image, start: Vector2i, contiguous: bool, tolerance:
 	if not target_opaque or run == NO_RUN or target_index < low or target_index > high:
 		low = 256
 		high = -1
-	var matches: PackedByteArray = _matches(data, target_index, target_opaque, maxi(0, tolerance), low, high)
+	var matches: Array[PackedByteArray] = _matches(data, size, target_index, data[at + 1], maxi(0, tolerance),
+		low, high)
 	if contiguous:
 		return _contiguous(matches, size, start)
 	for y: int in size.y:
-		var x: int = 0
-		while x < size.x:
-			if matches[y * size.x + x] == 0:
-				x += 1
-				continue
-			var first: int = x
-			while x < size.x and matches[y * size.x + x] != 0:
-				x += 1
-			runs.append(Rect2i(first, y, x - first, 1))
+		var row: PackedByteArray = matches[y]
+		var x: int = row.find(1)
+		while x >= 0:
+			var past: int = row.find(0, x)
+			if past < 0:
+				past = size.x
+			runs.append(Rect2i(x, y, past - x, 1))
+			x = row.find(1, past) if past < size.x else -1
 	return runs
 
 
@@ -54,53 +54,75 @@ static func area(runs: Array[Rect2i]) -> int:
 	return total
 
 
-## One byte per pixel: 1 where the pixel matches.
+## One row of bytes per picture row: 1 where the pixel matches.
 ## Opaque indices from `low` to `high` match as well (none when low > high).
-static func _matches(data: PackedByteArray, target_index: int, target_opaque: bool, tolerance: int,
-		low: int, high: int) -> PackedByteArray:
-	var matches: PackedByteArray = PackedByteArray()
-	@warning_ignore("integer_division")
-	matches.resize(data.size() / 2)
-	for pixel: int in matches.size():
-		var opaque: bool = data[pixel * 2 + 1] != 0
-		if opaque != target_opaque:
+## A row made only of the start pixel matches whole, compared natively: big fills
+## are mostly such rows, and a pixel at a time in GDScript is slow at 1024 × 1024.
+## Rows are separate so that searches in them stop at the row's end.
+static func _matches(data: PackedByteArray, size: Vector2i, target_index: int, start_coverage: int,
+		tolerance: int, low: int, high: int) -> Array[PackedByteArray]:
+	var target_opaque: bool = start_coverage != 0
+	var same_row: PackedByteArray = PackedByteArray()
+	same_row.resize(size.x * 2)
+	# The start pixel's index and coverage, repeated.
+	for x: int in size.x:
+		same_row[x * 2] = target_index
+		same_row[x * 2 + 1] = start_coverage
+	var ones: PackedByteArray = PackedByteArray()
+	ones.resize(size.x)
+	ones.fill(1)
+	var matches: Array[PackedByteArray] = []
+	var row_bytes: int = size.x * 2
+	for y: int in size.y:
+		if data.slice(y * row_bytes, (y + 1) * row_bytes) == same_row:
+			matches.append(ones.duplicate())
 			continue
-		var index: int = data[pixel * 2]
-		if not opaque or absi(index - target_index) <= tolerance or (index >= low and index <= high):
-			matches[pixel] = 1
+		var row: PackedByteArray = PackedByteArray()
+		row.resize(size.x)
+		for x: int in size.x:
+			var pixel: int = (y * size.x + x) * 2
+			var opaque: bool = data[pixel + 1] != 0
+			if opaque != target_opaque:
+				continue
+			var index: int = data[pixel]
+			if not opaque or absi(index - target_index) <= tolerance or (index >= low and index <= high):
+				row[x] = 1
+		matches.append(row)
 	return matches
 
 
-static func _contiguous(matches: PackedByteArray, size: Vector2i, start: Vector2i) -> Array[Rect2i]:
+## A run is always a whole stretch of matching pixels in its row, so a stretch is
+## marked taken at its first pixel only, and the rows of matches are only read:
+## runs and seeds are found with native searches that stop at the row's end.
+static func _contiguous(matches: Array[PackedByteArray], size: Vector2i, start: Vector2i) -> Array[Rect2i]:
 	var runs: Array[Rect2i] = []
-	# Marks pixels already put in a run.
-	var done: PackedByteArray = PackedByteArray()
-	done.resize(matches.size())
+	# 1 at the first pixel of each stretch already taken.
+	var taken: PackedByteArray = PackedByteArray()
+	taken.resize(size.x * size.y)
 	var stack: Array[Vector2i] = [start]
 	while not stack.is_empty():
 		var cell: Vector2i = stack.pop_back()
-		var row: int = cell.y * size.x
-		if matches[row + cell.x] == 0 or done[row + cell.x] != 0:
+		var row: PackedByteArray = matches[cell.y]
+		if row[cell.x] == 0:
 			continue
-		var left: int = cell.x
-		while left > 0 and matches[row + left - 1] != 0 and done[row + left - 1] == 0:
-			left -= 1
-		var right: int = cell.x
-		while right < size.x - 1 and matches[row + right + 1] != 0 and done[row + right + 1] == 0:
-			right += 1
-		for x: int in range(left, right + 1):
-			done[row + x] = 1
-		runs.append(Rect2i(left, cell.y, right - left + 1, 1))
+		var left: int = row.rfind(0, cell.x) + 1
+		if taken[cell.y * size.x + left] != 0:
+			continue
+		taken[cell.y * size.x + left] = 1
+		var right: int = row.find(0, cell.x)
+		if right < 0:
+			right = size.x
+		runs.append(Rect2i(left, cell.y, right - left, 1))
 		for next_y: int in [cell.y - 1, cell.y + 1]:
 			if next_y < 0 or next_y >= size.y:
 				continue
-			var next_row: int = next_y * size.x
-			var x: int = left
+			var next_row: PackedByteArray = matches[next_y]
 			# One seed per stretch of matching pixels above and below the run.
-			while x <= right:
-				if matches[next_row + x] != 0 and done[next_row + x] == 0:
-					stack.append(Vector2i(x, next_y))
-					while x <= right and matches[next_row + x] != 0:
-						x += 1
-				x += 1
+			var x: int = next_row.find(1, left)
+			while x >= 0 and x < right:
+				stack.append(Vector2i(x, next_y))
+				x = next_row.find(0, x)
+				if x < 0:
+					break
+				x = next_row.find(1, x)
 	return runs
