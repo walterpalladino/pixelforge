@@ -307,7 +307,8 @@ func test_setting_a_target_needs_its_size_and_can_be_undone() -> void:
 
 func test_the_new_dialog_offers_targets_only_when_there_are_some() -> void:
 	TargetProfiles.unregister(TestTarget.ID)
-	TargetProfiles.unregister(ZxSpectrumProfile.ID)
+	for profile: TargetProfile in TargetProfiles.built_in():
+		TargetProfiles.unregister(profile.id)
 	var dialog: NewDocumentDialog = auto_free(NewDocumentDialog.new())
 	var target: OptionButton = dialog.find_child("Target", true, false) as OptionButton
 	assert_bool(target.visible).is_false()
@@ -318,7 +319,8 @@ func test_the_new_dialog_offers_targets_only_when_there_are_some() -> void:
 	assert_int(target.item_count).is_equal(6)
 	assert_str(target.get_item_text(5)).is_equal("Test Machine, Multi — 16×16")
 	assert_str(target.get_item_text(3)).is_equal("Test Machine, Planes (PAL) — 32×24")
-	TargetProfiles.register(ZxSpectrumProfile.new())
+	for profile: TargetProfile in TargetProfiles.built_in():
+		TargetProfiles.register(profile)
 
 
 func test_choosing_a_target_in_the_new_dialog_makes_its_document() -> void:

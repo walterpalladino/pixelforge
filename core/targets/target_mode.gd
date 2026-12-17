@@ -21,6 +21,9 @@ var bit_depth: int = Palette.DEFAULT_BIT_DEPTH
 ## The machine's own colours when they cannot be changed; null when the palette
 ## is free.
 var fixed_palette: Palette = null
+## Other measurements of the same fixed colours that documents may keep instead
+## (the C64: Colodore beside Pepto). Same size and order as `fixed_palette`.
+var other_palettes: Array[Palette] = []
 var rules: Array[TargetRule] = []
 ## The cells the machine keeps attributes for besides the pixels (M7-07, M7-08:
 ## the ZX Spectrum's 8×8 ink, paper, BRIGHT and FLASH), stored in the document as
@@ -66,6 +69,9 @@ func starting_palette() -> Palette:
 func fitted_palette(palette: Palette) -> Palette:
 	if fixed_palette != null:
 		var own: Palette = fixed_palette.clone()
+		for other: Palette in other_palettes:
+			if palette.get_colors() == other.get_colors():
+				own = other.clone()
 		own.locked = true
 		return own
 	var fitted: Palette = palette.clone()
@@ -80,7 +86,10 @@ func fitted_palette(palette: Palette) -> Palette:
 func palette_problems(palette: Palette) -> PackedStringArray:
 	var problems: PackedStringArray = PackedStringArray()
 	if fixed_palette != null:
-		if palette.get_colors() != fixed_palette.get_colors():
+		var own: bool = palette.get_colors() == fixed_palette.get_colors()
+		for other: Palette in other_palettes:
+			own = own or palette.get_colors() == other.get_colors()
+		if not own:
 			problems.append("The palette is not the machine's own %d colours." % fixed_palette.size())
 		return problems
 	if palette.size() > colors:

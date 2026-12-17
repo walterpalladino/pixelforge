@@ -69,6 +69,7 @@ static func choice_of(document: Document) -> Choice:
 static func built_in() -> Array[TargetProfile]:
 	var profiles: Array[TargetProfile] = [
 		ZxSpectrumProfile.new(),
+		C64Profile.new(),
 	]
 	return profiles
 
