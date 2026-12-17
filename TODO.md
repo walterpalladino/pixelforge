@@ -399,10 +399,14 @@ TweenVision (`../tweenvision`, MIT, same author, Godot 4.7, same static-typing r
   - Done: the Dark colours were already in `AppTheme` (retro.tres with its colours exchanged); now Preferences > Interface switches the whole window to it at once, dialogs, canvas surround and palette gaps included (they read the theme when they draw), and back on Cancel. Checked on screen in both themes and both fonts.
 
 ### Safety
-- [ ] **M6-09** Autosave to `user://autosave/` every 2 minutes.
-- [ ] **M6-10** Crash recovery on start (offer to restore autosaves).
-- [ ] **M6-11** Recent files list.
-- [ ] **M6-12** Confirmation before closing unsaved documents (window close + New/Open).
+- [x] **M6-09** Autosave to `user://autosave/` every 2 minutes.
+  - Done: `ui/autosave.gd` (`Autosave`). Each run has an id (start time, process id, ticks) and keeps its working document as `autosave/<id>.pforge` (a normal document, written the safe way, via `.saving`) beside `<id>.json` (the document's own file or "" when untitled, title, time, process id). A Timer in MainScreen runs every Preferences > Editing interval (0 = off; only in the app, not in tests) and calls `autosave_now()`: it writes only when the document is unsaved and changed since the last autosave (undo-stack changes, first dirtying), and waits for the next time while a stroke is under way. Floating pixels and text being typed are not in the document yet, so they are not autosaved. The files go when the document is saved (or undo/redo reaches the saved state), replaced (New, Open, Import), or when the app quits normally. Cost: about 340 ms on the main thread for 32 layers of 1024 × 1024 (1.8 MB file), a few ms at usual sizes; a background writer can come later if needed.
+- [x] **M6-10** Crash recovery on start (offer to restore autosaves).
+  - Done: on start the app lists `Autosave.leftovers()`: autosaves whose process is no longer running (another PixelForge still open keeps its own; notes that cannot be read, or without their document, are removed), newest first. `ui/dialogs/recovery_dialog.gd` (`RecoveryDialog`): "Untitled, autosaved 2026-12-17 14:03" per line (tooltip: the original file), Restore, Delete, Later (keeps them for the next start). Restore opens the work as unsaved under its original file name (`EditorSession.recover()`: dirty, undo history cleared so undo never marks it saved), autosaves it at once as this run's and removes the old files.
+- [x] **M6-11** Recent files list.
+  - Done: File > Open Recent (`ui/recent_files.gd`, `RecentFiles`, `user://recent.json`): the last 10 documents opened or saved and pictures imported (a truecolour picture once its import dialog is done), newest first, "name — folder" with the full path as tooltip, and Clear Menu. Choosing one asks about unsaved changes first; a file that is gone is reported and leaves the list. Only the app writes the file (`RecentFiles.keep`).
+- [x] **M6-12** Confirmation before closing unsaved documents (window close + New/Open).
+  - Done: the app turns off auto-accept-quit; closing the window (and Cmd+Q) goes through `request_quit()`, the same question as New, Open, Import, Open Recent and Restore: "<name> has unsaved changes. Save them first?" with Save, Don't Save and Cancel. Save saves to the document's file, or asks for one with Save As first and carries on once it is saved (cancelling Save As cancels). Quitting removes this run's autosave. Tests for M6-09..12: `tests/unit/test_safety.gd`.
 
 ### Release
 - [ ] **M6-13** Export presets for Windows, Linux, macOS (Compatibility renderer).

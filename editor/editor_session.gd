@@ -178,6 +178,15 @@ func open(path: String) -> String:
 	return ""
 
 
+## Takes over a document recovered from an autosave: unsaved (it differs from
+## its file, if it has one), with no undo history to undo back to clean.
+func recover(recovered: Document) -> void:
+	recovered.mark_dirty()
+	set_document(recovered)
+	_open_warnings = missing_font_warnings()
+	_undo_stack.clear()
+
+
 ## Imports a picture file (PNG, GIF, ILBM, BMP, PCX, JPG, WebP, TGA) as a new,
 ## untitled document; see PictureImport. Returns what went wrong, or an empty
 ## string; on failure the current document stays. `open_warnings` then holds what

@@ -8,6 +8,10 @@ extends Control
 ## Every menu item, tool and key command is an action (Actions), with keys the user
 ## can change in Edit > Preferences > Shortcuts.
 
+## Quitting was agreed to (the window was closed, with nothing unsaved or the
+## changes saved or discarded). The app then quits.
+signal quit_approved
+
 ## Smallest window the docks are laid out for, in screen pixels before UI scaling.
 const MIN_WINDOW_SIZE: Vector2i = Vector2i(1280, 720)
 ## UI scale limits; the user's preference arrives with the preferences (M6-07).
@@ -42,7 +46,9 @@ enum PaletteItem { EDIT, RAMP, IMPORT, EXPORT, FROM_IMAGE, BLEND }
 enum LayerItem { NEW, DUPLICATE, DELETE, RENAME, MOVE_UP, MOVE_DOWN, MERGE_DOWN, FLATTEN, REFERENCE, CONVERT_TEXT,
 	IMPORT_PICTURE }
 
-## The cell grid sizes offered in the View menu, by item id; the last item is Custom.
+## The File menu's Open Recent item, and Clear Menu in it.
+const RECENT_ITEM: int = 100
+const CLEAR_RECENT_ITEM: int = 1000
 
 ## An action's item in a menu.
 class MenuEntry:
@@ -92,6 +98,10 @@ var palette_strip: PaletteStrip:
 var from_image_dialog: PaletteFromImageDialog:
 	get:
 		return _from_image_dialog
+## This run's autosave (M6-09).
+var autosave: Autosave:
+	get:
+		return _autosave
 ## Every command, its keys (M6-05).
 var actions: Actions:
 	get:
@@ -174,6 +184,19 @@ var _view_menu: PopupMenu = PopupMenu.new()
 var _resize_dialog: ResizeCanvasDialog = ResizeCanvasDialog.new()
 ## What to do once the user agrees to lose unsaved changes.
 var _after_discard: Callable = Callable()
+## What to do once Save As has saved (after "Save" in the unsaved-changes question).
+var _after_save: Callable = Callable()
+## Whether this is the app itself, not a test: only the app reads and writes the
+## user's files, autosaves on a timer and quits.
+var _is_app: bool = false
+var _autosave: Autosave = Autosave.new()
+var _autosave_timer: Timer = Timer.new()
+## Edits since the last autosave.
+var _autosave_pending: bool = false
+var _recovery_dialog: RecoveryDialog = RecoveryDialog.new()
+var _recent_menu: PopupMenu = PopupMenu.new()
+## The picture the truecolour import dialog is showing, for Open Recent.
+var _truecolor_path: String = ""
 
 
 func _init() -> void:
@@ -187,8 +210,14 @@ func _ready() -> void:
 	window.min_size = MIN_WINDOW_SIZE
 	# Only the app itself reads the user's preferences; tests keep the defaults.
 	if get_tree().current_scene == self:
+		_is_app = true
 		AppSettings.load_file()
 		_actions.load_file(AppSettings.folder)
+		RecentFiles.keep = true
+		RecentFiles.load_file()
+		# Closing the window asks first when there are unsaved changes.
+		get_tree().set_auto_accept_quit(false)
+		offer_recovery.call_deferred()
 	apply_settings()
 	_update_title()
 
@@ -197,6 +226,7 @@ func _ready() -> void:
 func apply_settings() -> void:
 	theme = AppTheme.named(AppSettings.theme, AppSettings.pixel_font)
 	_session.undo_budget = AppSettings.undo_budget_mb * AppSettings.MEGABYTE
+	_restart_autosave_timer()
 	if is_inside_tree():
 		var window: Window = get_window()
 		window.content_scale_factor = ui_scale_setting(AppSettings.ui_scale,
@@ -205,6 +235,133 @@ func apply_settings() -> void:
 	_canvas_area.grid.pixel_color = AppSettings.pixel_grid_color
 	_canvas_area.grid.cell_size = AppSettings.cell_size
 	_canvas_area.grid.cell_color = AppSettings.cell_color
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_WM_CLOSE_REQUEST:
+		request_quit()
+
+
+## Closing the window (or Cmd+Q): asks first when there are unsaved changes.
+func request_quit() -> void:
+	_confirm_discard(_finish_quit)
+
+
+func _finish_quit() -> void:
+	# Nothing is left to recover.
+	_autosave.remove()
+	quit_approved.emit()
+	if _is_app:
+		get_tree().quit()
+
+
+# Autosave and recovery (M6-09, M6-10) --------------------------------------------
+
+func _restart_autosave_timer() -> void:
+	var seconds: float = AppSettings.autosave_minutes * 60.0
+	if not _is_app or seconds <= 0.0:
+		_autosave_timer.stop()
+	elif _autosave_timer.is_stopped() or _autosave_timer.wait_time != seconds:
+		_autosave_timer.start(seconds)
+
+
+## Writes the autosave if the document changed since the last one; an unchanged
+## (saved) document needs none, and loses any it had. A stroke under way waits
+## for the next time. Returns what went wrong, or "".
+func autosave_now() -> String:
+	if not _session.document.dirty:
+		_autosave.remove()
+		_autosave_pending = false
+		return ""
+	if not _autosave_pending or _session.tools.is_busy():
+		return ""
+	var problem: String = _autosave.write(_session.document, document_name())
+	if problem.is_empty():
+		_autosave_pending = false
+	return problem
+
+
+func _on_autosave_timer() -> void:
+	var problem: String = autosave_now()
+	if not problem.is_empty():
+		push_warning("Autosave: " + problem)
+
+
+func _on_edited() -> void:
+	_autosave_pending = true
+
+
+## Offers the autosaves a crash left behind, if any.
+func offer_recovery() -> void:
+	var entries: Array[Autosave.Entry] = Autosave.leftovers(_autosave.id)
+	if entries.is_empty():
+		return
+	_recovery_dialog.prepare(entries)
+	if is_inside_tree():
+		_recovery_dialog.popup_centered()
+
+
+## Opens an autosave as this run's unsaved document, autosaved again at once as
+## this run's, and removes the old one. Returns the problem reported, or "".
+func recover(entry: Autosave.Entry) -> String:
+	var result: LoadResult = Autosave.restore(entry)
+	if not result.is_ok():
+		_report(result.error)
+		return result.error
+	_session.recover(result.document)
+	var warnings: PackedStringArray = result.warnings.duplicate()
+	warnings.append_array(_session.open_warnings)
+	_report("\n\n".join(warnings))
+	var problem: String = autosave_now()
+	if problem.is_empty():
+		Autosave.discard_files(entry.id)
+	_report(problem)
+	return problem
+
+
+# Recent files (M6-11) ------------------------------------------------------------
+
+func _fill_recent_menu() -> void:
+	_recent_menu.clear()
+	var paths: PackedStringArray = RecentFiles.paths()
+	if paths.is_empty():
+		_recent_menu.add_item("No Recent Files", 0)
+		_recent_menu.set_item_disabled(0, true)
+		return
+	for at: int in paths.size():
+		_recent_menu.add_item(RecentFiles.label_for(paths[at]), at)
+		_recent_menu.set_item_tooltip(at, paths[at])
+	_recent_menu.add_separator()
+	_recent_menu.add_item("Clear Menu", CLEAR_RECENT_ITEM)
+
+
+func _on_recent_id(id: int) -> void:
+	if id == CLEAR_RECENT_ITEM:
+		RecentFiles.clear()
+		return
+	var paths: PackedStringArray = RecentFiles.paths()
+	if id >= 0 and id < paths.size():
+		open_recent(paths[id])
+
+
+## Opens a recent document, or imports a recent picture, after asking about
+## unsaved changes. A file that is gone leaves the list. Returns the problem
+## reported, or "".
+func open_recent(path: String) -> String:
+	if not FileAccess.file_exists(path):
+		RecentFiles.remove(path)
+		var problem: String = "%s is no longer there." % path.get_file()
+		_report(problem)
+		return problem
+	_confirm_discard(_open_any.bind(path))
+	return ""
+
+
+func _open_any(path: String) -> void:
+	if path.get_extension().to_lower() == DocumentFile.EXTENSION:
+		open_path(path)
+	else:
+		import_from(path)
 
 
 ## Tab would move the keyboard focus before _unhandled_key_input saw it: take it
@@ -353,6 +510,7 @@ func import_from(path: String) -> String:
 		return ""
 	var contents: PictureContents = PictureFile.read(path)
 	if contents.is_ok() and contents.truecolor != null:
+		_truecolor_path = path
 		return open_truecolor(contents.truecolor, path.get_file().get_basename(), PictureImport.Target.DOCUMENT)
 	return finish_import(path, false)
 
@@ -385,6 +543,8 @@ func finish_truecolor_import() -> String:
 	if problem.is_empty():
 		if target == PictureImport.Target.DOCUMENT:
 			_export_name = _truecolor_dialog.picture_title()
+			if not _truecolor_path.is_empty():
+				RecentFiles.add(_truecolor_path)
 		_report("\n\n".join(_session.open_warnings))
 	_report(problem)
 	return problem
@@ -393,6 +553,7 @@ func finish_truecolor_import() -> String:
 func finish_import(path: String, all_frames: bool) -> String:
 	var problem: String = _session.import_picture(path, all_frames)
 	if problem.is_empty():
+		RecentFiles.add(path)
 		_export_name = path.get_file().get_basename()
 		_report("\n\n".join(_session.open_warnings))
 	_report(problem)
@@ -631,6 +792,8 @@ func set_tile_mode(on: bool) -> void:
 ## Opens a file, reporting any problem. Returns it, or an empty string.
 func open_path(path: String) -> String:
 	var problem: String = _session.open(path)
+	if problem.is_empty():
+		RecentFiles.add(path)
 	if problem.is_empty() and not _session.open_warnings.is_empty():
 		_report("\n\n".join(_session.open_warnings))
 	_report(problem)
@@ -666,14 +829,24 @@ func save_to(path: String) -> String:
 	var problem: String = _session.save(full)
 	_report(problem)
 	_update_title()
+	if problem.is_empty():
+		RecentFiles.add(full)
+	var then: Callable = _after_save
+	_after_save = Callable()
+	if problem.is_empty() and then.is_valid():
+		then.call()
 	return problem
 
 
 ## The window title: the file name, with * while there are unsaved changes.
 func window_title() -> String:
-	var document: Document = _session.document
-	var file: String = document.file_path.get_file() if not document.file_path.is_empty() else UNTITLED
-	return "%s%s — %s" % [file, "*" if document.dirty else "", APP_NAME]
+	return "%s%s — %s" % [document_name(), "*" if _session.document.dirty else "", APP_NAME]
+
+
+## The document's file name, or Untitled.
+func document_name() -> String:
+	var path: String = _session.document.file_path
+	return path.get_file() if not path.is_empty() else UNTITLED
 
 
 static func with_extension(path: String) -> String:
@@ -713,6 +886,10 @@ func _build() -> void:
 	_file_menu.name = "File"
 	_menu_item(_file_menu, "New…", FileItem.NEW, &"new", [KEY_MASK_CMD_OR_CTRL | KEY_N], run_file_item.bind(FileItem.NEW))
 	_menu_item(_file_menu, "Open…", FileItem.OPEN, &"open", [KEY_MASK_CMD_OR_CTRL | KEY_O], run_file_item.bind(FileItem.OPEN))
+	_recent_menu.name = "Recent"
+	_recent_menu.about_to_popup.connect(_fill_recent_menu)
+	_recent_menu.id_pressed.connect(_on_recent_id)
+	_file_menu.add_submenu_node_item("Open Recent", _recent_menu, RECENT_ITEM)
 	_file_menu.add_separator()
 	_menu_item(_file_menu, "Save", FileItem.SAVE, &"save", [KEY_MASK_CMD_OR_CTRL | KEY_S], run_file_item.bind(FileItem.SAVE))
 	_menu_item(_file_menu, "Save As…", FileItem.SAVE_AS, &"save_as", [KEY_MASK_CMD_OR_CTRL | KEY_MASK_SHIFT | KEY_S], run_file_item.bind(FileItem.SAVE_AS))
@@ -801,12 +978,24 @@ func _build() -> void:
 	_save_dialog.file_selected.connect(save_to)
 	_error_dialog.title = APP_NAME
 	add_child(_error_dialog)
+	_discard_dialog.name = "UnsavedChanges"
 	_discard_dialog.title = "Unsaved Changes"
-	_discard_dialog.dialog_text = "The document has unsaved changes. Discard them?"
-	_discard_dialog.ok_button_text = "Discard"
-	_discard_dialog.confirmed.connect(_on_discard_confirmed)
+	_discard_dialog.ok_button_text = "Save"
+	_discard_dialog.add_button("Don't Save", false, "discard")
+	_discard_dialog.confirmed.connect(save_then_continue)
+	_discard_dialog.custom_action.connect(func(_action: StringName) -> void:
+		_discard_dialog.hide()
+		_on_discard_confirmed())
 	_discard_dialog.canceled.connect(func() -> void: _after_discard = Callable())
 	add_child(_discard_dialog)
+	_save_dialog.canceled.connect(func() -> void: _after_save = Callable())
+	_recovery_dialog.name = "Recovery"
+	_recovery_dialog.restore_requested.connect(func(entry: Autosave.Entry) -> void:
+		_confirm_discard(recover.bind(entry)))
+	add_child(_recovery_dialog)
+	_autosave_timer.name = "AutosaveTimer"
+	_autosave_timer.timeout.connect(_on_autosave_timer)
+	add_child(_autosave_timer)
 	_palette_editor.set_session(_session)
 	_palette_editor.ramp_requested.connect(open_ramp_editor)
 	add_child(_palette_editor)
@@ -1292,7 +1481,22 @@ func _confirm_discard(then: Callable) -> void:
 		then.call()
 		return
 	_after_discard = then
+	_discard_dialog.dialog_text = "%s has unsaved changes. Save them first?" % document_name()
+	_discard_dialog.reset_size()
 	_discard_dialog.popup_centered()
+
+
+## "Save" in the unsaved-changes question: saves (asking for a file name when the
+## document has none), then does what was asked.
+func save_then_continue() -> void:
+	var then: Callable = _after_discard
+	_after_discard = Callable()
+	var path: String = _session.document.file_path
+	if path.is_empty():
+		_after_save = then
+		run_file_item(FileItem.SAVE_AS)
+	elif save_to(path).is_empty() and then.is_valid():
+		then.call()
 
 
 func _on_discard_confirmed() -> void:
@@ -1362,8 +1566,13 @@ func _on_document_changed() -> void:
 	_shown_document.dirty_changed.connect(_on_dirty_changed)
 	if _shown_stack != null and _shown_stack.changed.is_connected(_sync_quick_actions):
 		_shown_stack.changed.disconnect(_sync_quick_actions)
+		_shown_stack.changed.disconnect(_on_edited)
 	_shown_stack = _session.undo_stack
 	_shown_stack.changed.connect(_sync_quick_actions)
+	_shown_stack.changed.connect(_on_edited)
+	# The autosave was of the document before, which was saved or given up.
+	_autosave.remove()
+	_autosave_pending = _shown_document.dirty
 	_sync_quick_actions()
 	_export_name = ""
 	_canvas_area.set_document(_shown_document)
@@ -1377,7 +1586,13 @@ func _on_document_changed() -> void:
 		_sync_view_menu()
 
 
-func _on_dirty_changed(_dirty: bool) -> void:
+func _on_dirty_changed(dirty: bool) -> void:
+	if dirty:
+		_autosave_pending = true
+	else:
+		# Saved: nothing to recover.
+		_autosave.remove()
+		_autosave_pending = false
 	_update_title()
 
 
