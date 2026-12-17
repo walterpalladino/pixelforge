@@ -1,0 +1,59 @@
+class_name TargetCheck
+extends RefCounted
+## Checks a document against its target: the rules over the picture (the places
+## that break them, for the clash overlay, strict mode and auto-fix of M7-02..04),
+## and the size and palettes (for the user, when the document opens or the target
+## changes).
+
+
+## The picture rules check: the visible pixel layers stacked bottom first, as
+## stored (cycling off). RG8: index and coverage.
+static func picture_of(document: Document) -> Image:
+	var shown: Array[Image] = []
+	for layer: Layer in document.get_layers():
+		if layer.visible and layer.kind != Layer.Kind.REFERENCE:
+			shown.append(layer.get_image())
+	if shown.is_empty():
+		return Image.create_empty(document.size.x, document.size.y, false, IndexImage.FORMAT)
+	return Composite.flatten(shown)
+
+
+## The places in `area` (the whole picture when empty) that break the mode's
+## rules, rule by rule.
+static func clashes(document: Document, mode: TargetMode, area: Rect2i = Rect2i()) -> Array[TargetClash]:
+	var whole: Rect2i = Rect2i(Vector2i.ZERO, document.size)
+	var checked: Rect2i = whole if area.size == Vector2i.ZERO else area.intersection(whole)
+	var found: Array[TargetClash] = []
+	if checked.size == Vector2i.ZERO:
+		return found
+	var picture: Image = picture_of(document)
+	for rule: TargetRule in mode.rules:
+		found.append_array(rule.check(picture, document.background_index, rule.places(checked, document.size)))
+	return found
+
+
+## What about the document does not suit its target, for the user: an unknown
+## profile, mode or screen, another size, palettes the mode cannot show. Empty
+## when it suits (or has no target). Pixels breaking rules are clashes(), not here.
+static func problems(document: Document) -> PackedStringArray:
+	var found: PackedStringArray = PackedStringArray()
+	if not document.has_target():
+		return found
+	var choice: TargetProfiles.Choice = TargetProfiles.choice_of(document)
+	if choice == null:
+		found.append("This document was made for a target this version of PixelForge does not know (%s). " \
+			% target_text(document) + "Its limits are not checked.")
+		return found
+	if document.size != choice.screen.size:
+		found.append("The canvas is %d×%d; %s is %d×%d." % [document.size.x, document.size.y,
+			choice.describe(), choice.screen.size.x, choice.screen.size.y])
+	for at: int in document.palette_count():
+		var palette: Palette = document.get_palette_at(at)
+		for problem: String in choice.mode.palette_problems(palette):
+			found.append(problem if document.palette_count() == 1 else "%s: %s" % [palette.name, problem])
+	return found
+
+
+## The ids the document keeps, "profile / mode / screen".
+static func target_text(document: Document) -> String:
+	return "%s / %s / %s" % [document.target_profile, document.target_mode, document.target_screen]

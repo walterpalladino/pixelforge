@@ -48,6 +48,18 @@ var preset_id: StringName = &"":
 		if value != preset_id:
 			preset_id = value
 			_on_properties_changed(true)
+## The retro target the document is made for (M7-01): profile, mode and screen
+## ids, all empty for none. Set with set_target(). Only ids, so the model needs no
+## profiles: core/targets says what they mean (TargetProfiles.choice_of()).
+var target_profile: StringName:
+	get:
+		return _target_profile
+var target_mode: StringName:
+	get:
+		return _target_mode
+var target_screen: StringName:
+	get:
+		return _target_screen
 ## The index exports use for transparent pixels where a format has no transparency.
 var background_index: int = 0:
 	set(value):
@@ -101,6 +113,9 @@ var _palette_blend: PaletteBlend = PaletteBlend.new()
 ## Font files kept in the document, by id (D-05).
 var _fonts: Dictionary[String, EmbeddedFont] = {}
 var _dirty: bool = false
+var _target_profile: StringName = &""
+var _target_mode: StringName = &""
+var _target_screen: StringName = &""
 ## The callables connected to each layer's signals, to disconnect them again.
 var _layer_links: Dictionary[Layer, Array] = {}
 
@@ -328,6 +343,23 @@ func get_fonts() -> Array[EmbeddedFont]:
 
 
 # Dirty state ------------------------------------------------------------------
+
+## Makes the document follow a target, or none when `profile_id` is empty.
+func set_target(profile_id: StringName, mode_id: StringName, screen_id: StringName) -> void:
+	if profile_id.is_empty():
+		mode_id = &""
+		screen_id = &""
+	if profile_id == _target_profile and mode_id == _target_mode and screen_id == _target_screen:
+		return
+	_target_profile = profile_id
+	_target_mode = mode_id
+	_target_screen = screen_id
+	_on_properties_changed(true)
+
+
+func has_target() -> bool:
+	return not _target_profile.is_empty()
+
 
 func mark_dirty() -> void:
 	if not _dirty:

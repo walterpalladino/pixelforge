@@ -980,6 +980,8 @@ func _build() -> void:
 	_show_keys()
 
 	_new_dialog.create_requested.connect(_session.new_document)
+	_new_dialog.target_requested.connect(func(profile_id: StringName, mode_id: StringName,
+			screen_id: StringName) -> void: _report(_session.new_target_document(profile_id, mode_id, screen_id)))
 	add_child(_new_dialog)
 	for dialog: FileDialog in [_open_dialog, _save_dialog]:
 		dialog.access = FileDialog.ACCESS_FILESYSTEM

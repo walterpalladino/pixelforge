@@ -107,6 +107,11 @@ static func to_json(document: Document) -> Dictionary:
 		"height": document.size.y,
 		"pixel_aspect": document.pixel_aspect,
 		"preset": String(document.preset_id),
+		"target": {
+			"profile": String(document.target_profile),
+			"mode": String(document.target_mode),
+			"screen": String(document.target_screen),
+		},
 		"background_index": document.background_index,
 		"primary_index": document.primary_index,
 		"secondary_index": document.secondary_index,
@@ -262,6 +267,9 @@ static func _from_json(text: String, zip: ZIPReader) -> LoadResult:
 	document.active_palette = reader.get_int("active_palette", 0, palettes.size() - 1)
 	document.pixel_aspect = reader.get_float("pixel_aspect", Document.MIN_PIXEL_ASPECT, Document.MAX_PIXEL_ASPECT)
 	document.preset_id = StringName(reader.get_string("preset"))
+	var target: JsonReader = reader.child("target")
+	document.set_target(StringName(target.get_string("profile")), StringName(target.get_string("mode")),
+		StringName(target.get_string("screen")))
 	document.background_index = reader.get_int("background_index", 0, 255)
 	document.primary_index = reader.get_int("primary_index", 0, 255)
 	document.secondary_index = reader.get_int("secondary_index", 0, 255)

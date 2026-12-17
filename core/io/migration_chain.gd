@@ -10,7 +10,8 @@ extends RefCounted
 ## 1: the first format.
 ## 2: adds "palette_blend" (palette blending over time, M3-08).
 ## 3: adds "fonts" (embedded font files) and "text" on Text layers (M4-12, M4-17).
-const LATEST: int = 3
+## 4: adds "target" (the retro target's profile, mode and screen ids, M7-01).
+const LATEST: int = 4
 
 
 ## Changes the contents of document.json in place. Damaged documents are left for
@@ -20,6 +21,14 @@ static func upgrade(data: Dictionary, version: int) -> void:
 		_add_palette_blend(data)
 	if version < 3:
 		_add_fonts(data)
+	if version < 4:
+		_add_target(data)
+
+
+## Version 3 had no retro targets: none.
+static func _add_target(data: Dictionary) -> void:
+	if not data.has("target"):
+		data["target"] = {"profile": "", "mode": "", "screen": ""}
 
 
 ## Version 2 had no embedded fonts. Its Text layers (if any) had no text, so

@@ -166,6 +166,48 @@ func new_document(size: Vector2i, preset: CanvasPreset = null, palette: Palette 
 	set_document(made)
 
 
+## Starts a new document for a retro target (M7-01): the screen's size and pixel
+## shape, the mode's palette, one empty layer. Returns what went wrong, or an
+## empty string; on failure the current document stays.
+func new_target_document(profile_id: StringName, mode_id: StringName, screen_id: StringName) -> String:
+	var profile: TargetProfile = TargetProfiles.find(profile_id)
+	var made: Document = profile.make_document(mode_id, screen_id) if profile != null else null
+	if made == null:
+		return "PixelForge does not know that target."
+	made.mark_saved("")
+	set_document(made)
+	return ""
+
+
+## The current document's target, looked up; null for none or an unknown one.
+func target_choice() -> TargetProfiles.Choice:
+	return TargetProfiles.choice_of(_document)
+
+
+## Makes the document follow a target (undoable); the canvas must already have
+## the screen's size. Pixels and palettes stay: what does not suit the target is
+## for the clash overlay and TargetCheck.problems(). Returns what went wrong, or
+## an empty string.
+func set_target(profile_id: StringName, mode_id: StringName, screen_id: StringName) -> String:
+	var profile: TargetProfile = TargetProfiles.find(profile_id)
+	var mode: TargetMode = profile.get_mode(mode_id) if profile != null else null
+	var screen: TargetScreen = mode.get_screen(screen_id) if mode != null else null
+	if screen == null:
+		return "PixelForge does not know that target."
+	if _document.size != screen.size:
+		return "%s is %d×%d: resize the canvas first." % [profile.describe(mode, screen), screen.size.x, screen.size.y]
+	if profile_id != _document.target_profile or mode_id != _document.target_mode \
+			or screen_id != _document.target_screen:
+		_undo_stack.push(TargetCommand.new(_document, profile_id, mode_id, screen_id))
+	return ""
+
+
+## Stops following a target (undoable).
+func clear_target() -> void:
+	if _document.has_target():
+		_undo_stack.push(TargetCommand.new(_document, &"", &"", &""))
+
+
 ## Opens a .pforge file. Returns what went wrong, or an empty string; on failure
 ## the current document stays.
 func open(path: String) -> String:
@@ -175,6 +217,7 @@ func open(path: String) -> String:
 	set_document(result.document)
 	_open_warnings = result.warnings.duplicate()
 	_open_warnings.append_array(missing_font_warnings())
+	_open_warnings.append_array(TargetCheck.problems(result.document))
 	return ""
 
 

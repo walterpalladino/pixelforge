@@ -432,8 +432,18 @@ TweenVision (`../tweenvision`, MIT, same author, Godot 4.7, same static-typing r
 ## M7 — Retro targets (after v1)
 
 ### Framework
-- [ ] **M7-01** Target profile plug-in module interface: resolution, locked palette, per-cell rules, native exporters.
+- [x] **M7-01** Target profile plug-in module interface: resolution, locked palette, per-cell rules, native exporters.
   - Must also cover the Amiga (M7-15..21), which has no attribute cells: a profile can have several modes (and PAL/NTSC sizes) to choose from, limit the number of palette entries (2^bitplanes), fix the colour depth (Palette bit depth), derive palette entries from others (Extra Half-Brite), set the pixel aspect, and give rules per pixel that depend on the pixel to the left (HAM6) instead of per cell. Clash overlay, strict mode and auto-fix work on "places that break the rule", whether cells or pixels.
+  - Done: `core/targets/` (uses model, raster and io; the model does not use it).
+    - `TargetProfile` (a machine: modes, native exporters, make_document()); each machine is a module folder under `core/targets/` with a class extending it, listed in `TargetProfiles.built_in()` (empty until M7-06); `TargetProfiles.register()` adds others while running (tests use it). `TargetProfiles.choice_of(document)` looks up a document's profile, mode and screen.
+    - `TargetMode`: screens (`TargetScreen`: size and pixel aspect, e.g. PAL and NTSC), `colors` (entries allowed), `bit_depth`, `fixed_palette` (kept locked), `rules`, and derive() for entries made from others (work at the mode's bit depth: Extra Half-Brite halves the 4-bit value). fitted_palette() and palette_problems() fit or check a palette.
+    - `TargetRule` checks "places" (places() grows an area to whole places; check() returns `TargetClash`es: a rect and a message) on the picture as exported: visible pixel layers stacked as stored, clear pixels showing the background index (`TargetCheck.picture_of()`, native flatten). Rules included: `CellColorsRule` (N colours per W×H cell, optional free background; override cell_problem() for machine details such as BRIGHT) and `IndexLimitRule` (only the first N entries; clashes are runs in a row). A HAM rule overrides places() to run to the row's end.
+    - `TargetExporter`: id, name, extension, modes; problems() and write() on an IndexedPicture.
+    - `TargetCheck`: clashes(document, mode, area) for M7-02..04; problems(document) for the user (unknown target, canvas size, palettes).
+    - Document keeps `target_profile`, `target_mode`, `target_screen` ids (set_target(), has_target()). **.pforge format 4** adds `"target"`; MigrationChain step (format 3 = none) and `tests/data/v3_one_layer.pforge`. A target PixelForge does not know is kept and saved again unchanged, with a warning on open; problems with a known target are open warnings too.
+    - EditorSession: new_target_document(), set_target() (undoable `TargetCommand`; the canvas must already have the screen's size), clear_target(), target_choice().
+    - New dialog: a Target choice (None, then each machine's modes and screens) shown only when there are profiles; a target sets the size and palette. Setting the target of an open document from a menu waits for the first real profile (M7-06).
+    - Tests: `tests/unit/test_targets.gd` with `tests/support/test_target.gd`, a made-up machine with a cell mode (fixed palette), a bitplane mode (PAL/NTSC, 4-bit, half-brite entries) and a multicolour mode (free background).
 - [ ] **M7-02** Clash overlay: outline offending cells in red while drawing.
 - [ ] **M7-03** Strict mode: tools refuse writes that break the current cell.
 - [ ] **M7-04** Auto-fix: best colours per cell by pixel count, remap rest to nearest allowed.

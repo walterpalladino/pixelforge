@@ -3,14 +3,28 @@ extends ConfirmationDialog
 ## Asks for the size and palette of a new document: a preset or a custom width
 ## and height, and the default greys or a built-in palette. Choosing a preset
 ## suggests the palette that suits it (for example C64 Pepto for the C64 sizes).
+## When PixelForge knows retro targets (M7-01), a Target choice comes first: a
+## target sets the size and palette itself.
 
 ## `preset` is null for a custom size, `palette` null for the default greys.
 signal create_requested(size: Vector2i, preset: CanvasPreset, palette: Palette)
+## A document for a retro target instead.
+signal target_requested(profile_id: StringName, mode_id: StringName, screen_id: StringName)
 
 ## Item id of the Custom entry; presets use their position in the list.
 ## (OptionButton treats -1 as "no id", so it cannot be used here.)
 const CUSTOM: int = 1000
 const DEFAULT_PALETTE: int = 1000
+## Item id of the no-target entry; targets use their position in `_targets`.
+const NO_TARGET: int = 1000
+
+
+## One target the Target choice offers: a profile's mode on one of its screens.
+class TargetEntry:
+	extends RefCounted
+	var profile: TargetProfile
+	var mode: TargetMode
+	var screen: TargetScreen
 
 var _presets: Array[CanvasPreset] = CanvasPreset.all()
 var _choice: OptionButton = OptionButton.new()
@@ -21,6 +35,9 @@ var _builtins: Array[BuiltinPalettes.Entry] = BuiltinPalettes.all()
 var _palette_choice: OptionButton = OptionButton.new()
 ## Set while the dialog itself changes the spin boxes.
 var _updating: bool = false
+var _targets: Array[TargetEntry] = []
+var _target_choice: OptionButton = OptionButton.new()
+var _target_label: Label = _label("Target")
 
 
 func _init() -> void:
@@ -28,6 +45,8 @@ func _init() -> void:
 	ok_button_text = "Create"
 	var form: GridContainer = GridContainer.new()
 	form.columns = 2
+	form.add_child(_target_label)
+	form.add_child(_target_choice)
 	form.add_child(_label("Preset"))
 	form.add_child(_choice)
 	form.add_child(_label("Width"))
@@ -56,8 +75,77 @@ func _init() -> void:
 	for at: int in _builtins.size():
 		_palette_choice.add_item("%s (%d)" % [_builtins[at].label, _palette_size(_builtins[at])], at)
 	_choice.item_selected.connect(_on_choice_selected)
+	_target_choice.name = "Target"
+	_target_choice.item_selected.connect(func(_index: int) -> void: _show_target())
 	confirmed.connect(_on_confirmed)
+	about_to_popup.connect(refresh_targets)
 	select_preset(&"vga_13h")
+	refresh_targets()
+
+
+## Lists the targets PixelForge knows now; the Target row shows only when there
+## are some. Keeps the chosen target when it is still there.
+func refresh_targets() -> void:
+	var chosen: TargetEntry = get_target()
+	_targets.clear()
+	_target_choice.clear()
+	_target_choice.add_item("None", NO_TARGET)
+	for profile: TargetProfile in TargetProfiles.all():
+		_target_choice.add_separator(profile.name)
+		for mode: TargetMode in profile.modes:
+			for screen: TargetScreen in mode.screens:
+				var entry: TargetEntry = TargetEntry.new()
+				entry.profile = profile
+				entry.mode = mode
+				entry.screen = screen
+				var screen_name: String = " (%s)" % screen.name if mode.screens.size() > 1 else ""
+				_target_choice.add_item("%s%s — %d×%d" % [mode.name, screen_name, screen.size.x, screen.size.y],
+					_targets.size())
+				_targets.append(entry)
+	var visible_row: bool = not _targets.is_empty()
+	_target_label.visible = visible_row
+	_target_choice.visible = visible_row
+	if chosen != null:
+		select_target(chosen.profile.id, chosen.mode.id, chosen.screen.id)
+	else:
+		_target_choice.select(_target_choice.get_item_index(NO_TARGET))
+		_show_target()
+
+
+## Chooses a target, or none for ids PixelForge does not know.
+func select_target(profile_id: StringName, mode_id: StringName, screen_id: StringName) -> void:
+	var id: int = NO_TARGET
+	for at: int in _targets.size():
+		var entry: TargetEntry = _targets[at]
+		if entry.profile.id == profile_id and entry.mode.id == mode_id and entry.screen.id == screen_id:
+			id = at
+	_target_choice.select(_target_choice.get_item_index(id))
+	_show_target()
+
+
+## The chosen target, or null for none.
+func get_target() -> TargetEntry:
+	var id: int = _target_choice.get_selected_id()
+	return null if id == NO_TARGET or id < 0 or id >= _targets.size() else _targets[id]
+
+
+## A target sets the size and palette, so their controls show it and wait.
+func _show_target() -> void:
+	var entry: TargetEntry = get_target()
+	for control: Control in [_choice, _width, _height, _palette_choice] as Array[Control]:
+		_set_enabled(control, entry == null)
+	if entry != null:
+		_show_size(entry.screen.size)
+		_choice.select(_choice.get_item_index(CUSTOM))
+
+
+static func _set_enabled(control: Control, enabled: bool) -> void:
+	var button: BaseButton = control as BaseButton
+	if button != null:
+		button.disabled = not enabled
+	var spin: SpinBox = control as SpinBox
+	if spin != null:
+		spin.editable = enabled
 
 
 ## Shows a preset's size, or keeps the size and shows Custom for an unknown id.
@@ -132,6 +220,10 @@ func _show_size(size: Vector2i) -> void:
 
 
 func _on_confirmed() -> void:
+	var entry: TargetEntry = get_target()
+	if entry != null:
+		target_requested.emit(entry.profile.id, entry.mode.id, entry.screen.id)
+		return
 	var id: StringName = get_palette_id()
 	create_requested.emit(get_size_choice(), get_preset(), null if id.is_empty() else BuiltinPalettes.make(id))
 

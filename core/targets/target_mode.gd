@@ -1,0 +1,90 @@
+class_name TargetMode
+extends RefCounted
+## One screen mode of a target: its screen sizes, the colours it can show and the
+## rules its pictures follow. For example ZX Spectrum "Screen", C64 "Multicolour
+## bitmap", Amiga "LowRes" (with PAL and NTSC screens).
+##
+## Colours: `colors` palette entries at most, each with `bit_depth` bits per
+## channel. A machine with colours of its own (ZX Spectrum, C64) gives them as
+## `fixed_palette`, which documents keep locked. A machine that makes some entries
+## from others (Amiga Extra Half-Brite) overrides derive().
+
+var id: StringName
+## As the New dialog shows it ("LowRes").
+var name: String
+## The first is the default.
+var screens: Array[TargetScreen] = []
+## How many palette entries pictures may use (2–256).
+var colors: int = Palette.MAX_SIZE
+## Bits per channel of the machine's colours (one of Palette.BIT_DEPTHS).
+var bit_depth: int = Palette.DEFAULT_BIT_DEPTH
+## The machine's own colours when they cannot be changed; null when the palette
+## is free.
+var fixed_palette: Palette = null
+var rules: Array[TargetRule] = []
+
+
+func _init(mode_id: StringName, mode_name: String, mode_screens: Array[TargetScreen]) -> void:
+	id = mode_id
+	name = mode_name
+	screens = mode_screens
+
+
+## The screen with this id, or null.
+func get_screen(screen_id: StringName) -> TargetScreen:
+	for screen: TargetScreen in screens:
+		if screen.id == screen_id:
+			return screen
+	return null
+
+
+## The palette a new document in this mode starts with: the machine's own colours,
+## or `colors` greys.
+func starting_palette() -> Palette:
+	if fixed_palette != null:
+		return fitted_palette(fixed_palette)
+	var greys: Palette = Palette.grayscale(mini(colors, 16))
+	return fitted_palette(greys)
+
+
+## `palette` changed as little as possible to suit the mode: the machine's own
+## colours (locked) for a fixed palette; otherwise the mode's bit depth, no more
+## entries than the mode has, and the derived entries made. A new palette.
+func fitted_palette(palette: Palette) -> Palette:
+	if fixed_palette != null:
+		var own: Palette = fixed_palette.clone()
+		own.locked = true
+		return own
+	var fitted: Palette = palette.clone()
+	fitted.locked = false
+	fitted.bit_depth = bit_depth
+	var kept: PackedColorArray = palette.get_colors().slice(0, colors)
+	fitted.set_colors(derive(kept))
+	return fitted
+
+
+## What in `palette` does not suit the mode, for the user; empty when it suits.
+func palette_problems(palette: Palette) -> PackedStringArray:
+	var problems: PackedStringArray = PackedStringArray()
+	if fixed_palette != null:
+		if palette.get_colors() != fixed_palette.get_colors():
+			problems.append("The palette is not the machine's own %d colours." % fixed_palette.size())
+		return problems
+	if palette.size() > colors:
+		problems.append("The palette has %d entries; %s shows %d." % [palette.size(), name, colors])
+	for at: int in palette.size():
+		if Palette.snap(palette.get_color(at), bit_depth) != palette.get_color(at):
+			problems.append("Some colours need more than %d bits per channel." % bit_depth)
+			break
+	var kept: PackedColorArray = palette.get_colors().slice(0, colors)
+	if derive(kept) != kept:
+		problems.append("Entries the machine makes from others do not match them.")
+	return problems
+
+
+## The colours with the entries the machine makes from others set. `colors_in`
+## holds at most `colors` entries. The default makes none. Work at the mode's
+## bit depth, as the hardware does (Extra Half-Brite halves the 4-bit value):
+## the palette rounds every colour to that depth afterwards.
+func derive(colors_in: PackedColorArray) -> PackedColorArray:
+	return colors_in
