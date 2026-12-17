@@ -126,7 +126,7 @@ func test_a_cell_with_too_many_colours_clashes() -> void:
 	_paint(document.get_layer(0), {Vector2i(9, 1): 1, Vector2i(10, 2): 2, Vector2i(3, 3): 1})
 	var clashes: Array[TargetClash] = TargetCheck.clashes(document, mode)
 	assert_array(_rects(clashes)).contains_exactly([Rect2i(8, 0, 8, 8)])
-	assert_str(clashes[0].message).contains("3 colours").contains("8×8").contains("2 allowed")
+	assert_str(clashes[0].message).is_equal("Cell: 3 colours, 2 allowed.")
 	# Filling the rest of the cell leaves 2 colours: no clash.
 	for y: int in 8:
 		for x: int in range(8, 16):
@@ -157,7 +157,7 @@ func test_a_free_background_does_not_count() -> void:
 	document.get_layer(0).set_pixel(3, 0, 4)
 	var clashes: Array[TargetClash] = TargetCheck.clashes(document, mode)
 	assert_array(_rects(clashes)).contains_exactly([Rect2i(0, 0, 4, 8)])
-	assert_str(clashes[0].message).contains("4 colours").contains("besides the background")
+	assert_str(clashes[0].message).is_equal("Cell: 4 colours besides the background, 3 allowed.")
 	# With another background index, clear pixels show it and it is the free one;
 	# index 0 then counts like any other colour.
 	document.background_index = 9

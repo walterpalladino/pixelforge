@@ -24,6 +24,10 @@ var undo_stack: UndoStack:
 var tools: ToolManager:
 	get:
 		return _tools
+## The places breaking the document's retro target (M7-02), kept up to date.
+var clashes: ClashTracker:
+	get:
+		return _clashes
 ## Strokes wrap around the canvas edges, for seamless tiles.
 var tile_mode: bool = false:
 	set(value):
@@ -76,6 +80,7 @@ var undo_budget: int = UndoStack.DEFAULT_BUDGET:
 var _document: Document = null
 var _undo_stack: UndoStack = null
 var _tools: ToolManager = ToolManager.new()
+var _clashes: ClashTracker = ClashTracker.new()
 var _active_layer: Layer = null
 var _brush: BrushSettings = BrushSettings.new()
 var _symmetry: Symmetry = Symmetry.new()
@@ -129,6 +134,7 @@ func set_document(edited: Document) -> void:
 	_document.size_changed.connect(_on_size_changed)
 	_active_layer = null
 	_on_layers_changed()
+	_clashes.set_document(edited)
 	_symmetry.axis = Vector2(edited.size) / 2.0
 	_text_tool.refresh_fonts(edited)
 	document_changed.emit()

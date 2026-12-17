@@ -56,6 +56,9 @@ var gradient_guide: GradientGuide:
 var selection_overlay: SelectionOverlay:
 	get:
 		return _selection_overlay
+var clash_overlay: ClashOverlay:
+	get:
+		return _clash_overlay
 var text_overlay: TextOverlay:
 	get:
 		return _text_overlay
@@ -76,6 +79,7 @@ var _symmetry_overlay: SymmetryOverlay = SymmetryOverlay.new()
 var _gradient_guide: GradientGuide = GradientGuide.new()
 var _selection_overlay: SelectionOverlay = SelectionOverlay.new()
 var _text_overlay: TextOverlay = TextOverlay.new()
+var _clash_overlay: ClashOverlay = ClashOverlay.new()
 ## The symmetry handle being dragged.
 var _axis_drag: SymmetryOverlay.Handle = SymmetryOverlay.Handle.NONE
 var _shift: bool = false
@@ -98,6 +102,7 @@ func _init() -> void:
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	add_child(_canvas)
 	add_child(_grid)
+	add_child(_clash_overlay)
 	add_child(_symmetry_overlay)
 	add_child(_selection_overlay)
 	add_child(_text_overlay)
@@ -345,7 +350,7 @@ func _apply_layout(zoomed: bool) -> void:
 	else:
 		_canvas.position = rect.position
 		_canvas.size = rect.size
-	for overlay: Control in [_grid, _symmetry_overlay, _selection_overlay, _text_overlay, _gradient_guide,
+	for overlay: Control in [_grid, _clash_overlay, _symmetry_overlay, _selection_overlay, _text_overlay, _gradient_guide,
 			_brush_cursor]:
 		overlay.position = rect.position
 		overlay.size = rect.size
@@ -377,6 +382,7 @@ func _on_document_properties_changed() -> void:
 
 func _set_overlay_size(document_size: Vector2i) -> void:
 	_grid.document_size = document_size
+	_clash_overlay.document_size = document_size
 	_symmetry_overlay.document_size = document_size
 	_gradient_guide.document_size = document_size
 	_selection_overlay.document_size = document_size

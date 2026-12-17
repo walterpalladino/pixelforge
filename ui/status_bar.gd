@@ -2,7 +2,8 @@ class_name StatusBar
 extends PanelContainer
 ## The line at the bottom of the window (M6-03): the pixel under the pointer, the
 ## palette index there (the top visible layer's, as the eyedropper picks it) with
-## that entry's colour, the zoom, and the selection's size. Its height stays the
+## that entry's colour, what breaks the document's retro target there (or how many
+## places do, M7-02), the zoom, and the selection's size. Its height stays the
 ## same whatever it shows. It keeps clear of the window's rounded corners on macOS.
 
 const SWATCH: Vector2 = Vector2(12.0, 12.0)
@@ -19,6 +20,7 @@ var _swatch: ColorRect = ColorRect.new()
 var _color: Label = Label.new()
 var _zoom: Label = Label.new()
 var _selection: Label = Label.new()
+var _clash: Label = Label.new()
 var _pixel: Vector2i = Vector2i(-1, -1)
 var _inside: bool = false
 var _row: HBoxContainer = HBoxContainer.new()
@@ -55,16 +57,19 @@ func _init() -> void:
 	_color.tooltip_text = "That entry's colour in the palette (red, green, blue)"
 	color_part.add_child(_color)
 	row.add_child(color_part)
-	var spacer: Control = Control.new()
-	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	row.add_child(spacer)
+	# Takes the room left, cut short if it must: the tooltip has all of it.
+	_clash.name = "Clash"
+	_clash.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_clash.clip_text = true
+	_clash.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	row.add_child(_clash)
 	_selection.name = "Selection"
 	_selection.tooltip_text = "Size of the selection"
 	row.add_child(_selection)
 	_zoom.name = "Zoom"
 	_zoom.tooltip_text = "Zoom"
 	row.add_child(_zoom)
-	for label: Label in [_cursor, _index, _color, _selection, _zoom]:
+	for label: Label in [_cursor, _index, _color, _clash, _selection, _zoom]:
 		label.mouse_filter = Control.MOUSE_FILTER_PASS
 	show_cursor(Vector2i(-1, -1), false)
 
@@ -85,6 +90,7 @@ func set_session(session: EditorSession) -> void:
 	_session = session
 	session.selection_changed.connect(show_selection)
 	session.document_changed.connect(_on_document_changed)
+	session.clashes.changed.connect(show_clash)
 	_on_document_changed()
 
 
@@ -94,6 +100,22 @@ func show_cursor(pixel: Vector2i, inside: bool) -> void:
 	_inside = inside
 	_cursor.text = "%d, %d" % [pixel.x, pixel.y] if inside else ""
 	_show_index()
+	show_clash()
+
+
+## What breaks the target under the pointer; elsewhere, how many places do.
+func show_clash() -> void:
+	var tracker: ClashTracker = _session.clashes if _session != null else null
+	var text: String = ""
+	if tracker != null and tracker.has_target():
+		var here: TargetClash = tracker.clash_at(_pixel) if _inside else null
+		if here != null:
+			text = here.message
+		else:
+			var count: int = tracker.count()
+			text = "" if count == 0 else ("1 clash" if count == 1 else "%d clashes" % count)
+	_clash.text = text
+	_clash.tooltip_text = text
 
 
 func show_zoom(zoom: int) -> void:

@@ -53,8 +53,9 @@ func cell_problem(indices: PackedByteArray, background: int) -> String:
 		counted -= 1
 	if counted <= max_colors:
 		return ""
+	# Short: the status bar shows it beside the pointer's pixel and colour.
 	var free_note: String = " besides the background" if background_free else ""
-	return "%d colours in this %d×%d cell; %d allowed%s." % [counted, cell.x, cell.y, max_colors, free_note]
+	return "Cell: %d colours%s, %d allowed." % [counted, free_note, max_colors]
 
 
 ## The different indices a cell shows, each once, in the order first seen.

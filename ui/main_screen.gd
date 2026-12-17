@@ -40,7 +40,7 @@ enum BrushItem { MAKE, FLIP_HORIZONTAL, FLIP_VERTICAL, ROTATE_CLOCKWISE, ROTATE_
 	BUILTIN }
 enum SelectItem { ALL, NONE, INVERT, FLIP_HORIZONTAL, FLIP_VERTICAL, ROTATE_CLOCKWISE, ROTATE_COUNTERCLOCKWISE,
 	COMMIT, CANCEL }
-enum ViewItem { ASPECT_CORRECTION, PIXEL_GRID, CELL_GRID, TILE_MODE, PREVIEW }
+enum ViewItem { ASPECT_CORRECTION, PIXEL_GRID, CELL_GRID, CLASHES, TILE_MODE, PREVIEW }
 enum HelpItem { MANUAL, SHORTCUTS, LICENSES, ABOUT }
 enum PaletteItem { EDIT, RAMP, IMPORT, EXPORT, FROM_IMAGE, BLEND }
 enum LayerItem { NEW, DUPLICATE, DELETE, RENAME, MOVE_UP, MOVE_DOWN, MERGE_DOWN, FLATTEN, REFERENCE, CONVERT_TEXT,
@@ -135,6 +135,8 @@ var _shown_stack: UndoStack = null
 var _status_bar: StatusBar = StatusBar.new()
 var _help_menu: PopupMenu = PopupMenu.new()
 var _about_dialog: AcceptDialog = AcceptDialog.new()
+## View > Clash Overlay.
+var _clashes_shown: bool = true
 var _manual_window: ManualWindow = null
 var _licenses_dialog: LicensesDialog = null
 var _shortcuts_window: ShortcutsWindow = ShortcutsWindow.new()
@@ -781,11 +783,25 @@ func run_view_item(item: ViewItem) -> void:
 			grid.pixel_grid = not grid.pixel_grid
 		ViewItem.CELL_GRID:
 			grid.cell_grid = not grid.cell_grid
+		ViewItem.CLASHES:
+			_clashes_shown = not _clashes_shown
+			show_clashes()
 		ViewItem.TILE_MODE:
 			set_tile_mode(not _session.tile_mode)
 		ViewItem.PREVIEW:
 			_preview.visible = not _preview.visible
 			(find_child("PreviewLine", true, false) as Control).visible = _preview.visible
+	_sync_view_menu()
+
+
+## Outlines the places that break the document's target (M7-02), when the
+## overlay is on and the document has a target PixelForge knows.
+func show_clashes() -> void:
+	var tracker: ClashTracker = _session.clashes
+	var rects: Array[Rect2i] = []
+	if _clashes_shown and tracker.has_target():
+		rects = tracker.rects()
+	_canvas_area.clash_overlay.show_rects(rects)
 	_sync_view_menu()
 
 
@@ -979,6 +995,8 @@ func _build() -> void:
 	_actions.changed.connect(_show_keys)
 	_show_keys()
 
+	_session.clashes.changed.connect(show_clashes)
+	show_clashes()
 	_new_dialog.create_requested.connect(_session.new_document)
 	_new_dialog.target_requested.connect(func(profile_id: StringName, mode_id: StringName,
 			screen_id: StringName) -> void: _report(_session.new_target_document(profile_id, mode_id, screen_id)))
@@ -1483,6 +1501,7 @@ func _build_view_menu() -> void:
 	_view_menu.add_separator()
 	_menu_item(_view_menu, "Pixel Grid", ViewItem.PIXEL_GRID, &"pixel_grid", [], run_view_item.bind(ViewItem.PIXEL_GRID), false, true)
 	_menu_item(_view_menu, "Cell Grid", ViewItem.CELL_GRID, &"cell_grid", [], run_view_item.bind(ViewItem.CELL_GRID), false, true)
+	_menu_item(_view_menu, "Clash Overlay", ViewItem.CLASHES, &"clash_overlay", [], run_view_item.bind(ViewItem.CLASHES), false, true)
 	_view_menu.add_separator()
 	_menu_item(_view_menu, "Tile Mode", ViewItem.TILE_MODE, &"tile_mode", [], run_view_item.bind(ViewItem.TILE_MODE), false, true)
 	_view_menu.add_separator()
@@ -1607,6 +1626,8 @@ func _sync_view_menu() -> void:
 	_set_checked(_view_menu, ViewItem.PIXEL_GRID, grid.pixel_grid)
 	_set_checked(_view_menu, ViewItem.CELL_GRID, grid.cell_grid)
 	_set_checked(_view_menu, ViewItem.TILE_MODE, _session.tile_mode)
+	_set_checked(_view_menu, ViewItem.CLASHES, _clashes_shown)
+	_view_menu.set_item_disabled(_view_menu.get_item_index(ViewItem.CLASHES), not _session.clashes.has_target())
 	_set_checked(_view_menu, ViewItem.PREVIEW, _preview.visible)
 	_sync_quick_actions()
 
