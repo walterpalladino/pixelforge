@@ -22,6 +22,9 @@ var bit_depth: int = Palette.DEFAULT_BIT_DEPTH
 ## is free.
 var fixed_palette: Palette = null
 var rules: Array[TargetRule] = []
+## The ways the editor can show the picture as the machine stores it (M7-05),
+## the first being the usual one. Empty when the mode has none.
+var attribute_views: Array[AttributeView] = []
 
 
 func _init(mode_id: StringName, mode_name: String, mode_screens: Array[TargetScreen]) -> void:

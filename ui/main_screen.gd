@@ -40,7 +40,7 @@ enum BrushItem { MAKE, FLIP_HORIZONTAL, FLIP_VERTICAL, ROTATE_CLOCKWISE, ROTATE_
 	BUILTIN }
 enum SelectItem { ALL, NONE, INVERT, FLIP_HORIZONTAL, FLIP_VERTICAL, ROTATE_CLOCKWISE, ROTATE_COUNTERCLOCKWISE,
 	COMMIT, CANCEL }
-enum ViewItem { ASPECT_CORRECTION, PIXEL_GRID, CELL_GRID, CLASHES, TILE_MODE, PREVIEW }
+enum ViewItem { ASPECT_CORRECTION, PIXEL_GRID, CELL_GRID, CLASHES, TILE_MODE, PREVIEW, ATTRIBUTES, ATTRIBUTE_KINDS }
 enum HelpItem { MANUAL, SHORTCUTS, LICENSES, ABOUT }
 enum PaletteItem { EDIT, RAMP, IMPORT, EXPORT, FROM_IMAGE, BLEND }
 enum LayerItem { NEW, DUPLICATE, DELETE, RENAME, MOVE_UP, MOVE_DOWN, MERGE_DOWN, FLATTEN, REFERENCE, CONVERT_TEXT,
@@ -137,6 +137,10 @@ var _help_menu: PopupMenu = PopupMenu.new()
 var _about_dialog: AcceptDialog = AcceptDialog.new()
 ## View > Clash Overlay.
 var _clashes_shown: bool = true
+## View > Choose Attribute View: the view last chosen, shown by View > Attribute
+## View when the target has it.
+var _attribute_choice: StringName = &""
+var _attribute_menu: PopupMenu = PopupMenu.new()
 var _manual_window: ManualWindow = null
 var _licenses_dialog: LicensesDialog = null
 var _shortcuts_window: ShortcutsWindow = ShortcutsWindow.new()
@@ -790,6 +794,8 @@ func run_view_item(item: ViewItem) -> void:
 		ViewItem.CLASHES:
 			_clashes_shown = not _clashes_shown
 			show_clashes()
+		ViewItem.ATTRIBUTES:
+			toggle_attributes()
 		ViewItem.TILE_MODE:
 			set_tile_mode(not _session.tile_mode)
 		ViewItem.PREVIEW:
@@ -806,6 +812,35 @@ func show_clashes() -> void:
 	if _clashes_shown and tracker.has_target():
 		rects = tracker.rects()
 	_canvas_area.clash_overlay.show_rects(rects)
+	_sync_view_menu()
+
+
+## Shows the attribute view (M7-05) chosen last, or the target's first; hides it
+## when shown.
+func toggle_attributes() -> void:
+	var attributes: AttributeRenderer = _session.attributes
+	if attributes.get_view() != null:
+		attributes.show_view(&"")
+		return
+	var views: Array[AttributeView] = attributes.views()
+	if views.is_empty():
+		return
+	var chosen: StringName = views[0].id
+	for view: AttributeView in views:
+		if view.id == _attribute_choice:
+			chosen = view.id
+	attributes.show_view(chosen)
+
+
+## Shows the target's attribute view `view_id` (View > Choose Attribute View).
+func choose_attributes(view_id: StringName) -> void:
+	_attribute_choice = view_id
+	_session.attributes.show_view(view_id)
+
+
+## Draws the attribute view over the canvas, or takes it away.
+func show_attributes() -> void:
+	_canvas_area.attribute_layer.show_picture(_session.attributes.get_image())
 	_sync_view_menu()
 
 
@@ -1001,6 +1036,8 @@ func _build() -> void:
 
 	_session.clashes.changed.connect(show_clashes)
 	show_clashes()
+	_session.attributes.changed.connect(show_attributes)
+	show_attributes()
 	_new_dialog.create_requested.connect(_session.new_document)
 	_new_dialog.target_requested.connect(func(profile_id: StringName, mode_id: StringName,
 			screen_id: StringName) -> void: _report(_session.new_target_document(profile_id, mode_id, screen_id)))
@@ -1512,6 +1549,11 @@ func _build_view_menu() -> void:
 	_menu_item(_view_menu, "Pixel Grid", ViewItem.PIXEL_GRID, &"pixel_grid", [], run_view_item.bind(ViewItem.PIXEL_GRID), false, true)
 	_menu_item(_view_menu, "Cell Grid", ViewItem.CELL_GRID, &"cell_grid", [], run_view_item.bind(ViewItem.CELL_GRID), false, true)
 	_menu_item(_view_menu, "Clash Overlay", ViewItem.CLASHES, &"clash_overlay", [], run_view_item.bind(ViewItem.CLASHES), false, true)
+	_menu_item(_view_menu, "Attribute View", ViewItem.ATTRIBUTES, &"attribute_view", [], run_view_item.bind(ViewItem.ATTRIBUTES), false, true)
+	_attribute_menu.name = "AttributeViews"
+	_attribute_menu.index_pressed.connect(func(at: int) -> void:
+		choose_attributes(StringName(str(_attribute_menu.get_item_metadata(at)))))
+	_view_menu.add_submenu_node_item("Choose Attribute View", _attribute_menu, ViewItem.ATTRIBUTE_KINDS)
 	_view_menu.add_separator()
 	_menu_item(_view_menu, "Tile Mode", ViewItem.TILE_MODE, &"tile_mode", [], run_view_item.bind(ViewItem.TILE_MODE), false, true)
 	_view_menu.add_separator()
@@ -1638,6 +1680,17 @@ func _sync_view_menu() -> void:
 	_set_checked(_view_menu, ViewItem.TILE_MODE, _session.tile_mode)
 	_set_checked(_view_menu, ViewItem.CLASHES, _clashes_shown)
 	_view_menu.set_item_disabled(_view_menu.get_item_index(ViewItem.CLASHES), not _session.clashes.has_target())
+	var views: Array[AttributeView] = _session.attributes.views()
+	var shown: AttributeView = _session.attributes.get_view()
+	_set_checked(_view_menu, ViewItem.ATTRIBUTES, shown != null)
+	_view_menu.set_item_disabled(_view_menu.get_item_index(ViewItem.ATTRIBUTES), views.is_empty())
+	_view_menu.set_item_disabled(_view_menu.get_item_index(ViewItem.ATTRIBUTE_KINDS), views.size() < 2)
+	_attribute_menu.clear()
+	for view: AttributeView in views:
+		_attribute_menu.add_radio_check_item(view.name)
+		var at: int = _attribute_menu.item_count - 1
+		_attribute_menu.set_item_metadata(at, String(view.id))
+		_attribute_menu.set_item_checked(at, shown == view)
 	_set_checked(_view_menu, ViewItem.PREVIEW, _preview.visible)
 	_sync_quick_actions()
 

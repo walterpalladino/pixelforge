@@ -100,6 +100,7 @@ func set_session(session: EditorSession) -> void:
 	session.selection_changed.connect(show_selection)
 	session.document_changed.connect(_on_document_changed)
 	session.clashes.changed.connect(show_clash)
+	session.attributes.changed.connect(show_clash)
 	session.strict_refused.connect(show_refusal)
 	_on_document_changed()
 
@@ -126,7 +127,9 @@ func is_showing_refusal() -> bool:
 	return not _refusal.is_stopped()
 
 
-## What breaks the target under the pointer; elsewhere, how many places do.
+## What breaks the target under the pointer; else, with an attribute view shown
+## (M7-05), the values of the cell under the pointer; elsewhere, how many places
+## break the target.
 func show_clash() -> void:
 	if is_showing_refusal():
 		return
@@ -134,8 +137,11 @@ func show_clash() -> void:
 	var text: String = ""
 	if tracker != null and tracker.has_target():
 		var here: TargetClash = tracker.clash_at(_pixel) if _inside else null
+		var values: String = _session.attributes.describe(_pixel) if _inside else ""
 		if here != null:
 			text = here.message
+		elif not values.is_empty():
+			text = values
 		else:
 			var count: int = tracker.count()
 			text = "" if count == 0 else ("1 clash" if count == 1 else "%d clashes" % count)

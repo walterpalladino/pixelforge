@@ -34,6 +34,10 @@ var strict: bool = false
 var clashes: ClashTracker:
 	get:
 		return _clashes
+## The attribute view shown over the canvas (M7-05), kept drawn.
+var attributes: AttributeRenderer:
+	get:
+		return _attributes
 ## Strokes wrap around the canvas edges, for seamless tiles.
 var tile_mode: bool = false:
 	set(value):
@@ -87,6 +91,7 @@ var _document: Document = null
 var _undo_stack: UndoStack = null
 var _tools: ToolManager = ToolManager.new()
 var _clashes: ClashTracker = ClashTracker.new()
+var _attributes: AttributeRenderer = AttributeRenderer.new()
 var _active_layer: Layer = null
 var _brush: BrushSettings = BrushSettings.new()
 var _symmetry: Symmetry = Symmetry.new()
@@ -141,6 +146,7 @@ func set_document(edited: Document) -> void:
 	_active_layer = null
 	_on_layers_changed()
 	_clashes.set_document(edited)
+	_attributes.set_document(edited)
 	_symmetry.axis = Vector2(edited.size) / 2.0
 	_text_tool.refresh_fonts(edited)
 	document_changed.emit()
@@ -250,11 +256,50 @@ func fix_clashes() -> String:
 		return "Nothing to fix: no clashes."
 	var before: PackedByteArray = TargetCheck.picture_of(_document).get_data()
 	var after: PackedByteArray = TargetCheck.fixed_picture(_document, choice.mode, area).get_data()
+	_write_shown(before, after, "Fix Clashes")
+	var left: int = TargetCheck.clashes(_document, choice.mode, area).size()
+	if left == 0:
+		return ""
+	return "%d %s could not be fixed: some pixels are on locked or text layers, or the target's rules cannot fix them." % [
+		left, "clash" if left == 1 else "clashes"]
+
+
+## Gives field number `field` of the shown attribute view's cell holding `pixel`
+## the value `value` (M7-05), as the view decides (CellColorsView recolours the
+## cell's pixels of that colour). Pixels go to the layers that show them, as in
+## fix_clashes(). One undo step.
+func set_attribute(pixel: Vector2i, field: int, value: int) -> String:
+	if _busy():
+		return PROBLEM_BUSY
+	var view: AttributeView = _attributes.get_view()
+	if view == null:
+		return "No attribute view is shown."
+	if not Rect2i(Vector2i.ZERO, _document.size).has_point(pixel):
+		return ""
+	if not view.can_edit(field):
+		return "This value cannot be changed here."
+	var picture: Image = TargetCheck.picture_of(_document)
+	var before: PackedByteArray = picture.get_data()
+	if not view.set_value(picture, _document.background_index, pixel, field, value):
+		return ""
+	var skipped: int = _write_shown(before, picture.get_data(), "Change %s" % view.fields()[field].name)
+	if skipped > 0:
+		return "Some pixels are on locked or text layers and were left."
+	return ""
+
+
+## Writes the pixels that differ between two pictures as exported (RG8, see
+## TargetCheck.picture_of()) to the layers that show them: each to the shown
+## layer whose opaque pixel shows it, pixels showing the background to the active
+## layer (or the lowest shown one that can be painted). One undo step `what`.
+## Returns how many pixels could not be written (locked or text layers).
+func _write_shown(before: PackedByteArray, after: PackedByteArray, what: String) -> int:
 	var shown: Array[Layer] = []
 	for layer: Layer in _document.get_layers():
 		if layer.visible and layer.kind != Layer.Kind.REFERENCE:
 			shown.push_front(layer)
-	var base: Layer = _fix_base(shown)
+	var base: Layer = _base_layer(shown)
+	var skipped: int = 0
 	var snapshots: Dictionary[Layer, Image] = {}
 	var dirty: Dictionary[Layer, Rect2i] = {}
 	var width: int = _document.size.x
@@ -270,6 +315,7 @@ func fix_clashes() -> String:
 					owner = layer
 					break
 			if owner == null or not owner.is_paintable():
+				skipped += 1
 				continue
 			if not snapshots.has(owner):
 				snapshots[owner] = owner.get_image().duplicate() as Image
@@ -278,25 +324,21 @@ func fix_clashes() -> String:
 				dirty[owner] = dirty[owner].merge(pixel) if dirty.has(owner) else pixel
 	var parts: Array[Command] = []
 	for layer: Layer in dirty:
-		var command: PixelCommand = PixelCommand.since(layer, snapshots[layer], dirty[layer], "Fix Clashes")
+		var command: PixelCommand = PixelCommand.since(layer, snapshots[layer], dirty[layer], what)
 		if command != null:
 			parts.append(command)
 		layer.mark_changed(dirty[layer])
 	if parts.size() == 1:
 		_undo_stack.record(parts[0])
 	elif parts.size() > 1:
-		_undo_stack.record(CommandGroup.new(parts, "Fix Clashes"))
-	var left: int = TargetCheck.clashes(_document, choice.mode, area).size()
-	if left == 0:
-		return ""
-	return "%d %s could not be fixed: some pixels are on locked or text layers, or the target's rules cannot fix them." % [
-		left, "clash" if left == 1 else "clashes"]
+		_undo_stack.record(CommandGroup.new(parts, what))
+	return skipped
 
 
-## The layer auto-fix paints pixels that show the background on: the active
-## layer if it shows and can be painted, else the lowest such layer. `shown` is
-## top first.
-func _fix_base(shown: Array[Layer]) -> Layer:
+## The layer pixels showing the background are painted on (auto-fix, attribute
+## edits): the active layer if it shows and can be painted, else the lowest such
+## layer. `shown` is top first.
+func _base_layer(shown: Array[Layer]) -> Layer:
 	if shown.has(_active_layer) and _active_layer.is_paintable() and not _active_layer.alpha_lock:
 		return _active_layer
 	for at: int in range(shown.size() - 1, -1, -1):
