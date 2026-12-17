@@ -4,7 +4,7 @@ Dec 14, 2026 · @Walter
 
 ## Overview & vision
 
-PixelForge is a desktop pixel-art editor built in Godot 4.8 for indexed-colour images at low and medium resolutions. Its core feature is palette cycling set per layer and rendered by shader, so animated layers never change their pixel data. It brings the Deluxe Paint workflow (fixed palette, colour cycling, single-key tools) together with modern layers and file formats. Later it adds the hard constraints of the ZX Spectrum and Commodore 64.
+PixelForge is a desktop pixel-art editor built in Godot 4.8 for indexed-colour images at low and medium resolutions. Its core feature is palette cycling set per layer and rendered by shader, so animated layers never change their pixel data. It brings the Deluxe Paint workflow (fixed palette, colour cycling, single-key tools) together with modern layers and file formats. Later it adds the hard constraints of the ZX Spectrum, the Commodore 64 and the Amiga's screen modes.
 
 **Design pillars**
 
@@ -309,9 +309,9 @@ One main window with fixed docks around a central canvas; every action has a reb
 
 Tools never touch the GPU: they change RG8 images and the palette through commands, and each LayerView only uploads and displays them. Services are plain GDScript classes with no scene dependencies, so rasterizers and codecs are unit-tested in isolation.
 
-## Retro targets: ZX Spectrum & C64 (later)
+## Retro targets: ZX Spectrum, C64 & Amiga (later)
 
-A **target profile** adds hard limits to a document: resolution, a locked palette, per-cell colour limits and native exporters. Profiles come after v1 and are built as plug-in modules, so more machines (CPC, MSX, Amiga OCS) can follow.
+A **target profile** adds hard limits to a document: resolution, a locked palette, per-cell colour limits and native exporters. Profiles come after v1 and are built as plug-in modules, so more machines (CPC, MSX, Amiga AGA) can follow.
 
 | Target | Mode | Size | Cell constraint | Native export |
 | --- | --- | --- | --- | --- |
@@ -319,13 +319,16 @@ A **target profile** adds hard limits to a document: resolution, a locked palett
 | C64 | Hires bitmap | 320×200 | 8×8 cell: 2 of 16 colours | Art Studio, raw bitmap + screen RAM |
 | C64 | Multicolour bitmap | 160×200, double-wide pixels | 4×8 cell: 3 free colours + 1 global background | Koala (10,003 bytes) |
 | C64 | Sprites | 24×21 hires / 12×21 multicolour | 1 colour, or 1 own + 2 shared multicolours | 64-byte sprite blocks |
+| Amiga OCS | LowRes / LowRes Interlaced | 320×256 / 320×512 PAL, 320×200 / 320×400 NTSC | No cells: 32 colours (5 planes) of 4,096; Extra Half-Brite 64 (32 derived); HAM6 as a stretch goal | ILBM with `CAMG` and `CRNG` |
+| Amiga OCS | HiRes / HiRes Interlaced | 640×256 / 640×512 PAL, 640×200 / 640×400 NTSC | No cells: 16 colours (4 planes) of 4,096 | ILBM with `CAMG` and `CRNG` |
+| Amiga ECS | Super-HiRes / Super-HiRes Interlaced | 1280×256 / 1280×512 PAL, 1280×200 / 1280×400 NTSC | No cells: 4 colours (2 planes) | ILBM with `CAMG` and `CRNG` |
 
 **Profile features**
 
 - **Clash overlay:** cells that break the rule are outlined in red as you draw.
 - **Strict mode:** tools refuse to write a colour that would break the current cell.
 - **Auto-fix:** pick the best colours per cell by pixel count, then remap the rest to the nearest allowed colour.
-- **Attribute view:** show and edit the Spectrum ink/paper/bright layer or the C64 screen and colour RAM directly.
+- **Attribute view:** show and edit the Spectrum ink/paper/bright layer or the C64 screen and colour RAM directly; on the Amiga, a bitplane view.
 - **Flash preview:** the Spectrum FLASH attribute reuses the cycling clock, so it animates on the canvas.
 - **Round trip:** exported files can be checked by loading them in an emulator.
 
@@ -369,7 +372,7 @@ Eight milestones in order, then a later list; each ends with a gate that must pa
 6. **M5 Import & export:** indexed PNG, GIF (static and animated), BMP, PCX, ILBM with `CRNG`, Godot asset export, truecolour import with quantizing, transparency fill warning.
    - Gate: every format round-trips through the app without changing a pixel or palette entry.
 7. **M6 Polish & release:** shortcut editor, autosave and recovery, preferences, packaged builds for Windows, Linux and macOS.
-8. **M7 Retro targets:** ZX Spectrum profile first, then C64 hires, multicolour and sprites.
+8. **M7 Retro targets:** ZX Spectrum profile first, then C64 hires, multicolour and sprites, then the Amiga screen modes (OCS, Super-HiRes from ECS).
 9. **Later:** frame animation with onion skin, CRT preview shader, Deluxe Paint keymap, reduce colours, headless batch export, Lospec palette browser.
 
 ## Design decisions

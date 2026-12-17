@@ -427,6 +427,7 @@ TweenVision (`../tweenvision`, MIT, same author, Godot 4.7, same static-typing r
 
 ### Framework
 - [ ] **M7-01** Target profile plug-in module interface: resolution, locked palette, per-cell rules, native exporters.
+  - Must also cover the Amiga (M7-15..21), which has no attribute cells: a profile can have several modes (and PAL/NTSC sizes) to choose from, limit the number of palette entries (2^bitplanes), fix the colour depth (Palette bit depth), derive palette entries from others (Extra Half-Brite), set the pixel aspect, and give rules per pixel that depend on the pixel to the left (HAM6) instead of per cell. Clash overlay, strict mode and auto-fix work on "places that break the rule", whether cells or pixels.
 - [ ] **M7-02** Clash overlay: outline offending cells in red while drawing.
 - [ ] **M7-03** Strict mode: tools refuse writes that break the current cell.
 - [ ] **M7-04** Auto-fix: best colours per cell by pixel count, remap rest to nearest allowed.
@@ -445,6 +446,28 @@ TweenVision (`../tweenvision`, MIT, same author, Godot 4.7, same static-typing r
 - [ ] **M7-13** Screen RAM / colour RAM attribute view.
 - [ ] **M7-14** Emulator round-trip verification procedure (documented).
 
+### Amiga (third)
+Amiga screens have no attribute cells: the limits are the number of bitplanes (so the number of colours), 12-bit colour (4 bits per channel, 4,096 colours) and, in HAM, a rule per pixel. Colour cycling is native (Deluxe Paint), and ILBM export with `CRNG` already exists (M5).
+
+| Mode | PAL | NTSC | Colours (planes) | Pixel aspect (PAL / NTSC) |
+| --- | --- | --- | --- | --- |
+| LowRes | 320×256 | 320×200 | 32 (5) | 1.07 / 0.83 |
+| LowRes Interlaced | 320×512 | 320×400 | 32 (5) | 2.14 / 1.67 |
+| HiRes | 640×256 | 640×200 | 16 (4) | 0.54 / 0.42 |
+| HiRes Interlaced | 640×512 | 640×400 | 16 (4) | 1.07 / 0.83 |
+| Super-HiRes (ECS) | 1280×256 | 1280×200 | 4 (2) | 0.27 / 0.21 |
+| Super-HiRes Interlaced (ECS) | 1280×512 | 1280×400 | 4 (2) | 0.54 / 0.42 |
+
+Aspects follow the existing presets (PAL lowres 1.07, NTSC lowres 0.83): hires halves them, interlace doubles them.
+
+- [ ] **M7-15** OCS profile: LowRes, LowRes Interlaced, HiRes, HiRes Interlaced, each with PAL and NTSC sizes (table above); colours limited to 2^planes entries at 4 bits per channel. The New dialog offers every mode (the presets today have only PAL lowres and hires interlaced). Optional overscan sizes (e.g. 352×272 / 704×544 PAL); check them before adding.
+- [ ] **M7-16** Super-HiRes and Super-HiRes Interlaced (ECS, not OCS: Super Denise, A500+/A600/A3000): 1280 wide, 4 colours. Check the colour depth in the ECS Hardware Reference Manual: if it is 2 bits per channel (64 colours), Palette.BIT_DEPTHS (3, 4, 6, 8) needs a 2. A drawing 1280 wide needs the zoom and canvas checked at those sizes.
+- [ ] **M7-17** Extra Half-Brite (LowRes, 6 planes): 64 colours, where entries 32-63 are entries 0-31 at half brightness (each channel shifted right one bit). Those 32 are derived and locked, and follow when 0-31 change. Reading EHB ILBM already works (M5); it should open as this mode.
+- [ ] **M7-18** Native ILBM for the profile: `CAMG` with the mode ID (LORES 0x0, HIRES 0x8000, LACE 0x4, SUPERHIRES 0x8020, EHB 0x80, HAM 0x800, with the PAL 0x21000 / NTSC 0x11000 monitor ID), the mode's number of planes (not the palette's), the colour map at 4 bits per channel. Opening an ILBM with `CAMG` sets the profile and mode. At most 6 planes, no mask plane unless asked; warn about what Deluxe Paint cannot show (Smooth cycling, palette blending). Round-trip test.
+- [ ] **M7-19** Bitplane view (the Amiga's attribute view, on M7-05): show one plane or all, and which entries a layer really uses compared with the mode's limit.
+- [ ] **M7-20** HAM6 (stretch, LowRes only): 16 base colours; every other pixel takes the colour of the pixel to its left (the background colour at the start of a line) with one channel (R, G or B) changed. Clash overlay and strict mode for that rule; auto-fix converts a picture to HAM by choosing, for each pixel, a base colour or a change to one channel. Reading HAM ILBM (refused today) and writing it. Pixels are still palette indices, so how a HAM picture is held (more than 256 colours) must be decided first.
+- [ ] **M7-21** Round-trip check: exports opened in Deluxe Paint (in an emulator such as WinUAE / FS-UAE) for each mode, written up with M7-14's procedure.
+
 ---
 
 ## Later (deferred in GDD)
@@ -455,4 +478,4 @@ TweenVision (`../tweenvision`, MIT, same author, Godot 4.7, same static-typing r
 - [ ] **L-04** Reduce colours (remove N entries, remap to nearest kept).
 - [ ] **L-05** Headless batch export (`.pforge` → PNG/GIF from command line).
 - [ ] **L-06** Lospec palette browser.
-- [ ] **L-07** Further target profiles: Amstrad CPC, MSX, Amiga OCS.
+- [ ] **L-07** Further target profiles: Amstrad CPC, MSX, Amiga AGA (8 planes, 24-bit colour, HAM8). Copper effects (palette changes per line) on any Amiga profile.
