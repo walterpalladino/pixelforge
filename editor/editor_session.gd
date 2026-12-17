@@ -4,6 +4,8 @@ extends RefCounted
 ## and the tools. The UI sends input here; nothing here knows about the UI.
 
 signal document_changed
+## Strict mode refused a write (M7-03), with the target's reason.
+signal strict_refused(message: String)
 signal active_layer_changed(layer: Layer)
 signal tile_mode_changed(on: bool)
 signal symmetry_changed
@@ -24,6 +26,10 @@ var undo_stack: UndoStack:
 var tools: ToolManager:
 	get:
 		return _tools
+## Strict mode (M7-03): painting refuses writes that would break the target's
+## rules. Kept for the session, whatever document is open; it does nothing without
+## a target PixelForge knows.
+var strict: bool = false
 ## The places breaking the document's retro target (M7-02), kept up to date.
 var clashes: ClashTracker:
 	get:
@@ -212,6 +218,17 @@ func set_target(profile_id: StringName, mode_id: StringName, screen_id: StringNa
 func clear_target() -> void:
 	if _document.has_target():
 		_undo_stack.push(TargetCommand.new(_document, &"", &"", &""))
+
+
+## The guard for a stroke on `layer`: null unless strict mode is on and the
+## document has a target PixelForge knows.
+func strict_guard(layer: Layer) -> StrictGuard:
+	var choice: TargetProfiles.Choice = target_choice()
+	if not strict or choice == null:
+		return null
+	var guard: StrictGuard = StrictGuard.new(_document, layer, choice.mode)
+	guard.refused.connect(strict_refused.emit)
+	return guard
 
 
 ## Opens a .pforge file. Returns what went wrong, or an empty string; on failure
@@ -768,6 +785,7 @@ func _paint_selected(area: Rect2i, index: int, coverage: int, only: int, what: S
 		return "\"%s\" cannot be painted on." % _active_layer.name
 	var stroke: PixelStroke = PixelStroke.new(_active_layer)
 	stroke.mask = _selection.mask
+	stroke.guard = strict_guard(_active_layer)
 	stroke.only_index = only
 	stroke.paint_run(area, index, coverage)
 	var command: PixelCommand = stroke.finish(what)
@@ -1101,6 +1119,7 @@ func _rasterize_text(editing: TextEditing) -> String:
 			"\"%s\" cannot be painted on, so the text became a Text layer." % layer.name
 	var stroke: PixelStroke = PixelStroke.new(layer)
 	stroke.mask = _selection.mask
+	stroke.guard = strict_guard(layer)
 	var image: Image = editing.drawn.image
 	var data: PackedByteArray = image.get_data()
 	for y: int in image.get_height():

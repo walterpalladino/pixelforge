@@ -28,6 +28,37 @@ func check(_picture: Image, _background: int, _area: Rect2i) -> Array[TargetClas
 	return []
 
 
+## Why making `pixel` show `index` is refused (strict mode, M7-03), or an empty
+## string when it is allowed. Refused only when it would break a place that is
+## right now: a place already broken can still be painted, so it can be mended.
+## `shown` is a Callable(x: int, y: int) -> int giving the index each pixel shows
+## now (clear pixels already show `background`).
+##
+## The default checks the pixel's place before and after on a copy of the place
+## alone, so it suits rules whose places do not depend on where they sit beyond
+## their own alignment (cells, rows). Rules override it to be quicker.
+func refusal(shown: Callable, picture_size: Vector2i, background: int, pixel: Vector2i, index: int) -> String:
+	var place: Rect2i = places(Rect2i(pixel, Vector2i.ONE), picture_size)
+	var before: Image = Image.create_empty(place.size.x, place.size.y, false, IndexImage.FORMAT)
+	for y: int in place.size.y:
+		for x: int in place.size.x:
+			var shown_index: int = shown.call(place.position.x + x, place.position.y + y)
+			before.set_pixel(x, y, IndexImage.encode(shown_index, IndexImage.OPAQUE))
+	var whole: Rect2i = Rect2i(Vector2i.ZERO, place.size)
+	if not check(before, background, whole).is_empty():
+		return ""
+	var after: Image = before.duplicate() as Image
+	after.set_pixel(pixel.x - place.position.x, pixel.y - place.position.y, IndexImage.encode(index, IndexImage.OPAQUE))
+	var broken: Array[TargetClash] = check(after, background, whole)
+	return broken[0].message if not broken.is_empty() else ""
+
+
+## The judge of one stroke's writes in strict mode. Rules that can count faster
+## than refusal() for each pixel return their own (see RuleJudge).
+func judge(shown: Callable, picture_size: Vector2i, background: int) -> RuleJudge:
+	return RuleJudge.new(self, shown, picture_size, background)
+
+
 ## The index shown at `x`, `y` of picture bytes `data` (RG8, `width` wide).
 static func index_at(data: PackedByteArray, width: int, x: int, y: int, background: int) -> int:
 	var at: int = (y * width + x) * 2

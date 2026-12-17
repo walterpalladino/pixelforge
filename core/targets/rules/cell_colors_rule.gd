@@ -45,6 +45,11 @@ func check(picture: Image, background: int, area: Rect2i) -> Array[TargetClash]:
 	return clashes
 
 
+## Keeps each cell's colours counted through the stroke (see CellJudge).
+func judge(shown: Callable, picture_size: Vector2i, background: int) -> RuleJudge:
+	return CellJudge.new(self, shown, picture_size, background)
+
+
 ## What is wrong in a cell that shows `indices` (each once, in the order first
 ## seen), or an empty string.
 func cell_problem(indices: PackedByteArray, background: int) -> String:
@@ -70,3 +75,78 @@ static func cell_indices(data: PackedByteArray, width: int, place: Rect2i, backg
 				seen[index] = 1
 				found.append(index)
 	return found
+
+
+## Strict mode's judge: counts each cell's colours once, when first asked about,
+## then keeps the counts up to date, so a fill costs little per pixel. Asks
+## cell_problem() whenever the set of colours would change, so machines that
+## override it are judged by their own rules.
+class CellJudge extends RuleJudge:
+	var _cells: Dictionary[Vector2i, Counted] = {}
+
+	func refusal(pixel: Vector2i, index: int) -> String:
+		var rule: CellColorsRule = _rule as CellColorsRule
+		var counted: Counted = _counted(pixel)
+		if counted.broken:
+			return ""
+		var old: int = _shown.call(pixel.x, pixel.y)
+		var drops: bool = old != index and counted.counts[old] == 1
+		var adds: bool = counted.counts[index] == 0
+		if not drops and not adds:
+			return ""
+		return rule.cell_problem(counted.after(old, index, drops, adds), _background)
+
+	func wrote(pixel: Vector2i, old: int, index: int) -> void:
+		var origin: Vector2i = _origin(pixel)
+		if not _cells.has(origin):
+			return
+		var counted: Counted = _cells[origin]
+		var drops: bool = old != index and counted.counts[old] == 1
+		var adds: bool = counted.counts[index] == 0
+		counted.counts[old] -= 1
+		counted.counts[index] += 1
+		if drops or adds:
+			counted.indices = counted.after(old, index, drops, adds)
+			counted.broken = not (_rule as CellColorsRule).cell_problem(counted.indices, _background).is_empty()
+
+	func forget() -> void:
+		_cells.clear()
+
+	func _origin(pixel: Vector2i) -> Vector2i:
+		var cell: Vector2i = (_rule as CellColorsRule).cell
+		return pixel - Vector2i(pixel.x % cell.x, pixel.y % cell.y)
+
+	func _counted(pixel: Vector2i) -> Counted:
+		var origin: Vector2i = _origin(pixel)
+		if _cells.has(origin):
+			return _cells[origin]
+		var counted: Counted = Counted.new()
+		var place: Rect2i = _rule.places(Rect2i(pixel, Vector2i.ONE), _size)
+		for y: int in range(place.position.y, place.end.y):
+			for x: int in range(place.position.x, place.end.x):
+				var shown_index: int = _shown.call(x, y)
+				if counted.counts[shown_index] == 0:
+					counted.indices.append(shown_index)
+				counted.counts[shown_index] += 1
+		counted.broken = not (_rule as CellColorsRule).cell_problem(counted.indices, _background).is_empty()
+		_cells[origin] = counted
+		return counted
+
+
+## One cell's colours: how many pixels show each index, and the indices shown.
+class Counted:
+	var counts: PackedInt32Array = PackedInt32Array()
+	var indices: PackedByteArray = PackedByteArray()
+	var broken: bool = false
+
+	func _init() -> void:
+		counts.resize(256)
+
+	## The indices shown once a pixel goes from `old` to `index`.
+	func after(old: int, index: int, drops: bool, adds: bool) -> PackedByteArray:
+		var changed: PackedByteArray = indices.duplicate()
+		if drops:
+			changed.remove_at(changed.find(old))
+		if adds:
+			changed.append(index)
+		return changed

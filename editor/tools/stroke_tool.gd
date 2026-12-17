@@ -21,6 +21,7 @@ func press(session: EditorSession, pixel: Vector2i, button: Tool.Ink) -> void:
 	_session = session
 	_stroke = PixelStroke.new(layer, session.tile_mode)
 	_stroke.mask = session.selection.mask
+	_stroke.guard = session.strict_guard(layer)
 	if uses_symmetry():
 		_stroke.symmetry = session.symmetry
 	_button = button

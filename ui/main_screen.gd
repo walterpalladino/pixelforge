@@ -34,7 +34,7 @@ const EXPORT_TITLES: Dictionary[FileItem, String] = {
 
 enum FileItem { NEW, OPEN, SAVE, SAVE_AS, IMPORT, EXPORT, EXPORT_RGBA, EXPORT_LAYERS, EXPORT_ANIMATED_GIF,
 	EXPORT_SPRITE_STRIP, EXPORT_SPRITE_GRID, EXPORT_GODOT }
-enum ImageItem { RESIZE, FLIP_HORIZONTAL, FLIP_VERTICAL, ROTATE_CLOCKWISE, ROTATE_COUNTERCLOCKWISE, CROP }
+enum ImageItem { RESIZE, FLIP_HORIZONTAL, FLIP_VERTICAL, ROTATE_CLOCKWISE, ROTATE_COUNTERCLOCKWISE, CROP, STRICT }
 enum EditItem { UNDO, REDO, CUT, COPY, PASTE, DELETE, FILL, REPLACE_INDEX, PREFERENCES }
 enum BrushItem { MAKE, FLIP_HORIZONTAL, FLIP_VERTICAL, ROTATE_CLOCKWISE, ROTATE_COUNTERCLOCKWISE, DOUBLE, HALVE,
 	BUILTIN }
@@ -658,6 +658,8 @@ func run_image_item(item: ImageItem) -> void:
 			_session.rotate_canvas(false)
 		ImageItem.CROP:
 			_report(_session.crop_to_selection())
+		ImageItem.STRICT:
+			_session.strict = not _session.strict
 
 
 ## Undo, redo, the clipboard and selection fills. Problems are reported.
@@ -1386,6 +1388,8 @@ func _build_image_menu() -> void:
 	_menu_item(_image_menu, "Rotate 90° Counter-clockwise", ImageItem.ROTATE_COUNTERCLOCKWISE, &"image_rotate_counterclockwise", [], run_image_item.bind(ImageItem.ROTATE_COUNTERCLOCKWISE))
 	_image_menu.add_separator()
 	_menu_item(_image_menu, "Crop to Selection", ImageItem.CROP, &"crop", [], run_image_item.bind(ImageItem.CROP))
+	_image_menu.add_separator()
+	_menu_item(_image_menu, "Strict Mode", ImageItem.STRICT, &"strict_mode", [], run_image_item.bind(ImageItem.STRICT), false, true)
 	_menu_syncs[_image_menu] = _sync_image_menu
 	_image_menu.about_to_popup.connect(_sync_image_menu)
 	_image_menu.id_pressed.connect(func(id: int) -> void: run_image_item(id as ImageItem))
@@ -1395,6 +1399,8 @@ func _build_image_menu() -> void:
 func _sync_image_menu() -> void:
 	_image_menu.set_item_disabled(_image_menu.get_item_index(ImageItem.CROP),
 		not _session.selection.has_selection() and not _session.is_floating())
+	_set_checked(_image_menu, ImageItem.STRICT, _session.strict)
+	_image_menu.set_item_disabled(_image_menu.get_item_index(ImageItem.STRICT), _session.target_choice() == null)
 
 
 func _build_edit_menu() -> void:

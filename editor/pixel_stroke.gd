@@ -19,6 +19,8 @@ var symmetry: Symmetry = null
 var only_index: int = -1
 ## The selection: only pixels it selects change. Null paints anywhere.
 var mask: SelectionMask = null
+## Strict mode (M7-03): asked before each pixel is written. Null allows all.
+var guard: StrictGuard = null
 
 var _layer: Layer
 ## Pixels outside the canvas come in at the opposite edge (tile mode).
@@ -48,6 +50,8 @@ func plot(pixel: Vector2i, index: int, coverage: int = IndexImage.OPAQUE) -> voi
 		return
 	if only_index >= 0 and (not _layer.has_point(at.x, at.y) or not _layer.is_opaque(at.x, at.y) \
 			or _layer.get_index(at.x, at.y) != only_index):
+		return
+	if guard != null and not guard.allows(at, index, coverage):
 		return
 	if _layer.set_pixel(at.x, at.y, index, coverage):
 		_touch(Rect2i(at, Vector2i.ONE))
@@ -130,6 +134,8 @@ func restore() -> void:
 		IndexImage.write_rect(_layer.get_image(), IndexImage.read_rect(_snapshot, _dirty), _dirty.position)
 		_layer.mark_changed(_dirty)
 		_dirty = Rect2i()
+		if guard != null:
+			guard.forget()
 
 
 ## Abandons the stroke: puts back the pixels as they were.
@@ -142,10 +148,10 @@ func _touch(touched: Rect2i) -> void:
 	_segment = touched if not _segment.has_area() else _segment.merge(touched)
 
 
-## Whether pixels can be written in blocks: no alpha lock, index filter or
-## selection to check pixel by pixel.
+## Whether pixels can be written in blocks: no alpha lock, index filter, selection
+## or strict mode to check pixel by pixel.
 func _can_write_blocks() -> bool:
-	return only_index < 0 and mask == null and not _layer.alpha_lock and _layer.is_paintable()
+	return only_index < 0 and mask == null and guard == null and not _layer.alpha_lock and _layer.is_paintable()
 
 
 ## A rectangle and its symmetry images, without repeats.

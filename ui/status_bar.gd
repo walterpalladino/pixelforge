@@ -12,6 +12,8 @@ const GAP: int = 16
 ## rounded corners, and under the text, above the window's bottom edge.
 const SIDE_MARGIN: int = 10
 const BOTTOM_MARGIN: int = 2
+## How long a strict mode refusal stays on show.
+const REFUSAL_SECONDS: float = 2.0
 
 var _session: EditorSession = null
 var _cursor: Label = Label.new()
@@ -21,6 +23,8 @@ var _color: Label = Label.new()
 var _zoom: Label = Label.new()
 var _selection: Label = Label.new()
 var _clash: Label = Label.new()
+## Keeps a strict mode refusal on show for a moment (M7-03).
+var _refusal: Timer = Timer.new()
 var _pixel: Vector2i = Vector2i(-1, -1)
 var _inside: bool = false
 var _row: HBoxContainer = HBoxContainer.new()
@@ -63,6 +67,11 @@ func _init() -> void:
 	_clash.clip_text = true
 	_clash.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	row.add_child(_clash)
+	_refusal.name = "Refusal"
+	_refusal.one_shot = true
+	_refusal.wait_time = REFUSAL_SECONDS
+	_refusal.timeout.connect(show_clash)
+	add_child(_refusal)
 	_selection.name = "Selection"
 	_selection.tooltip_text = "Size of the selection"
 	row.add_child(_selection)
@@ -91,6 +100,7 @@ func set_session(session: EditorSession) -> void:
 	session.selection_changed.connect(show_selection)
 	session.document_changed.connect(_on_document_changed)
 	session.clashes.changed.connect(show_clash)
+	session.strict_refused.connect(show_refusal)
 	_on_document_changed()
 
 
@@ -103,8 +113,23 @@ func show_cursor(pixel: Vector2i, inside: bool) -> void:
 	show_clash()
 
 
+## Strict mode refused a write: says why for a moment, in place of the clashes.
+func show_refusal(message: String) -> void:
+	_clash.text = "Strict: " + message
+	_clash.tooltip_text = _clash.text
+	if _refusal.is_inside_tree():
+		_refusal.start()
+
+
+## Whether a strict mode refusal is on show.
+func is_showing_refusal() -> bool:
+	return not _refusal.is_stopped()
+
+
 ## What breaks the target under the pointer; elsewhere, how many places do.
 func show_clash() -> void:
+	if is_showing_refusal():
+		return
 	var tracker: ClashTracker = _session.clashes if _session != null else null
 	var text: String = ""
 	if tracker != null and tracker.has_target():
