@@ -99,11 +99,25 @@ static func leftovers(own_id: String) -> Array[Entry]:
 		if entry == null:
 			discard_files(entry_id)
 			continue
-		if entry.pid != OS.get_process_id() and OS.is_process_running(entry.pid):
+		if entry.pid != OS.get_process_id() and is_running(entry.pid):
 			continue
 		found.append(entry)
 	found.sort_custom(func(a: Entry, b: Entry) -> bool: return a.saved_at > b.saved_at)
 	return found
+
+
+## Whether a process is running. OS.is_process_running() cannot tell for a
+## process Godot did not start (on macOS and Linux it always says no), so this asks
+## the system: `kill -0` (works for the user's own processes, as another
+## PixelForge is), or `tasklist` on Windows.
+static func is_running(pid: int) -> bool:
+	if pid <= 0:
+		return false
+	if OS.has_feature("windows"):
+		var output: Array = []
+		OS.execute("tasklist", ["/FI", "PID eq %d" % pid, "/NH", "/FO", "CSV"], output)
+		return not output.is_empty() and str(output[0]).contains("\"%d\"" % pid)
+	return OS.execute("kill", ["-0", str(pid)]) == 0
 
 
 ## The document of an autosave, with its own file name back, not yet saved.

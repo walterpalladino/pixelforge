@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=PixelForge
+Comment=Indexed-colour pixel art with colour cycling
+Exec=pixelforge %f
+Icon=pixelforge
+Categories=Graphics;2DGraphics;RasterGraphics;
+MimeType=application/x-pixelforge-document;

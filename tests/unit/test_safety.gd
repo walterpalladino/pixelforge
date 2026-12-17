@@ -250,19 +250,31 @@ func test_another_running_app_and_broken_notes_are_left_out() -> void:
 	var crashed: MainScreen = _crashed_run()
 	var info: String = crashed.autosave.info_path()
 	var text: String = FileAccess.get_file_as_string(info)
-	# A process of ours still running stands for another PixelForge, still open.
-	var other: int = OS.create_process("/bin/sleep", ["30"])
-	assert_int(other).is_greater(0)
+	# Another PixelForge, still open: a running process of the same user that Godot
+	# did not start, which OS.is_process_running() cannot see. Godot's parent is one.
+	var output: Array = []
+	OS.execute("ps", ["-o", "ppid=", "-p", str(OS.get_process_id())], output)
+	var other: int = int(str(output[0]).strip_edges()) if not output.is_empty() else 0
+	assert_int(other).is_greater(1)
+	assert_bool(Autosave.is_running(other)).is_true()
+	assert_bool(Autosave.is_running(OS.get_process_id())).is_true()
 	var file: FileAccess = FileAccess.open(info, FileAccess.WRITE)
 	assert_str(text).contains("\"pid\":%d" % OS.get_process_id())
 	file.store_string(text.replace("\"pid\":%d" % OS.get_process_id(), "\"pid\":%d" % other))
 	file.close()
 	assert_array(Autosave.leftovers("")).is_empty()
 	assert_bool(FileAccess.file_exists(info)).is_true()
-	# Once it has ended, its autosave is a leftover.
-	OS.kill(other)
-	while OS.is_process_running(other):
+	# A process that has ended: its autosave is a leftover.
+	var ended: int = OS.create_process("/bin/sleep", ["30"])
+	assert_int(ended).is_greater(1)
+	if ended > 1:
+		OS.kill(ended)
+	while OS.is_process_running(ended):
 		await get_tree().process_frame
+	assert_bool(Autosave.is_running(ended)).is_false()
+	file = FileAccess.open(info, FileAccess.WRITE)
+	file.store_string(text.replace("\"pid\":%d" % OS.get_process_id(), "\"pid\":%d" % ended))
+	file.close()
 	assert_int(Autosave.leftovers("").size()).is_equal(1)
 	# Notes that cannot be read, or without their document, are removed.
 	file = FileAccess.open(info, FileAccess.WRITE)

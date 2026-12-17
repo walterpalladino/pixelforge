@@ -217,6 +217,10 @@ func _ready() -> void:
 		RecentFiles.load_file()
 		# Closing the window asks first when there are unsaved changes.
 		get_tree().set_auto_accept_quit(false)
+		# A document given on the command line (how the desktop opens one).
+		var given: String = document_argument(OS.get_cmdline_args() + OS.get_cmdline_user_args())
+		if not given.is_empty():
+			open_path.call_deferred(given)
 		offer_recovery.call_deferred()
 	apply_settings()
 	_update_title()
@@ -852,6 +856,14 @@ func document_name() -> String:
 static func with_extension(path: String) -> String:
 	var extension: String = "." + DocumentFile.EXTENSION
 	return path if path.to_lower().ends_with(extension) else path + extension
+
+
+## The first existing .pforge file among command-line arguments, or "".
+static func document_argument(args: PackedStringArray) -> String:
+	for arg: String in args:
+		if arg.get_extension().to_lower() == DocumentFile.EXTENSION and FileAccess.file_exists(arg):
+			return arg
+	return ""
 
 
 ## The UI scale for a screen's scale factor (2.0 on a Retina display), kept within

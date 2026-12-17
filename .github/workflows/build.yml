@@ -1,0 +1,98 @@
+name: Build
+
+# Makes PixelForge for Windows, macOS and Linux on one Linux machine, with Godot's
+# export templates downloaded here (never on a developer's computer). Start it by
+# hand on the Actions page (Run workflow), or push a tag such as v0.1.0. Each
+# archive is a download of its own at the bottom of the run's page; a tag also
+# makes a draft release with the three archives, to check and publish by hand.
+# The apps are not signed yet: each archive's README.txt says how to open them.
+on:
+  workflow_dispatch:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+env:
+  GODOT_VERSION: 4.8-stable
+  GODOT_SHA512: 3b56f9fe8f0ea24c9af9ed820d6f7897664aef4aa0fba5fa8cfc2ed6022782bba1a7a1ca69b940e680b0e942b3e154c651db1609c9eb9c96f31f2fad8352193b
+  TEMPLATES_SHA512: 1a9f118018565249d83751c9278940b08c1c00bf5c02951a55741a122cefed497fe7178832ec3818b3887f7adab03b0e4f07b0526080325292d2a08679f7e307
+
+jobs:
+  build:
+    name: Windows, macOS and Linux
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install Godot and its export templates
+        run: |
+          base="https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}"
+          name="Godot_v${GODOT_VERSION}_linux.x86_64"
+          curl -fsSL -o godot.zip "$base/${name}.zip"
+          echo "${GODOT_SHA512}  godot.zip" | sha512sum --check
+          unzip -q godot.zip -d "$RUNNER_TEMP/godot"
+          curl -fsSL -o templates.tpz "$base/Godot_v${GODOT_VERSION}_export_templates.tpz"
+          echo "${TEMPLATES_SHA512}  templates.tpz" | sha512sum --check
+          folder="$HOME/.local/share/godot/export_templates"
+          mkdir -p "$folder"
+          unzip -q templates.tpz -d "$folder"
+          mv "$folder/templates" "$folder/${GODOT_VERSION/-/.}"
+          rm godot.zip templates.tpz
+          echo "GODOT_BIN=$RUNNER_TEMP/godot/${name}" >> "$GITHUB_ENV"
+
+      - name: Tag matches the project version
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          version="$(awk -F'"' '/^config\/version=/ { print $2 }' project.godot)"
+          if [[ "${GITHUB_REF_NAME}" != "v${version}" ]]; then
+            echo "Tag ${GITHUB_REF_NAME} does not match config/version ${version} in project.godot." >&2
+            exit 1
+          fi
+
+      - name: Build
+        run: tools/build_all.sh
+
+      - name: Upload for Windows
+        uses: actions/upload-artifact@v7
+        with:
+          name: PixelForge-Windows
+          path: build/release/*-windows.zip
+          if-no-files-found: error
+
+      - name: Upload for macOS
+        uses: actions/upload-artifact@v7
+        with:
+          name: PixelForge-macOS
+          path: build/release/*-macos.zip
+          if-no-files-found: error
+
+      - name: Upload for Linux
+        uses: actions/upload-artifact@v7
+        with:
+          name: PixelForge-Linux
+          path: build/release/*-linux-x86_64.tar.gz
+          if-no-files-found: error
+
+  release:
+    name: Draft release
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v7
+        with:
+          path: artifacts
+          merge-multiple: true
+
+      - name: Make the draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "${GITHUB_REF_NAME}" artifacts/* --repo "${GITHUB_REPOSITORY}" --draft \
+            --title "PixelForge ${GITHUB_REF_NAME#v}" \
+            --notes "Not signed yet: see README.txt in each archive for opening it the first time."
