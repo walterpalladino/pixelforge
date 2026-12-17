@@ -17,4 +17,4 @@ names, bit depths and lock state is in `core/io/builtin_palettes.gd`.
 | `db32.hex` | 32 | DawnBringer 32, from lospec.com/palette-list/dawnbringer-32. |
 | `amstrad_cpc.hex` | 27 | Amstrad CPC firmware colours: index = 9·G + 3·R + B, levels 0x00, 0x80, 0xFF. |
 | `nes.hex` | 55 | NES 2C02, from lospec.com/palette-list/nintendo-entertainment-system. The list has 55 entries: it keeps two near-identical whites (`fcfcfc` and `f8f8f8`). |
-| `vga_mode13h.hex` | 256 | IBM VGA default mode 13h palette, from the BIOS 6-bit DAC values widened with round(v·255/63): 0–15 EGA colours, 16–31 greys, 32–247 nine blocks of 24 hues (high, medium and low intensity, each at high, medium and low saturation), 248–255 black. |
+| `vga_mode13h.hex` | 256 | IBM VGA default mode 13h palette, from the BIOS 6-bit DAC values widened with round(v·255/63): 0-15 EGA colours, 16-31 greys, 32-247 nine blocks of 24 hues (high, medium and low intensity, each at high, medium and low saturation), 248-255 black. |

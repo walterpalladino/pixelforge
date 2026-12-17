@@ -41,7 +41,7 @@ enum BrushItem { MAKE, FLIP_HORIZONTAL, FLIP_VERTICAL, ROTATE_CLOCKWISE, ROTATE_
 enum SelectItem { ALL, NONE, INVERT, FLIP_HORIZONTAL, FLIP_VERTICAL, ROTATE_CLOCKWISE, ROTATE_COUNTERCLOCKWISE,
 	COMMIT, CANCEL }
 enum ViewItem { ASPECT_CORRECTION, PIXEL_GRID, CELL_GRID, TILE_MODE, PREVIEW }
-enum HelpItem { MANUAL, SHORTCUTS, ABOUT }
+enum HelpItem { MANUAL, SHORTCUTS, LICENSES, ABOUT }
 enum PaletteItem { EDIT, RAMP, IMPORT, EXPORT, FROM_IMAGE, BLEND }
 enum LayerItem { NEW, DUPLICATE, DELETE, RENAME, MOVE_UP, MOVE_DOWN, MERGE_DOWN, FLATTEN, REFERENCE, CONVERT_TEXT,
 	IMPORT_PICTURE }
@@ -136,6 +136,7 @@ var _status_bar: StatusBar = StatusBar.new()
 var _help_menu: PopupMenu = PopupMenu.new()
 var _about_dialog: AcceptDialog = AcceptDialog.new()
 var _manual_window: ManualWindow = null
+var _licenses_dialog: LicensesDialog = null
 var _shortcuts_window: ShortcutsWindow = ShortcutsWindow.new()
 var _from_image_dialog: PaletteFromImageDialog = PaletteFromImageDialog.new()
 var _truecolor_dialog: TruecolorImportDialog = TruecolorImportDialog.new()
@@ -1533,12 +1534,17 @@ func _build_help_menu() -> void:
 	_menu_item(_help_menu, "Keyboard Shortcuts…", HelpItem.SHORTCUTS, &"shortcuts_list", [],
 		run_help_item.bind(HelpItem.SHORTCUTS))
 	_help_menu.add_separator()
+	_menu_item(_help_menu, "Licences…", HelpItem.LICENSES, &"licenses", [], run_help_item.bind(HelpItem.LICENSES))
 	_menu_item(_help_menu, "About PixelForge…", HelpItem.ABOUT, &"about", [], run_help_item.bind(HelpItem.ABOUT))
 	_help_menu.id_pressed.connect(func(id: int) -> void: run_help_item(id as HelpItem))
 	_menu_bar.add_child(_help_menu)
 	_about_dialog.name = "About"
 	_about_dialog.title = "About PixelForge"
 	_about_dialog.dialog_text = about_text()
+	_about_dialog.add_button("Licences…", true, "licenses")
+	_about_dialog.custom_action.connect(func(_action: StringName) -> void:
+		_about_dialog.hide()
+		run_help_item(HelpItem.LICENSES))
 	add_child(_about_dialog)
 	_shortcuts_window.name = "ShortcutsList"
 	_shortcuts_window.change_requested.connect(open_shortcut_preferences)
@@ -1551,6 +1557,8 @@ func run_help_item(item: HelpItem) -> void:
 			get_manual_window().popup_centered()
 		HelpItem.SHORTCUTS:
 			_shortcuts_window.popup_centered()
+		HelpItem.LICENSES:
+			get_licenses_dialog().popup_centered()
 		HelpItem.ABOUT:
 			_about_dialog.popup_centered()
 
@@ -1562,6 +1570,15 @@ func get_manual_window() -> ManualWindow:
 		_manual_window.name = "Manual"
 		add_child(_manual_window)
 	return _manual_window
+
+
+## The licences, made the first time they are wanted.
+func get_licenses_dialog() -> LicensesDialog:
+	if _licenses_dialog == null:
+		_licenses_dialog = LicensesDialog.new()
+		_licenses_dialog.name = "Licences"
+		add_child(_licenses_dialog)
+	return _licenses_dialog
 
 
 func get_shortcuts_window() -> ShortcutsWindow:

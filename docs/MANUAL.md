@@ -44,6 +44,8 @@ To see colour cycling at once: in the cycle ranges panel on the right, click **A
 
 Hover over a button for its name and key.
 
+The Help menu has this manual (F1), the list of keyboard shortcuts as they are now, the licences of PixelForge and of what it is made with, and the version (About PixelForge).
+
 ## Tools
 
 | Tool | Key | How |
