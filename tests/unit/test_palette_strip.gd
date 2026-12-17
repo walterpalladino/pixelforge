@@ -101,9 +101,10 @@ func test_strip_follows_the_document() -> void:
 
 
 func test_swap_key_and_button() -> void:
-	assert_str(Shortcuts.action_for(_key(KEY_X))).is_equal(Shortcuts.SWAP_COLORS)
-	assert_str(Shortcuts.action_for(_key(KEY_X, true))).is_equal(Shortcuts.CUT)
-	assert_str(Shortcuts.action_for(_key(KEY_X, false, true))).is_equal(Shortcuts.NONE)
+	var screen: MainScreen = auto_free(MainScreen.new())
+	assert_str(KeyPresses.action_of(screen, _key(KEY_X))).is_equal("swap_colors")
+	assert_str(KeyPresses.action_of(screen, _key(KEY_X, true))).is_equal("cut")
+	assert_str(KeyPresses.action_of(screen, _key(KEY_X, false, true))).is_empty()
 	var session: EditorSession = _session()
 	session.document.primary_index = 4
 	session.document.secondary_index = 9

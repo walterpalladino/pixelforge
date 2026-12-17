@@ -1,28 +1,33 @@
 extends GdUnitTestSuite
-## Undo/redo shortcuts and the canvas area's tool strokes.
+## Undo/redo keys and the canvas area's tool strokes. The action registry and the
+## shortcut editor: test_actions.gd.
 
 
 func _key(keycode: Key, command: bool = false, shift: bool = false) -> InputEventKey:
-	var event: InputEventKey = InputEventKey.new()
-	event.keycode = keycode
-	event.pressed = true
-	event.command_or_control_autoremap = command
-	event.shift_pressed = shift
-	return event
+	return KeyPresses.key(keycode, command, shift)
 
 
 func test_undo_and_redo_keys() -> void:
-	assert_str(Shortcuts.action_for(_key(KEY_Z, true))).is_equal(Shortcuts.UNDO)
-	assert_str(Shortcuts.action_for(_key(KEY_Z, true, true))).is_equal(Shortcuts.REDO)
-	assert_str(Shortcuts.action_for(_key(KEY_Y, true))).is_equal(Shortcuts.REDO)
-	assert_str(Shortcuts.action_for(_key(KEY_Z))).is_equal(Shortcuts.NONE)
-	assert_str(Shortcuts.action_for(_key(KEY_ESCAPE))).is_equal(Shortcuts.CANCEL)
+	var screen: MainScreen = auto_free(MainScreen.new())
+	assert_str(KeyPresses.action_of(screen, _key(KEY_Z, true))).is_equal("undo")
+	assert_str(KeyPresses.action_of(screen, _key(KEY_Z, true, true))).is_equal("redo")
+	assert_str(KeyPresses.action_of(screen, _key(KEY_Y, true))).is_equal("redo")
+	assert_str(KeyPresses.action_of(screen, _key(KEY_Z))).is_empty()
+	assert_str(KeyPresses.action_of(screen, _key(KEY_ESCAPE))).is_equal("cancel")
+	# Held down, undo repeats; other keys do not.
+	var held: InputEventKey = _key(KEY_Z, true)
+	held.echo = true
+	assert_str(KeyPresses.action_of(screen, held)).is_equal("undo")
+	var held_save: InputEventKey = _key(KEY_S, true)
+	held_save.echo = true
+	assert_str(KeyPresses.action_of(screen, held_save)).is_empty()
 
 
 func test_tool_keys_need_no_modifier() -> void:
-	assert_bool(Shortcuts.is_plain(_key(KEY_B))).is_true()
-	assert_bool(Shortcuts.is_plain(_key(KEY_B, true))).is_false()
-	assert_bool(Shortcuts.is_plain(_key(KEY_B, false, true))).is_false()
+	var screen: MainScreen = auto_free(MainScreen.new())
+	assert_str(KeyPresses.action_of(screen, _key(KEY_B))).is_equal("tool_pencil")
+	assert_str(KeyPresses.action_of(screen, _key(KEY_B, true))).is_equal("make_brush")
+	assert_str(KeyPresses.action_of(screen, _key(KEY_B, false, true))).is_empty()
 
 
 func test_canvas_area_sends_strokes_in_document_pixels() -> void:

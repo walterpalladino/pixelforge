@@ -1,7 +1,7 @@
 class_name Toolbox
 extends GridContainer
 ## The tool buttons, in two columns. One button per tool, pressed for the active
-## tool; the tooltip names the tool and its key. Each button shows the tool's
+## tool; the tooltip names the tool and its key (show_keys()). Each button shows the tool's
 ## pixel icon (assets/icons/ui/<id>.png), or its label when there is none.
 
 var _tools: ToolManager = null
@@ -41,6 +41,14 @@ func set_tools(tools: ToolManager) -> void:
 		_buttons[tool.id] = button
 	tools.tool_changed.connect(_on_tool_changed)
 	_on_tool_changed(tools.active_tool)
+
+
+## Puts each tool's key in its tooltip ("Pencil (B)"), by tool id; an empty text
+## for a tool with no key.
+func show_keys(texts: Dictionary[StringName, String]) -> void:
+	for tool: Tool in _tools.get_tools():
+		var key: String = texts.get(tool.id, "")
+		_buttons[tool.id].tooltip_text = tool.label if key.is_empty() else "%s (%s)" % [tool.label, key]
 
 
 func get_button(tool_id: StringName) -> Button:

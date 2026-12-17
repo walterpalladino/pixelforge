@@ -74,11 +74,12 @@ func test_dialog_reports_the_choice() -> void:
 
 
 func test_file_shortcuts() -> void:
-	assert_str(Shortcuts.action_for(_key(KEY_N, true))).is_equal(Shortcuts.NEW)
-	assert_str(Shortcuts.action_for(_key(KEY_O, true))).is_equal(Shortcuts.OPEN)
-	assert_str(Shortcuts.action_for(_key(KEY_S, true))).is_equal(Shortcuts.SAVE)
-	assert_str(Shortcuts.action_for(_key(KEY_S, true, true))).is_equal(Shortcuts.SAVE_AS)
-	assert_str(Shortcuts.action_for(_key(KEY_S))).is_equal(Shortcuts.NONE)
+	var screen: MainScreen = auto_free(MainScreen.new())
+	assert_str(KeyPresses.action_of(screen, _key(KEY_N, true))).is_equal("new")
+	assert_str(KeyPresses.action_of(screen, _key(KEY_O, true))).is_equal("open")
+	assert_str(KeyPresses.action_of(screen, _key(KEY_S, true))).is_equal("save")
+	assert_str(KeyPresses.action_of(screen, _key(KEY_S, true, true))).is_equal("save_as")
+	assert_str(KeyPresses.action_of(screen, _key(KEY_S))).is_empty()
 
 
 func test_save_adds_the_extension_and_open_reads_it_back() -> void:

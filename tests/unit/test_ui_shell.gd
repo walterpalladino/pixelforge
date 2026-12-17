@@ -169,8 +169,10 @@ func test_tile_button_and_menu_agree() -> void:
 
 func test_undo_tooltip_names_the_shortcut() -> void:
 	var screen: MainScreen = _screen()
-	assert_str(_quick(screen, "Undo").tooltip_text).contains("Z")
-	assert_str(_quick(screen, "Redo").tooltip_text).contains("Shift")
+	var undo: String = Actions.key_text(Actions.for_platform(KEY_MASK_CMD_OR_CTRL | KEY_Z))
+	var redo: String = Actions.key_text(Actions.for_platform(KEY_MASK_CMD_OR_CTRL | KEY_MASK_SHIFT | KEY_Z))
+	assert_str(_quick(screen, "Undo").tooltip_text).is_equal("Undo (%s)" % undo)
+	assert_str(_quick(screen, "Redo").tooltip_text).is_equal("Redo (%s)" % redo)
 
 
 # --- Icons ---

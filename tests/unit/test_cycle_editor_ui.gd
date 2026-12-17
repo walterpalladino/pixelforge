@@ -233,7 +233,7 @@ func test_strip_brackets_follow_and_edit_the_ranges() -> void:
 
 func test_tab_toggles_cycling_for_the_whole_document() -> void:
 	var screen: MainScreen = _screen()
-	assert_str(String(Shortcuts.action_for(_key(KEY_TAB)))).is_equal(String(Shortcuts.TOGGLE_CYCLING))
+	assert_str(KeyPresses.action_of(screen, _key(KEY_TAB))).is_equal("toggle_cycling")
 	assert_bool(screen.clock.enabled).is_true()
 	assert_bool(screen.handle_key(_key(KEY_TAB))).is_true()
 	assert_bool(screen.clock.enabled).is_false()

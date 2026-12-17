@@ -5,6 +5,8 @@ extends Control
 ## Save, Save As, Import, the exports), Edit (undo, clipboard, selection fill), Image (canvas
 ## operations), Layer (layer operations), Palette (the palette editor), Select
 ## (selection and floating selection) and View (aspect correction, grids, tile mode).
+## Every menu item, tool and key command is an action (Actions), with keys the user
+## can change in Edit > Preferences > Shortcuts.
 
 ## Smallest window the docks are laid out for, in screen pixels before UI scaling.
 const MIN_WINDOW_SIZE: Vector2i = Vector2i(1280, 720)
@@ -41,6 +43,14 @@ enum LayerItem { NEW, DUPLICATE, DELETE, RENAME, MOVE_UP, MOVE_DOWN, MERGE_DOWN,
 	IMPORT_PICTURE }
 
 ## The cell grid sizes offered in the View menu, by item id; the last item is Custom.
+
+## An action's item in a menu.
+class MenuEntry:
+	extends RefCounted
+	var menu: PopupMenu
+	var item: int
+	var action: StringName
+
 
 var canvas_area: CanvasArea:
 	get:
@@ -82,8 +92,19 @@ var palette_strip: PaletteStrip:
 var from_image_dialog: PaletteFromImageDialog:
 	get:
 		return _from_image_dialog
+## Every command, its keys (M6-05).
+var actions: Actions:
+	get:
+		return _actions
 
 var _canvas_area: CanvasArea = CanvasArea.new()
+var _actions: Actions = Actions.new()
+## The menu item of each action listed in a menu.
+var _menu_entries: Array[MenuEntry] = []
+## What greys out a menu's items, by menu.
+var _menu_syncs: Dictionary[PopupMenu, Callable] = {}
+## The group of a menu's actions when it is not the menu's name.
+var _menu_groups: Dictionary[PopupMenu, String] = {}
 var _session: EditorSession = EditorSession.new(Document.create(Document.DEFAULT_SIZE))
 var _shown_document: Document = null
 var _toolbox: Toolbox = Toolbox.new()
@@ -164,16 +185,22 @@ func _init() -> void:
 func _ready() -> void:
 	var window: Window = get_window()
 	window.min_size = MIN_WINDOW_SIZE
-	window.content_scale_factor = ui_scale_for(DisplayServer.screen_get_scale(window.current_screen))
 	# Only the app itself reads the user's preferences; tests keep the defaults.
 	if get_tree().current_scene == self:
 		AppSettings.load_file()
+		_actions.load_file(AppSettings.folder)
 	apply_settings()
 	_update_title()
 
 
 ## Puts AppSettings into effect.
 func apply_settings() -> void:
+	theme = AppTheme.named(AppSettings.theme, AppSettings.pixel_font)
+	_session.undo_budget = AppSettings.undo_budget_mb * AppSettings.MEGABYTE
+	if is_inside_tree():
+		var window: Window = get_window()
+		window.content_scale_factor = ui_scale_setting(AppSettings.ui_scale,
+			DisplayServer.screen_get_scale(window.current_screen))
 	_canvas_area.pan_speed = AppSettings.pan_speed
 	_canvas_area.grid.pixel_color = AppSettings.pixel_grid_color
 	_canvas_area.grid.cell_size = AppSettings.cell_size
@@ -181,7 +208,7 @@ func apply_settings() -> void:
 
 
 ## Tab would move the keyboard focus before _unhandled_key_input saw it: take it
-## here for the cycling switch, unless text is being typed.
+## here for its action (Colour Cycling by default), unless text is being typed.
 func _input(event: InputEvent) -> void:
 	var key: InputEventKey = event as InputEventKey
 	# In text fields and dialogs keys keep their usual jobs (Tab moves the focus).
@@ -191,7 +218,7 @@ func _input(event: InputEvent) -> void:
 	if _session.is_editing_text() and handle_text_key(key):
 		get_viewport().set_input_as_handled()
 		return
-	if Shortcuts.action_for(key) == Shortcuts.TOGGLE_CYCLING and handle_key(key):
+	if key.keycode == KEY_TAB and handle_key(key):
 		get_viewport().set_input_as_handled()
 
 
@@ -243,54 +270,22 @@ func _unhandled_key_input(event: InputEvent) -> void:
 		get_viewport().set_input_as_handled()
 
 
-## Runs the shortcut for a key press. Whether the key was used.
+## Runs the action for a key press. Whether the key was used: not when no action
+## has it, or its action cannot run now (as its menu item would be greyed out).
 func handle_key(key: InputEventKey) -> bool:
-	var action: StringName = Shortcuts.action_for(key)
-	match action:
-		Shortcuts.UNDO:
-			_session.undo()
-		Shortcuts.REDO:
-			_session.redo()
-		Shortcuts.CANCEL:
-			if _session.tools.is_busy():
-				_session.tools.cancel()
-			else:
-				_session.cancel_float()
-		Shortcuts.NEW:
-			run_file_item(FileItem.NEW)
-		Shortcuts.OPEN:
-			run_file_item(FileItem.OPEN)
-		Shortcuts.SAVE:
-			run_file_item(FileItem.SAVE)
-		Shortcuts.SAVE_AS:
-			run_file_item(FileItem.SAVE_AS)
-		Shortcuts.SWAP_COLORS:
-			_session.swap_colors()
-		Shortcuts.TOGGLE_CYCLING:
-			_clock.enabled = not _clock.enabled
-		Shortcuts.SELECT_ALL:
-			run_select_item(SelectItem.ALL)
-		Shortcuts.DESELECT:
-			run_select_item(SelectItem.NONE)
-		Shortcuts.INVERT_SELECTION:
-			run_select_item(SelectItem.INVERT)
-		Shortcuts.CUT:
-			run_edit_item(EditItem.CUT)
-		Shortcuts.COPY:
-			run_edit_item(EditItem.COPY)
-		Shortcuts.PASTE:
-			run_edit_item(EditItem.PASTE)
-		Shortcuts.DELETE:
-			run_edit_item(EditItem.DELETE)
-		Shortcuts.MAKE_BRUSH:
-			run_brush_item(BrushItem.MAKE)
-		Shortcuts.COMMIT:
-			if not _session.is_floating():
-				return false
-			run_select_item(SelectItem.COMMIT)
-		_:
-			return Shortcuts.is_plain(key) and _session.tools.select_by_key(key.keycode)
+	var action: Actions.Action = _actions.for_key(key)
+	if action == null or not action.is_enabled():
+		return false
+	action.run.call()
 	return true
+
+
+## Escape: abandons the stroke under way, else the floating pixels.
+func cancel() -> void:
+	if _session.tools.is_busy():
+		_session.tools.cancel()
+	else:
+		_session.cancel_float()
 
 
 func run_file_item(item: FileItem) -> void:
@@ -692,6 +687,12 @@ static func ui_scale_for(screen_scale: float) -> float:
 	return clampf(screen_scale, MIN_UI_SCALE, MAX_UI_SCALE)
 
 
+## The UI scale for the preference (0: follow the screen) on a screen with this
+## scale factor.
+static func ui_scale_setting(setting: float, screen_scale: float) -> float:
+	return clampf(setting, MIN_UI_SCALE, MAX_UI_SCALE) if setting > 0.0 else ui_scale_for(screen_scale)
+
+
 ## Left paints with the primary index, right with the secondary.
 static func ink_for(button: MouseButton) -> Tool.Ink:
 	return Tool.Ink.SECONDARY if button == MOUSE_BUTTON_RIGHT else Tool.Ink.PRIMARY
@@ -707,21 +708,23 @@ func _build() -> void:
 	add_child(column)
 
 	_menu_bar.prefer_global_menu = false
+	# Keys go through the actions, with the other keys, not through the menus.
+	_menu_bar.set_disable_shortcuts(true)
 	_file_menu.name = "File"
-	_file_menu.add_item("New…", FileItem.NEW)
-	_file_menu.add_item("Open…", FileItem.OPEN)
+	_menu_item(_file_menu, "New…", FileItem.NEW, &"new", [KEY_MASK_CMD_OR_CTRL | KEY_N], run_file_item.bind(FileItem.NEW))
+	_menu_item(_file_menu, "Open…", FileItem.OPEN, &"open", [KEY_MASK_CMD_OR_CTRL | KEY_O], run_file_item.bind(FileItem.OPEN))
 	_file_menu.add_separator()
-	_file_menu.add_item("Save", FileItem.SAVE)
-	_file_menu.add_item("Save As…", FileItem.SAVE_AS)
+	_menu_item(_file_menu, "Save", FileItem.SAVE, &"save", [KEY_MASK_CMD_OR_CTRL | KEY_S], run_file_item.bind(FileItem.SAVE))
+	_menu_item(_file_menu, "Save As…", FileItem.SAVE_AS, &"save_as", [KEY_MASK_CMD_OR_CTRL | KEY_MASK_SHIFT | KEY_S], run_file_item.bind(FileItem.SAVE_AS))
 	_file_menu.add_separator()
-	_file_menu.add_item("Import Picture…", FileItem.IMPORT)
-	_file_menu.add_item("Export Picture…", FileItem.EXPORT)
-	_file_menu.add_item("Export Truecolour PNG…", FileItem.EXPORT_RGBA)
-	_file_menu.add_item("Export Layers as PNG…", FileItem.EXPORT_LAYERS)
-	_file_menu.add_item("Export Animated GIF…", FileItem.EXPORT_ANIMATED_GIF)
-	_file_menu.add_item("Export Sprite Strip…", FileItem.EXPORT_SPRITE_STRIP)
-	_file_menu.add_item("Export Sprite Grid…", FileItem.EXPORT_SPRITE_GRID)
-	_file_menu.add_item("Export for Godot…", FileItem.EXPORT_GODOT)
+	_menu_item(_file_menu, "Import Picture…", FileItem.IMPORT, &"import", [], run_file_item.bind(FileItem.IMPORT))
+	_menu_item(_file_menu, "Export Picture…", FileItem.EXPORT, &"export", [], run_file_item.bind(FileItem.EXPORT))
+	_menu_item(_file_menu, "Export Truecolour PNG…", FileItem.EXPORT_RGBA, &"export_rgba", [], run_file_item.bind(FileItem.EXPORT_RGBA))
+	_menu_item(_file_menu, "Export Layers as PNG…", FileItem.EXPORT_LAYERS, &"export_layers", [], run_file_item.bind(FileItem.EXPORT_LAYERS))
+	_menu_item(_file_menu, "Export Animated GIF…", FileItem.EXPORT_ANIMATED_GIF, &"export_animated_gif", [], run_file_item.bind(FileItem.EXPORT_ANIMATED_GIF))
+	_menu_item(_file_menu, "Export Sprite Strip…", FileItem.EXPORT_SPRITE_STRIP, &"export_sprite_strip", [], run_file_item.bind(FileItem.EXPORT_SPRITE_STRIP))
+	_menu_item(_file_menu, "Export Sprite Grid…", FileItem.EXPORT_SPRITE_GRID, &"export_sprite_grid", [], run_file_item.bind(FileItem.EXPORT_SPRITE_GRID))
+	_menu_item(_file_menu, "Export for Godot…", FileItem.EXPORT_GODOT, &"export_godot", [], run_file_item.bind(FileItem.EXPORT_GODOT))
 	_file_menu.id_pressed.connect(_on_file_menu_id)
 	_menu_bar.add_child(_file_menu)
 	_build_edit_menu()
@@ -731,6 +734,9 @@ func _build() -> void:
 	_build_select_menu()
 	_build_view_menu()
 	_build_help_menu()
+	_add_other_actions()
+	# Once every action is in.
+	_preferences_dialog.set_actions(_actions)
 	# The bar spans the window, so the menu colour runs the full width.
 	var menu_strip: PanelContainer = PanelContainer.new()
 	menu_strip.name = "MenuStrip"
@@ -777,6 +783,8 @@ func _build() -> void:
 	_tool_options.option_changed.connect(_update_brush_cursor)
 	_on_symmetry_changed()
 	_update_brush_cursor()
+	_actions.changed.connect(_show_keys)
+	_show_keys()
 
 	_new_dialog.create_requested.connect(_session.new_document)
 	add_child(_new_dialog)
@@ -910,14 +918,10 @@ func _build_quick_actions() -> Control:
 	_quick_actions.name = "QuickActions"
 	var names: PackedStringArray = ["Undo", "Redo", "Tile"]
 	var icons: Array[StringName] = [&"undo", &"redo", &"tile"]
-	var tips: PackedStringArray = ["Undo (%s)" % _shortcut_text(KEY_Z, false),
-			"Redo (%s)" % _shortcut_text(KEY_Z, true),
-			"Tile Mode: the picture repeats around itself"]
 	for at: int in names.size():
 		var button: Button = Button.new()
 		button.name = names[at]
 		button.icon = AppTheme.icon(icons[at])
-		button.tooltip_text = tips[at]
 		button.focus_mode = Control.FOCUS_NONE
 		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		button.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -930,13 +934,70 @@ func _build_quick_actions() -> Control:
 	return _quick_actions
 
 
-## "Cmd+Z" on macOS, "Ctrl+Z" elsewhere; with Shift for `shift`.
-static func _shortcut_text(key: Key, shift: bool) -> String:
-	var event: InputEventKey = InputEventKey.new()
-	event.keycode = key
-	event.command_or_control_autoremap = true
-	event.shift_pressed = shift
-	return event.as_text_keycode()
+## Adds a menu item and the action that runs it (see Actions.add()). The action
+## can run when the item would not be greyed out.
+func _menu_item(menu: PopupMenu, label: String, item: int, id: StringName, keys: Array[int], run: Callable,
+		repeats: bool = false, check: bool = false) -> void:
+	if check:
+		menu.add_check_item(label, item)
+	else:
+		menu.add_item(label, item)
+	var group: String = _menu_groups[menu] if _menu_groups.has(menu) else String(menu.name)
+	_actions.add(id, label, group, keys, run, _item_enabled.bind(menu, item), repeats)
+	var entry: MenuEntry = MenuEntry.new()
+	entry.menu = menu
+	entry.item = item
+	entry.action = id
+	_menu_entries.append(entry)
+
+
+func _item_enabled(menu: PopupMenu, item: int) -> bool:
+	if _menu_syncs.has(menu):
+		_menu_syncs[menu].call()
+	return not menu.is_item_disabled(menu.get_item_index(item))
+
+
+## The actions no menu lists: tools, colours, cycling and Escape.
+func _add_other_actions() -> void:
+	var tools: ToolManager = _session.tools
+	for tool: Tool in tools.get_tools():
+		var keys: Array[int] = []
+		if tool.key != KEY_NONE:
+			keys.append(tool.key)
+		_actions.add(tool_action(tool.id), tool.label, "Tools", keys, tools.select.bind(tool.id),
+			func() -> bool: return not tools.is_busy())
+	_actions.add(&"swap_colors", "Swap Primary and Secondary", "Palette", [KEY_X], _session.swap_colors)
+	_actions.add(&"toggle_cycling", "Colour Cycling On/Off", "Playback", [KEY_TAB],
+		func() -> void: _clock.enabled = not _clock.enabled)
+	_actions.add(&"cancel", "Cancel Stroke or Floating Pixels", "Canvas", [KEY_ESCAPE], cancel)
+
+
+## The action that picks a tool.
+static func tool_action(tool_id: StringName) -> StringName:
+	return StringName("tool_" + String(tool_id))
+
+
+## Shows the actions' keys in the menus and tooltips.
+func _show_keys() -> void:
+	for entry: MenuEntry in _menu_entries:
+		var action: Actions.Action = _actions.get_action(entry.action)
+		var key: int = action.keys[0] if not action.keys.is_empty() else KEY_NONE
+		entry.menu.set_item_accelerator(entry.menu.get_item_index(entry.item), key as Key)
+	var texts: Dictionary[StringName, String] = {}
+	for tool: Tool in _session.tools.get_tools():
+		texts[tool.id] = _actions.first_key_text(tool_action(tool.id))
+	_toolbox.show_keys(texts)
+	if _quick_actions.get_child_count() > 0:
+		(_quick_actions.get_node("Undo") as Button).tooltip_text = _with_key("Undo", &"undo")
+		(_quick_actions.get_node("Redo") as Button).tooltip_text = _with_key("Redo", &"redo")
+		(_quick_actions.get_node("Tile") as Button).tooltip_text = \
+			_with_key("Tile Mode: the picture repeats around itself", &"tile_mode")
+
+
+## "Undo (⌘Z)", or the text alone when the action has no key.
+func _with_key(text: String, id: StringName) -> String:
+	var key: String = _actions.first_key_text(id)
+	return text if key.is_empty() else "%s (%s)" % [text, key]
 
 
 func _sync_quick_actions() -> void:
@@ -974,13 +1035,13 @@ func _build_right_dock() -> Control:
 
 func _build_palette_menu() -> void:
 	_palette_menu.name = "Palette"
-	_palette_menu.add_item("Edit Palette…", PaletteItem.EDIT)
-	_palette_menu.add_item("Ramp Editor…", PaletteItem.RAMP)
-	_palette_menu.add_item("Palette Blend…", PaletteItem.BLEND)
+	_menu_item(_palette_menu, "Edit Palette…", PaletteItem.EDIT, &"palette_edit", [], run_palette_item.bind(PaletteItem.EDIT))
+	_menu_item(_palette_menu, "Ramp Editor…", PaletteItem.RAMP, &"palette_ramp", [], run_palette_item.bind(PaletteItem.RAMP))
+	_menu_item(_palette_menu, "Palette Blend…", PaletteItem.BLEND, &"palette_blend", [], run_palette_item.bind(PaletteItem.BLEND))
 	_palette_menu.add_separator()
-	_palette_menu.add_item("Import Palette…", PaletteItem.IMPORT)
-	_palette_menu.add_item("Export Palette…", PaletteItem.EXPORT)
-	_palette_menu.add_item("Palette from Image…", PaletteItem.FROM_IMAGE)
+	_menu_item(_palette_menu, "Import Palette…", PaletteItem.IMPORT, &"palette_import", [], run_palette_item.bind(PaletteItem.IMPORT))
+	_menu_item(_palette_menu, "Export Palette…", PaletteItem.EXPORT, &"palette_export", [], run_palette_item.bind(PaletteItem.EXPORT))
+	_menu_item(_palette_menu, "Palette from Image…", PaletteItem.FROM_IMAGE, &"palette_from_image", [], run_palette_item.bind(PaletteItem.FROM_IMAGE))
 	_palette_menu.id_pressed.connect(func(id: int) -> void: run_palette_item(id as PaletteItem))
 	_palette_menu.add_separator()
 	_builtin_menu.name = "Builtin"
@@ -1050,20 +1111,21 @@ func open_ramp_editor(first: int) -> void:
 
 func _build_layer_menu() -> void:
 	_layer_menu.name = "Layer"
-	_layer_menu.add_item("New Layer", LayerItem.NEW)
-	_layer_menu.add_item("Duplicate Layer", LayerItem.DUPLICATE)
-	_layer_menu.add_item("Delete Layer", LayerItem.DELETE)
-	_layer_menu.add_item("Rename Layer…", LayerItem.RENAME)
+	_menu_item(_layer_menu, "New Layer", LayerItem.NEW, &"layer_new", [], run_layer_item.bind(LayerItem.NEW))
+	_menu_item(_layer_menu, "Duplicate Layer", LayerItem.DUPLICATE, &"layer_duplicate", [], run_layer_item.bind(LayerItem.DUPLICATE))
+	_menu_item(_layer_menu, "Delete Layer", LayerItem.DELETE, &"layer_delete", [], run_layer_item.bind(LayerItem.DELETE))
+	_menu_item(_layer_menu, "Rename Layer…", LayerItem.RENAME, &"layer_rename", [], run_layer_item.bind(LayerItem.RENAME))
 	_layer_menu.add_separator()
-	_layer_menu.add_item("Move Up", LayerItem.MOVE_UP)
-	_layer_menu.add_item("Move Down", LayerItem.MOVE_DOWN)
+	_menu_item(_layer_menu, "Move Up", LayerItem.MOVE_UP, &"layer_move_up", [], run_layer_item.bind(LayerItem.MOVE_UP))
+	_menu_item(_layer_menu, "Move Down", LayerItem.MOVE_DOWN, &"layer_move_down", [], run_layer_item.bind(LayerItem.MOVE_DOWN))
 	_layer_menu.add_separator()
-	_layer_menu.add_item("Merge Down", LayerItem.MERGE_DOWN)
-	_layer_menu.add_item("Flatten Visible", LayerItem.FLATTEN)
+	_menu_item(_layer_menu, "Merge Down", LayerItem.MERGE_DOWN, &"layer_merge_down", [], run_layer_item.bind(LayerItem.MERGE_DOWN))
+	_menu_item(_layer_menu, "Flatten Visible", LayerItem.FLATTEN, &"layer_flatten", [], run_layer_item.bind(LayerItem.FLATTEN))
 	_layer_menu.add_separator()
-	_layer_menu.add_item("Import Picture as Layer…", LayerItem.IMPORT_PICTURE)
-	_layer_menu.add_item("Add Reference Image…", LayerItem.REFERENCE)
-	_layer_menu.add_item("Convert Text to Pixel Layer", LayerItem.CONVERT_TEXT)
+	_menu_item(_layer_menu, "Import Picture as Layer…", LayerItem.IMPORT_PICTURE, &"layer_import_picture", [], run_layer_item.bind(LayerItem.IMPORT_PICTURE))
+	_menu_item(_layer_menu, "Add Reference Image…", LayerItem.REFERENCE, &"layer_reference", [], run_layer_item.bind(LayerItem.REFERENCE))
+	_menu_item(_layer_menu, "Convert Text to Pixel Layer", LayerItem.CONVERT_TEXT, &"layer_convert_text", [], run_layer_item.bind(LayerItem.CONVERT_TEXT))
+	_menu_syncs[_layer_menu] = _sync_layer_menu
 	_layer_menu.about_to_popup.connect(_sync_layer_menu)
 	_layer_menu.id_pressed.connect(func(id: int) -> void: run_layer_item(id as LayerItem))
 	_menu_bar.add_child(_layer_menu)
@@ -1090,54 +1152,62 @@ func _sync_layer_menu() -> void:
 
 func _build_image_menu() -> void:
 	_image_menu.name = "Image"
-	_image_menu.add_item("Resize Canvas…", ImageItem.RESIZE)
+	_menu_item(_image_menu, "Resize Canvas…", ImageItem.RESIZE, &"resize_canvas", [], run_image_item.bind(ImageItem.RESIZE))
 	_image_menu.add_separator()
-	_image_menu.add_item("Flip Horizontal", ImageItem.FLIP_HORIZONTAL)
-	_image_menu.add_item("Flip Vertical", ImageItem.FLIP_VERTICAL)
+	_menu_item(_image_menu, "Flip Horizontal", ImageItem.FLIP_HORIZONTAL, &"image_flip_horizontal", [], run_image_item.bind(ImageItem.FLIP_HORIZONTAL))
+	_menu_item(_image_menu, "Flip Vertical", ImageItem.FLIP_VERTICAL, &"image_flip_vertical", [], run_image_item.bind(ImageItem.FLIP_VERTICAL))
 	_image_menu.add_separator()
-	_image_menu.add_item("Rotate 90° Clockwise", ImageItem.ROTATE_CLOCKWISE)
-	_image_menu.add_item("Rotate 90° Counter-clockwise", ImageItem.ROTATE_COUNTERCLOCKWISE)
+	_menu_item(_image_menu, "Rotate 90° Clockwise", ImageItem.ROTATE_CLOCKWISE, &"image_rotate_clockwise", [], run_image_item.bind(ImageItem.ROTATE_CLOCKWISE))
+	_menu_item(_image_menu, "Rotate 90° Counter-clockwise", ImageItem.ROTATE_COUNTERCLOCKWISE, &"image_rotate_counterclockwise", [], run_image_item.bind(ImageItem.ROTATE_COUNTERCLOCKWISE))
 	_image_menu.add_separator()
-	_image_menu.add_item("Crop to Selection", ImageItem.CROP)
-	_image_menu.about_to_popup.connect(func() -> void:
-		_image_menu.set_item_disabled(_image_menu.get_item_index(ImageItem.CROP),
-			not _session.selection.has_selection() and not _session.is_floating()))
+	_menu_item(_image_menu, "Crop to Selection", ImageItem.CROP, &"crop", [], run_image_item.bind(ImageItem.CROP))
+	_menu_syncs[_image_menu] = _sync_image_menu
+	_image_menu.about_to_popup.connect(_sync_image_menu)
 	_image_menu.id_pressed.connect(func(id: int) -> void: run_image_item(id as ImageItem))
 	_menu_bar.add_child(_image_menu)
 
 
+func _sync_image_menu() -> void:
+	_image_menu.set_item_disabled(_image_menu.get_item_index(ImageItem.CROP),
+		not _session.selection.has_selection() and not _session.is_floating())
+
+
 func _build_edit_menu() -> void:
 	_edit_menu.name = "Edit"
-	_edit_menu.add_item("Undo", EditItem.UNDO)
-	_edit_menu.add_item("Redo", EditItem.REDO)
+	_menu_item(_edit_menu, "Undo", EditItem.UNDO, &"undo", [KEY_MASK_CMD_OR_CTRL | KEY_Z], run_edit_item.bind(EditItem.UNDO), true)
+	_menu_item(_edit_menu, "Redo", EditItem.REDO, &"redo", [KEY_MASK_CMD_OR_CTRL | KEY_MASK_SHIFT | KEY_Z, KEY_MASK_CMD_OR_CTRL | KEY_Y], run_edit_item.bind(EditItem.REDO), true)
 	_edit_menu.add_separator()
-	_edit_menu.add_item("Cut", EditItem.CUT)
-	_edit_menu.add_item("Copy", EditItem.COPY)
-	_edit_menu.add_item("Paste", EditItem.PASTE)
-	_edit_menu.add_item("Delete", EditItem.DELETE)
+	_menu_item(_edit_menu, "Cut", EditItem.CUT, &"cut", [KEY_MASK_CMD_OR_CTRL | KEY_X], run_edit_item.bind(EditItem.CUT))
+	_menu_item(_edit_menu, "Copy", EditItem.COPY, &"copy", [KEY_MASK_CMD_OR_CTRL | KEY_C], run_edit_item.bind(EditItem.COPY))
+	_menu_item(_edit_menu, "Paste", EditItem.PASTE, &"paste", [KEY_MASK_CMD_OR_CTRL | KEY_V], run_edit_item.bind(EditItem.PASTE))
+	_menu_item(_edit_menu, "Delete", EditItem.DELETE, &"delete", [KEY_DELETE, KEY_BACKSPACE], run_edit_item.bind(EditItem.DELETE))
 	_edit_menu.add_separator()
-	_edit_menu.add_item("Fill Selection with Primary", EditItem.FILL)
-	_edit_menu.add_item("Replace Secondary with Primary", EditItem.REPLACE_INDEX)
+	_menu_item(_edit_menu, "Fill Selection with Primary", EditItem.FILL, &"fill", [], run_edit_item.bind(EditItem.FILL))
+	_menu_item(_edit_menu, "Replace Secondary with Primary", EditItem.REPLACE_INDEX, &"replace_index", [], run_edit_item.bind(EditItem.REPLACE_INDEX))
 	_edit_menu.add_separator()
 	_brush_menu.name = "Brush"
-	_brush_menu.add_item("Make Brush from Selection", BrushItem.MAKE)
+	_menu_groups[_brush_menu] = "Edit > Brush"
+	_menu_item(_brush_menu, "Make Brush from Selection", BrushItem.MAKE, &"make_brush", [KEY_MASK_CMD_OR_CTRL | KEY_B], run_brush_item.bind(BrushItem.MAKE))
 	_brush_menu.add_separator()
-	_brush_menu.add_item("Flip Horizontal", BrushItem.FLIP_HORIZONTAL)
-	_brush_menu.add_item("Flip Vertical", BrushItem.FLIP_VERTICAL)
-	_brush_menu.add_item("Rotate 90° Clockwise", BrushItem.ROTATE_CLOCKWISE)
-	_brush_menu.add_item("Rotate 90° Counter-clockwise", BrushItem.ROTATE_COUNTERCLOCKWISE)
-	_brush_menu.add_item("Double Size", BrushItem.DOUBLE)
-	_brush_menu.add_item("Halve Size", BrushItem.HALVE)
+	_menu_item(_brush_menu, "Flip Horizontal", BrushItem.FLIP_HORIZONTAL, &"brush_flip_horizontal", [], run_brush_item.bind(BrushItem.FLIP_HORIZONTAL))
+	_menu_item(_brush_menu, "Flip Vertical", BrushItem.FLIP_VERTICAL, &"brush_flip_vertical", [], run_brush_item.bind(BrushItem.FLIP_VERTICAL))
+	_menu_item(_brush_menu, "Rotate 90° Clockwise", BrushItem.ROTATE_CLOCKWISE, &"brush_rotate_clockwise", [], run_brush_item.bind(BrushItem.ROTATE_CLOCKWISE))
+	_menu_item(_brush_menu, "Rotate 90° Counter-clockwise", BrushItem.ROTATE_COUNTERCLOCKWISE, &"brush_rotate_counterclockwise", [], run_brush_item.bind(BrushItem.ROTATE_COUNTERCLOCKWISE))
+	_menu_item(_brush_menu, "Double Size", BrushItem.DOUBLE, &"brush_double", [], run_brush_item.bind(BrushItem.DOUBLE))
+	_menu_item(_brush_menu, "Halve Size", BrushItem.HALVE, &"brush_halve", [], run_brush_item.bind(BrushItem.HALVE))
 	_brush_menu.add_separator()
-	_brush_menu.add_item("Use Built-in Brush", BrushItem.BUILTIN)
+	_menu_item(_brush_menu, "Use Built-in Brush", BrushItem.BUILTIN, &"brush_builtin", [], run_brush_item.bind(BrushItem.BUILTIN))
+	_menu_syncs[_brush_menu] = _sync_brush_menu
 	_brush_menu.about_to_popup.connect(_sync_brush_menu)
 	_brush_menu.id_pressed.connect(func(id: int) -> void: run_brush_item(id as BrushItem))
 	_edit_menu.add_submenu_node_item("Brush", _brush_menu)
 	_edit_menu.add_separator()
-	_edit_menu.add_item("Preferences…", EditItem.PREFERENCES)
+	_menu_item(_edit_menu, "Preferences…", EditItem.PREFERENCES, &"preferences", [KEY_MASK_CMD_OR_CTRL | KEY_COMMA],
+		run_edit_item.bind(EditItem.PREFERENCES))
 	_preferences_dialog.name = "Preferences"
 	_preferences_dialog.previewed.connect(apply_settings)
 	add_child(_preferences_dialog)
+	_menu_syncs[_edit_menu] = _sync_edit_menu
 	_edit_menu.about_to_popup.connect(_sync_edit_menu)
 	_edit_menu.id_pressed.connect(func(id: int) -> void: run_edit_item(id as EditItem))
 	_menu_bar.add_child(_edit_menu)
@@ -1172,17 +1242,18 @@ func _sync_brush_menu() -> void:
 
 func _build_select_menu() -> void:
 	_select_menu.name = "Select"
-	_select_menu.add_item("Select All", SelectItem.ALL)
-	_select_menu.add_item("Deselect", SelectItem.NONE)
-	_select_menu.add_item("Invert Selection", SelectItem.INVERT)
+	_menu_item(_select_menu, "Select All", SelectItem.ALL, &"select_all", [KEY_MASK_CMD_OR_CTRL | KEY_A], run_select_item.bind(SelectItem.ALL))
+	_menu_item(_select_menu, "Deselect", SelectItem.NONE, &"deselect", [KEY_MASK_CMD_OR_CTRL | KEY_D], run_select_item.bind(SelectItem.NONE))
+	_menu_item(_select_menu, "Invert Selection", SelectItem.INVERT, &"invert_selection", [KEY_MASK_CMD_OR_CTRL | KEY_MASK_SHIFT | KEY_I], run_select_item.bind(SelectItem.INVERT))
 	_select_menu.add_separator()
-	_select_menu.add_item("Flip Horizontal", SelectItem.FLIP_HORIZONTAL)
-	_select_menu.add_item("Flip Vertical", SelectItem.FLIP_VERTICAL)
-	_select_menu.add_item("Rotate 90° Clockwise", SelectItem.ROTATE_CLOCKWISE)
-	_select_menu.add_item("Rotate 90° Counter-clockwise", SelectItem.ROTATE_COUNTERCLOCKWISE)
+	_menu_item(_select_menu, "Flip Horizontal", SelectItem.FLIP_HORIZONTAL, &"selection_flip_horizontal", [], run_select_item.bind(SelectItem.FLIP_HORIZONTAL))
+	_menu_item(_select_menu, "Flip Vertical", SelectItem.FLIP_VERTICAL, &"selection_flip_vertical", [], run_select_item.bind(SelectItem.FLIP_VERTICAL))
+	_menu_item(_select_menu, "Rotate 90° Clockwise", SelectItem.ROTATE_CLOCKWISE, &"selection_rotate_clockwise", [], run_select_item.bind(SelectItem.ROTATE_CLOCKWISE))
+	_menu_item(_select_menu, "Rotate 90° Counter-clockwise", SelectItem.ROTATE_COUNTERCLOCKWISE, &"selection_rotate_counterclockwise", [], run_select_item.bind(SelectItem.ROTATE_COUNTERCLOCKWISE))
 	_select_menu.add_separator()
-	_select_menu.add_item("Drop Floating Pixels", SelectItem.COMMIT)
-	_select_menu.add_item("Cancel Floating Pixels", SelectItem.CANCEL)
+	_menu_item(_select_menu, "Drop Floating Pixels", SelectItem.COMMIT, &"commit", [KEY_ENTER, KEY_KP_ENTER], run_select_item.bind(SelectItem.COMMIT))
+	_menu_item(_select_menu, "Cancel Floating Pixels", SelectItem.CANCEL, &"cancel_float", [], run_select_item.bind(SelectItem.CANCEL))
+	_menu_syncs[_select_menu] = _sync_select_menu
 	_select_menu.about_to_popup.connect(_sync_select_menu)
 	_select_menu.id_pressed.connect(func(id: int) -> void: run_select_item(id as SelectItem))
 	_menu_bar.add_child(_select_menu)
@@ -1201,14 +1272,14 @@ func _sync_select_menu() -> void:
 
 func _build_view_menu() -> void:
 	_view_menu.name = "View"
-	_view_menu.add_check_item("Aspect Correction", ViewItem.ASPECT_CORRECTION)
+	_menu_item(_view_menu, "Aspect Correction", ViewItem.ASPECT_CORRECTION, &"aspect_correction", [], run_view_item.bind(ViewItem.ASPECT_CORRECTION), false, true)
 	_view_menu.add_separator()
-	_view_menu.add_check_item("Pixel Grid", ViewItem.PIXEL_GRID)
-	_view_menu.add_check_item("Cell Grid", ViewItem.CELL_GRID)
+	_menu_item(_view_menu, "Pixel Grid", ViewItem.PIXEL_GRID, &"pixel_grid", [], run_view_item.bind(ViewItem.PIXEL_GRID), false, true)
+	_menu_item(_view_menu, "Cell Grid", ViewItem.CELL_GRID, &"cell_grid", [], run_view_item.bind(ViewItem.CELL_GRID), false, true)
 	_view_menu.add_separator()
-	_view_menu.add_check_item("Tile Mode", ViewItem.TILE_MODE)
+	_menu_item(_view_menu, "Tile Mode", ViewItem.TILE_MODE, &"tile_mode", [], run_view_item.bind(ViewItem.TILE_MODE), false, true)
 	_view_menu.add_separator()
-	_view_menu.add_check_item("1× Preview", ViewItem.PREVIEW)
+	_menu_item(_view_menu, "1× Preview", ViewItem.PREVIEW, &"preview", [], run_view_item.bind(ViewItem.PREVIEW), false, true)
 	_view_menu.id_pressed.connect(func(id: int) -> void: run_view_item(id as ViewItem))
 	_menu_bar.add_child(_view_menu)
 	_canvas_area.grid.pixel_grid = true
@@ -1239,7 +1310,7 @@ func _report(problem: String) -> void:
 
 func _build_help_menu() -> void:
 	_help_menu.name = "Help"
-	_help_menu.add_item("About PixelForge…", HelpItem.ABOUT)
+	_menu_item(_help_menu, "About PixelForge…", HelpItem.ABOUT, &"about", [], run_help_item.bind(HelpItem.ABOUT))
 	_help_menu.id_pressed.connect(func(id: int) -> void: run_help_item(id as HelpItem))
 	_menu_bar.add_child(_help_menu)
 	_about_dialog.name = "About"

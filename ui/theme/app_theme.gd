@@ -25,6 +25,9 @@ const _THEMES: Dictionary[String, Array] = {
 	DEFAULT: [Color8(170, 170, 170), Color8(0, 0, 0), Color8(255, 255, 255), Color8(0, 0, 0), Color8(0, 0, 0)],
 	DARK: [Color8(68, 68, 68), Color8(238, 238, 238), Color8(24, 24, 24), Color8(102, 136, 187), Color8(12, 12, 12)],
 }
+## The size of Godot's own font, used when the pixel font is turned off: the
+## pixel font's size, so the window still fits 1280 × 720 at 2×.
+const PLAIN_FONT_SIZE: int = 8
 ## The lowest contrast for text, from the web's accessibility rules.
 const _READABLE: float = 4.5
 const _HOVERED: Array[String] = ["font_hover_color", "icon_hover_color"]
@@ -133,11 +136,18 @@ static func contrast(a: Color, b: Color) -> float:
 	return maxf(first, second) / minf(first, second)
 
 
-## The theme with this name (the default for an unknown one), made once.
-static func named(theme_name: String) -> Theme:
-	var key: String = theme_name if _THEMES.has(theme_name) else DEFAULT
+## The theme with this name (the default for an unknown one), made once. Without
+## `pixel_font` it writes in Godot's own font instead of the pixel font (D-04).
+static func named(theme_name: String, pixel_font: bool = true) -> Theme:
+	var known: String = theme_name if _THEMES.has(theme_name) else DEFAULT
+	var key: String = known if pixel_font else known + " plain"
 	if not _made.has(key):
-		_made[key] = make(colors_of(key))
+		var made: Theme = make(colors_of(known))
+		if not pixel_font:
+			made.default_font = ThemeDB.fallback_font
+			made.default_font_size = PLAIN_FONT_SIZE
+			made.set_font_size(&"title_font_size", &"Window", PLAIN_FONT_SIZE)
+		_made[key] = made
 	return _made[key]
 
 

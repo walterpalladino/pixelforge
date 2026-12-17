@@ -427,7 +427,7 @@ func test_main_screen_shows_ants_and_runs_selection_keys() -> void:
 	key.keycode = KEY_A
 	key.pressed = true
 	key.command_or_control_autoremap = true
-	assert_str(Shortcuts.action_for(key)).is_equal(Shortcuts.SELECT_ALL)
+	assert_str(KeyPresses.action_of(screen, key)).is_equal("select_all")
 	assert_bool(screen.handle_key(key)).is_true()
 	assert_bool(screen.session.selection.has_selection()).is_true()
 	assert_bool(screen.canvas_area.selection_overlay.visible).is_true()
@@ -437,27 +437,28 @@ func test_main_screen_shows_ants_and_runs_selection_keys() -> void:
 
 
 func test_selection_shortcuts() -> void:
-	var expected: Dictionary[Key, StringName] = {
-		KEY_X: Shortcuts.CUT, KEY_C: Shortcuts.COPY, KEY_V: Shortcuts.PASTE, KEY_D: Shortcuts.DESELECT,
+	var screen: MainScreen = auto_free(MainScreen.new())
+	var expected: Dictionary[Key, String] = {
+		KEY_X: "cut", KEY_C: "copy", KEY_V: "paste", KEY_D: "deselect",
 	}
 	for keycode: Key in expected:
 		var key: InputEventKey = InputEventKey.new()
 		key.keycode = keycode
 		key.pressed = true
 		key.command_or_control_autoremap = true
-		assert_str(Shortcuts.action_for(key)).is_equal(expected[keycode])
+		assert_str(KeyPresses.action_of(screen, key)).is_equal(expected[keycode])
 	var invert: InputEventKey = InputEventKey.new()
 	invert.keycode = KEY_I
 	invert.pressed = true
 	invert.command_or_control_autoremap = true
 	invert.shift_pressed = true
-	assert_str(Shortcuts.action_for(invert)).is_equal(Shortcuts.INVERT_SELECTION)
+	assert_str(KeyPresses.action_of(screen, invert)).is_equal("invert_selection")
 	for plain: Key in [KEY_DELETE, KEY_BACKSPACE]:
 		var key: InputEventKey = InputEventKey.new()
 		key.keycode = plain
 		key.pressed = true
-		assert_str(Shortcuts.action_for(key)).is_equal(Shortcuts.DELETE)
+		assert_str(KeyPresses.action_of(screen, key)).is_equal("delete")
 	var enter: InputEventKey = InputEventKey.new()
 	enter.keycode = KEY_ENTER
 	enter.pressed = true
-	assert_str(Shortcuts.action_for(enter)).is_equal(Shortcuts.COMMIT)
+	assert_str(KeyPresses.action_of(screen, enter)).is_equal("commit")

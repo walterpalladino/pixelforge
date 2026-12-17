@@ -66,6 +66,13 @@ var export_warnings: PackedStringArray:
 	get:
 		return _export_warnings
 
+## Bytes the undo steps of each document may use (Preferences).
+var undo_budget: int = UndoStack.DEFAULT_BUDGET:
+	set(value):
+		undo_budget = value
+		if _undo_stack != null:
+			_undo_stack.budget = value
+
 var _document: Document = null
 var _undo_stack: UndoStack = null
 var _tools: ToolManager = ToolManager.new()
@@ -117,6 +124,7 @@ func set_document(edited: Document) -> void:
 		_document.size_changed.disconnect(_on_size_changed)
 	_document = edited
 	_undo_stack = UndoStack.new(edited)
+	_undo_stack.budget = undo_budget
 	_document.layers_changed.connect(_on_layers_changed)
 	_document.size_changed.connect(_on_size_changed)
 	_active_layer = null
