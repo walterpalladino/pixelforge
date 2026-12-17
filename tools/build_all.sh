@@ -40,6 +40,7 @@ pack() {
 	rm -rf build/stage
 	mkdir -p "$stage"
 	cp "packaging/$1/README.txt" "$stage/"
+	cp docs/MANUAL.md "$stage/"
 	case "$1" in
 		windows)
 			cp build/windows/PixelForge.exe "$stage/"

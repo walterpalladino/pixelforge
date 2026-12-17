@@ -41,7 +41,7 @@ enum BrushItem { MAKE, FLIP_HORIZONTAL, FLIP_VERTICAL, ROTATE_CLOCKWISE, ROTATE_
 enum SelectItem { ALL, NONE, INVERT, FLIP_HORIZONTAL, FLIP_VERTICAL, ROTATE_CLOCKWISE, ROTATE_COUNTERCLOCKWISE,
 	COMMIT, CANCEL }
 enum ViewItem { ASPECT_CORRECTION, PIXEL_GRID, CELL_GRID, TILE_MODE, PREVIEW }
-enum HelpItem { ABOUT }
+enum HelpItem { MANUAL, SHORTCUTS, ABOUT }
 enum PaletteItem { EDIT, RAMP, IMPORT, EXPORT, FROM_IMAGE, BLEND }
 enum LayerItem { NEW, DUPLICATE, DELETE, RENAME, MOVE_UP, MOVE_DOWN, MERGE_DOWN, FLATTEN, REFERENCE, CONVERT_TEXT,
 	IMPORT_PICTURE }
@@ -135,6 +135,8 @@ var _shown_stack: UndoStack = null
 var _status_bar: StatusBar = StatusBar.new()
 var _help_menu: PopupMenu = PopupMenu.new()
 var _about_dialog: AcceptDialog = AcceptDialog.new()
+var _manual_window: ManualWindow = null
+var _shortcuts_window: ShortcutsWindow = ShortcutsWindow.new()
 var _from_image_dialog: PaletteFromImageDialog = PaletteFromImageDialog.new()
 var _truecolor_dialog: TruecolorImportDialog = TruecolorImportDialog.new()
 var _layer_picture_dialog: FileDialog = FileDialog.new()
@@ -926,6 +928,7 @@ func _build() -> void:
 	_add_other_actions()
 	# Once every action is in.
 	_preferences_dialog.set_actions(_actions)
+	_shortcuts_window.set_actions(_actions)
 	# The bar spans the window, so the menu colour runs the full width.
 	var menu_strip: PanelContainer = PanelContainer.new()
 	menu_strip.name = "MenuStrip"
@@ -1526,6 +1529,10 @@ func _report(problem: String) -> void:
 
 func _build_help_menu() -> void:
 	_help_menu.name = "Help"
+	_menu_item(_help_menu, "PixelForge Manual", HelpItem.MANUAL, &"manual", [KEY_F1], run_help_item.bind(HelpItem.MANUAL))
+	_menu_item(_help_menu, "Keyboard Shortcuts…", HelpItem.SHORTCUTS, &"shortcuts_list", [],
+		run_help_item.bind(HelpItem.SHORTCUTS))
+	_help_menu.add_separator()
 	_menu_item(_help_menu, "About PixelForge…", HelpItem.ABOUT, &"about", [], run_help_item.bind(HelpItem.ABOUT))
 	_help_menu.id_pressed.connect(func(id: int) -> void: run_help_item(id as HelpItem))
 	_menu_bar.add_child(_help_menu)
@@ -1533,12 +1540,38 @@ func _build_help_menu() -> void:
 	_about_dialog.title = "About PixelForge"
 	_about_dialog.dialog_text = about_text()
 	add_child(_about_dialog)
+	_shortcuts_window.name = "ShortcutsList"
+	_shortcuts_window.change_requested.connect(open_shortcut_preferences)
+	add_child(_shortcuts_window)
 
 
 func run_help_item(item: HelpItem) -> void:
 	match item:
+		HelpItem.MANUAL:
+			get_manual_window().popup_centered()
+		HelpItem.SHORTCUTS:
+			_shortcuts_window.popup_centered()
 		HelpItem.ABOUT:
 			_about_dialog.popup_centered()
+
+
+## The manual window, made the first time it is wanted (it reads the manual).
+func get_manual_window() -> ManualWindow:
+	if _manual_window == null:
+		_manual_window = ManualWindow.new()
+		_manual_window.name = "Manual"
+		add_child(_manual_window)
+	return _manual_window
+
+
+func get_shortcuts_window() -> ShortcutsWindow:
+	return _shortcuts_window
+
+
+## Preferences, open at the Shortcuts page.
+func open_shortcut_preferences() -> void:
+	run_edit_item(EditItem.PREFERENCES)
+	_preferences_dialog.show_page(PreferencesDialog.PAGES.find("Shortcuts"))
 
 
 ## Name, version and what the app is built with.

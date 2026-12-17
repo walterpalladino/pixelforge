@@ -1,0 +1,240 @@
+# PixelForge manual
+
+PixelForge draws pictures with a palette: every pixel holds a palette index, not a colour. Change an entry and every pixel using it changes. Rotate a run of entries over time and the picture moves: that is *colour cycling*, the trick behind waterfalls, fire and flickering lights in old games.
+
+- [Your first picture](#your-first-picture)
+- [The screen](#the-screen)
+- [Tools](#tools)
+- [Colours and palettes](#colours-and-palettes)
+- [Colour cycling](#colour-cycling)
+- [Palette blending](#palette-blending)
+- [Layers](#layers)
+- [Selections and brushes](#selections-and-brushes)
+- [Text](#text)
+- [Canvas and view](#canvas-and-view)
+- [Files, import and export](#files-import-and-export)
+- [Preferences](#preferences)
+- [Saving and safety](#saving-and-safety)
+- [Shortcuts](#shortcuts)
+- [Troubleshooting](#troubleshooting)
+
+On a Mac, read Cmd wherever this manual says Ctrl. Every key can be changed in Edit > Preferences > Shortcuts; the keys here are the ones PixelForge comes with.
+
+## Your first picture
+
+1. File > **New...**: pick a size (try VGA mode 13h, 320 x 200) and a palette (try PICO-8), then **Create**.
+2. Click a colour in the palette strip at the bottom with the left button (primary) and another with the right button (secondary).
+3. Draw with the **Pencil** (B): the left button paints the primary colour, the right button the secondary.
+4. Use the **Box** (R) and **Ellipse** (O) for shapes and the **Fill** (G) for areas.
+5. File > **Save As...** keeps it as a `.pforge` document. File > **Export Picture...** makes a PNG, GIF, ILBM, BMP or PCX.
+
+To see colour cycling at once: in the cycle ranges panel on the right, click **Add range**, then drag the ends of the bracket over the palette strip across a few colours you have used. Press **Tab** to turn cycling off and on.
+
+## The screen
+
+| Part | What it has |
+| --- | --- |
+| Menu bar | File, Edit, Image, Layer, Palette, Select, View and Help |
+| Left dock | The tools, Undo, Redo and Tile Mode, and the active tool's options |
+| Canvas | The picture. Wheel to zoom, middle button or Space + drag to pan |
+| Right dock | Layers, the cycle ranges of the active layer, and the 1x preview |
+| Palette strip | Every palette entry; the primary and secondary colours at its left |
+| Playback bar | Cycling on/off, rewind, step, play/pause, the time slider and loop length |
+| Status bar | The pixel under the pointer, its palette index and colour, selection size, zoom |
+
+Hover over a button for its name and key.
+
+## Tools
+
+| Tool | Key | How |
+| --- | --- | --- |
+| Pencil | B | Drag to paint with the brush. Options: size, shape, style (solid, dither, spray), pixel-perfect lines. |
+| Line | L | Drag from one end to the other. Shift snaps to straight and 1:1, 1:2, 1:3 slopes. |
+| Box | R | Drag a corner to corner. Outline, filled, or filled with an outline in the secondary colour. Shift: square. Alt: from the centre. |
+| Ellipse | O | As the Box. Shift: circle. Alt: from the centre. |
+| Fill | G | Click to fill. Solid, dither pattern, or range gradient; contiguous or the whole layer. |
+| Eraser | E | Drag to make pixels transparent. Can erase only the primary index. |
+| Select by Colour | W | Click to select pixels of a colour. Shift adds, Alt subtracts, Shift + Alt keeps the overlap. Tolerance takes neighbouring indices too. |
+| Move | M | Drag the selection: its pixels float until you press Enter or pick another tool. |
+| Text | T | Click and type. See [Text](#text). |
+| Eyedropper | I | Left click picks the primary colour, right click the secondary. Holding Alt with any other tool picks too. |
+
+**Range gradient fill.** Set the Fill's style to Range gradient. The primary colour is the first index of the run and the secondary the last. Drag on the canvas from where the gradient starts to where it ends (linear), or from the centre outwards (radial); every index between the two ends is used, dithered.
+
+**Symmetry.** The Pencil, Line, Box, Ellipse, Eraser and Fill can draw mirrored: choose the symmetry in their options. Drag the handles outside the picture's edge to move the axes.
+
+**Locks.** A locked layer cannot be painted. Alpha lock paints only where there are already pixels. With a selection, tools paint only inside it.
+
+## Colours and palettes
+
+A palette has 2 to 256 entries. The **primary** colour (left button) and the **secondary** colour (right button) are indices into it. **X** swaps them.
+
+Palette > **Edit Palette...** changes entries in RGB, HSV or hex, and can:
+
+- move entries, either keeping the picture's colours (the pixels follow) or keeping its indices;
+- spread a gradient between two entries;
+- find unused entries, merge duplicates, sort by hue or brightness;
+- change the palette's size and bit depth (3, 4, 6 or 8 bits per channel, as old machines had).
+
+Palette > **Ramp Editor...** makes a run of shades from one colour, with a hue shift per step (warmer highlights, cooler shadows).
+
+Palette > **Use Built-in Palette** offers Game Boy, CGA, ZX Spectrum, C64 (Pepto and Colodore), EGA, PICO-8, DB16, DB32, Amstrad CPC, NES and VGA. Palette > **Import Palette...** and **Export Palette...** read and write `.pal` (JASC), `.gpl` (GIMP), `.hex` (Lospec) and `.act` (Adobe). **Palette from Image...** makes a palette from a picture's colours.
+
+A palette can be locked in the palette editor so nothing changes it by accident.
+
+## Colour cycling
+
+A **range** is a run of palette entries, from a first to a last index. While cycling, the colours of the run rotate: a pixel keeps its index, but the colour shown for that index moves along the run.
+
+In the cycle ranges panel (right dock), for the active layer:
+
+- **Add range** (up to 8). Each range has a first and last index, a speed in steps per second, a direction (Forward, Reverse, Ping-pong) and a mode: **Step** jumps from colour to colour, **Smooth** fades between them.
+- A range can be switched off without deleting it.
+- Drag the ends of a range's bracket above the palette strip to change it.
+- A "!" means two ranges share entries: the first one wins there.
+
+Each layer has its own ranges, or uses the document's ranges ("Use document ranges"). The cycling switch on a layer row turns cycling off for that layer only.
+
+**Tab** turns cycling off and on for the whole document, so you can see the picture as stored. The playback bar plays, pauses, steps and scrubs; it shows the time and the length of one full loop.
+
+Drawing always uses the stored index: paint with the colour as it looks with cycling off.
+
+## Palette blending
+
+A document can hold several palettes, such as Day, Dusk and Night. Palette > **Palette Blend...** puts them on a timeline: each stop holds its palette for some seconds, then fades into the next, and the last fades back to the first. Cycling and blending play together. The palette list there also chooses which palette you edit and draw with.
+
+## Layers
+
+Up to 32 layers, each with its own pixels and cycle ranges. The buttons above the list add, duplicate, delete, move up and down, merge down and flatten; the Layer menu has the same, plus Rename, Import Picture as Layer and Add Reference Image.
+
+On a layer row: the eye shows or hides it (Alt-click shows only that layer), the lock stops painting, alpha lock paints only over existing pixels, and the cycling switch turns its cycling off.
+
+A **Reference layer** holds a picture to trace over. It can be faded, it cannot be painted, and it is never exported.
+
+## Selections and brushes
+
+Select by Colour (W) or Select > **Select All** (Ctrl+A) make a selection; Select > **Deselect** (Ctrl+D) and **Invert Selection** (Ctrl+Shift+I) change it. Marching ants show it.
+
+With a selection:
+
+- tools paint only inside it;
+- Edit > Cut, Copy, Paste (Ctrl+X, C, V), Delete, Fill Selection with Primary, Replace Secondary with Primary;
+- Select > flip and rotate;
+- the Move tool (M) lifts its pixels; Enter drops them, Esc puts them back;
+- Image > Crop to Selection.
+
+Copy also puts the picture on the system clipboard, for other programs.
+
+**Custom brush.** Edit > Brush > **Make Brush from Selection** (Ctrl+B) turns the selected pixels into a brush; transparent pixels stay holes. The Pencil, Line, Box and Ellipse then draw with it. Edit > Brush can flip, rotate, double and halve it; **Use Built-in Brush** goes back to the square brush.
+
+## Text
+
+Pick the Text tool (T), click on the canvas and type. Shift + Enter starts a new line, Enter finishes, Esc cancels. The options choose the font (the pixel font, Godot's font, a system font, or a font file), size, spacing and an outline in the secondary colour.
+
+Text is either drawn into the layer when you finish, or kept as a **Text layer** that can be edited later: click inside its text with the Text tool. Layer > Convert Text to Pixel Layer turns it into pixels.
+
+Fonts loaded from files are kept inside the document, so it opens the same on any computer. Sharing the document shares the font, so its licence must allow that.
+
+## Canvas and view
+
+- Zoom: mouse wheel or pinch, 1x to 32x, around the pointer.
+- Pan: middle button drag, Space + drag, or two-finger scroll.
+- View > **Aspect Correction** shows pixels in the shape the original machine had (wide C64 multicolour pixels, tall VGA mode 13h ones).
+- View > **Pixel Grid** and **Cell Grid**; their colours and the cell size are in Preferences.
+- View > **Tile Mode** repeats the picture around itself and wraps strokes at the edges, for seamless tiles.
+- View > **1x Preview** shows the picture at its real size in the right dock.
+- Image > **Resize Canvas...**, flip, rotate, and crop work on every layer at once.
+
+## Files, import and export
+
+**Documents** (`.pforge`) keep everything: layers, palettes, ranges, blending, text and embedded fonts.
+
+**File > Import Picture...** opens PNG, GIF, ILBM (IFF/LBM, with its colour cycling), BMP, PCX, JPG, WebP and TGA as a new document. A picture with more than 256 colours goes through a dialog that maps it to the current palette or makes a new one, with or without dithering, and shows the result before and after. An animated GIF can bring every frame as a layer.
+
+| File > | Makes |
+| --- | --- |
+| Export Picture... | PNG, GIF, ILBM (keeping the cycling when it can), BMP or PCX, with the palette |
+| Export Truecolour PNG... | The picture as it looks now, in full colour |
+| Export Layers as PNG... | One PNG per layer |
+| Export Animated GIF... | One full loop of cycling and blending |
+| Export Sprite Strip... and Sprite Grid... | The loop's frames in one PNG, plus a JSON file with their places and times |
+| Export for Godot... | A scene for the Godot engine that cycles in the game exactly as here |
+
+Exports leave out hidden layers and Reference layers. When a format cannot keep something (Smooth cycling, palette blending, transparency in a full palette), PixelForge says so and offers a choice before writing.
+
+## Preferences
+
+Edit > **Preferences...** (Ctrl+,):
+
+| Page | Settings |
+| --- | --- |
+| Interface | Theme (Retro or Dark), the pixel font on or off, UI scale |
+| Canvas | Pixel grid colour, cell grid size and colour |
+| Editing | Undo memory per document, autosave interval |
+| Input | Trackpad scroll speed |
+| Shortcuts | The keys of every command |
+
+Changes show at once; **OK** keeps them, **Cancel** puts everything back.
+
+**Changing a key:** on the Shortcuts page, pick a command, click **Set Key...** and press the new key. If another command has that key, PixelForge says which one; **Use Here** moves it. **Default** and **All Defaults** put the original keys back. Help > **Keyboard Shortcuts...** lists the keys you have now.
+
+## Saving and safety
+
+- The window title shows a `*` while there are unsaved changes.
+- Closing the window, New, Open and Import ask first: **Save**, **Don't Save** or **Cancel**.
+- PixelForge **autosaves** your work every 2 minutes (Preferences > Editing; 0 turns it off). Autosaves are only for crashes: they are removed when you save or quit normally.
+- If PixelForge closes without saving, the next start offers the autosaved work: **Restore** opens it as unsaved changes, **Delete** throws it away, **Later** asks again next time.
+- File > **Open Recent** lists the last 10 documents and pictures.
+
+Undo (Ctrl+Z) and Redo (Ctrl+Shift+Z or Ctrl+Y) work for every change to the picture, its palettes, ranges and layers. Very long histories forget their oldest steps past the undo memory set in Preferences.
+
+## Shortcuts
+
+| Command | Keys |
+| --- | --- |
+| File > New | Ctrl+N |
+| File > Open | Ctrl+O |
+| File > Save | Ctrl+S |
+| File > Save As | Ctrl+Shift+S |
+| Edit > Undo | Ctrl+Z |
+| Edit > Redo | Ctrl+Shift+Z, Ctrl+Y |
+| Edit > Cut | Ctrl+X |
+| Edit > Copy | Ctrl+C |
+| Edit > Paste | Ctrl+V |
+| Edit > Delete | Delete, Backspace |
+| Edit > Preferences | Ctrl+, |
+| Edit > Brush > Make Brush from Selection | Ctrl+B |
+| Select > Select All | Ctrl+A |
+| Select > Deselect | Ctrl+D |
+| Select > Invert Selection | Ctrl+Shift+I |
+| Select > Drop Floating Pixels | Enter |
+| Help > PixelForge Manual | F1 |
+| Tools > Pencil | B |
+| Tools > Line | L |
+| Tools > Box | R |
+| Tools > Ellipse | O |
+| Tools > Fill | G |
+| Tools > Eraser | E |
+| Tools > Select by Colour | W |
+| Tools > Move | M |
+| Tools > Text | T |
+| Tools > Eyedropper | I |
+| Palette > Swap Primary and Secondary | X |
+| Playback > Colour Cycling On/Off | Tab |
+| Canvas > Cancel Stroke or Floating Pixels | Escape |
+
+While drawing: **Shift** and **Alt** change the shape tools (see [Tools](#tools)); **Alt** with a painting tool picks a colour; **Space** + drag pans.
+
+## Troubleshooting
+
+**macOS says the app cannot be opened.** PixelForge is not signed yet. Open System Settings > Privacy & Security and click **Open Anyway** next to PixelForge. See the README.txt that came with the app.
+
+**Windows says it protected your PC.** Click **More info**, then **Run anyway**.
+
+**Nothing moves when I add a range.** Check that cycling is on (Tab, or the first button of the playback bar), that the layer's cycling switch is on, that the range is switched on, and that the picture uses the range's entries.
+
+**Painting does nothing.** The layer may be locked, alpha-locked, a Reference layer, or there is a selection elsewhere (Select > Deselect).
+
+**The text looks blurry.** The pixel font is sharpest at 100 % and 200 % UI scale (Preferences > Interface).
+
+**Where are my settings?** In PixelForge's user folder: `~/Library/Application Support/Godot/app_userdata/PixelForge` on macOS, `%APPDATA%\Godot\app_userdata\PixelForge` on Windows, `~/.local/share/godot/app_userdata/PixelForge` on Linux. The autosaves are in its `autosave` folder.

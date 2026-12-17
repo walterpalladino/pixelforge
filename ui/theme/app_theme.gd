@@ -30,6 +30,8 @@ const _THEMES: Dictionary[String, Array] = {
 const PLAIN_FONT_SIZE: int = 8
 ## The lowest contrast for text, from the web's accessibility rules.
 const _READABLE: float = 4.5
+## The theme colour of links in long text (RichTextLabel has none of its own).
+const LINK_COLOR: StringName = &"link_color"
 const _HOVERED: Array[String] = ["font_hover_color", "icon_hover_color"]
 ## Writing that is on the background colour, not on the menu colour.
 const _ON_BACKGROUND: Dictionary[String, Array] = {
@@ -156,7 +158,24 @@ static func make(colors: Colors) -> Theme:
 	_exchange_colors(made, colors)
 	_exchange_boxes(made, colors)
 	_exchange_icons(made, colors)
+	_style_documents(made, colors)
 	return made
+
+
+## Long text (the manual) reads like a list: ink on the background colour, in the
+## list's box. Links are in the accent colour, not underlined: an underline sits
+## on the pixel font's baseline row and reads as crossed out.
+static func _style_documents(made: Theme, colors: Colors) -> void:
+	var ink: Color = colors.ink_on(colors.background)
+	made.set_color(&"default_color", &"RichTextLabel", ink)
+	made.set_color(&"selection_color", &"RichTextLabel", Color(colors.accent, 0.4))
+	made.set_constant(&"line_separation", &"RichTextLabel", 2)
+	var box: StyleBox = made.get_stylebox(&"panel", &"ItemList").duplicate()
+	for side: Side in [SIDE_LEFT, SIDE_TOP, SIDE_RIGHT, SIDE_BOTTOM]:
+		box.set_content_margin(side, 6.0)
+	made.set_stylebox(&"normal", &"RichTextLabel", box)
+	made.set_color(LINK_COLOR, &"RichTextLabel",
+		colors.accent if contrast(colors.accent, colors.background) >= _READABLE else ink)
 
 
 static func _exchange_colors(made: Theme, colors: Colors) -> void:

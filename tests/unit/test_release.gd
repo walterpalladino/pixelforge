@@ -52,13 +52,15 @@ func test_files_read_at_run_time_are_exported_and_dev_files_are_not() -> void:
 	for section: String in _sections(file).values():
 		var include: String = file.get_value(section, "include_filter")
 		var exclude: String = file.get_value(section, "exclude_filter")
-		for pattern: String in ["assets/palettes/*.hex", "assets/godot_export/*.txt", "assets/fonts/*.txt"]:
+		for pattern: String in ["assets/palettes/*.hex", "assets/godot_export/*.txt", "assets/fonts/*.txt",
+				"docs/MANUAL.md"]:
 			assert_str(include).contains(pattern)
 		for pattern: String in ["addons/*", "tests/*", "tools/*", "resources/*", "packaging/*"]:
 			assert_str(exclude).contains(pattern)
 	# What the include filter names is there.
 	assert_bool(FileAccess.file_exists("res://assets/fonts/font8x8-LICENSE.txt")).is_true()
 	assert_bool(FileAccess.file_exists("res://assets/godot_export/pixelforge_cycle_clock.gd.txt")).is_true()
+	assert_bool(FileAccess.file_exists(ManualText.PATH)).is_true()
 
 
 func test_the_app_icon_and_unsigned_mac_build() -> void:
@@ -81,6 +83,9 @@ func test_every_archive_says_how_to_open_an_unsigned_app() -> void:
 	for system: String in ["windows", "macos", "linux"]:
 		var path: String = ProjectSettings.globalize_path("res://packaging/%s/README.txt" % system)
 		assert_bool(FileAccess.file_exists(path)).override_failure_message(path).is_true()
+	# The manual goes into every archive too.
+	assert_str(FileAccess.get_file_as_string(ProjectSettings.globalize_path("res://tools/build_all.sh"))) \
+		.contains('cp docs/MANUAL.md "$stage/"')
 	var mac: String = FileAccess.get_file_as_string(ProjectSettings.globalize_path("res://packaging/macos/README.txt"))
 	assert_str(mac).contains("Open Anyway").contains("xattr -dr com.apple.quarantine")
 	var windows: String = FileAccess.get_file_as_string(
