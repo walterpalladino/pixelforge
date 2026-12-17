@@ -525,6 +525,29 @@ Aspects follow the existing presets (PAL lowres 1.07, NTSC lowres 0.83): hires h
 - [ ] **M7-20** HAM6 (stretch, LowRes only): 16 base colours; every other pixel takes the colour of the pixel to its left (the background colour at the start of a line) with one channel (R, G or B) changed. Clash overlay and strict mode for that rule; auto-fix converts a picture to HAM by choosing, for each pixel, a base colour or a change to one channel. Reading HAM ILBM (refused today) and writing it. Pixels are still palette indices, so how a HAM picture is held (more than 256 colours) must be decided first.
 - [ ] **M7-21** Round-trip check: exports opened in Deluxe Paint (in an emulator such as WinUAE / FS-UAE) for each mode, written up with M7-14's procedure.
 
+### VGA (PC, fourth)
+VGA has no attribute cells either: the limits are the number of colours and the DAC's 6 bits per channel (64 levels, 262,144 colours). The palette is free: the BIOS default (built-in "VGA mode 13h default", 6-bit) is only where it starts. The 256-colour modes are where PC colour cycling lived (Deluxe Paint IIe and Deluxe Paint Animation, and games rotating DAC entries), so cycling needs nothing new.
+
+| Mode | Size | Colours | Pixel aspect | Memory |
+| --- | --- | --- | --- | --- |
+| 13h (MCGA/VGA) | 320×200 | 256 | 0.83 | linear, one byte per pixel |
+| Mode X (tweaked) | 320×240 | 256 | 1.0 | unchained, 4 planes |
+| 320×400 (tweaked) | 320×400 | 256 | 1.67 | unchained, 4 planes |
+| 360×480 (tweaked) | 360×480 | 256 | 1.78 | unchained, 4 planes |
+| 12h | 640×480 | 16 | 1.0 | planar, 4 planes |
+
+Aspects are for a 4:3 display, (4 / width) ÷ (3 / height), as the existing presets have them (13h 0.83, VGA 640×480 1.0).
+
+- [ ] **M7-22** VGA profile, mode "13h": 320×200, 256 entries at 6 bits per channel, free palette starting from "VGA mode 13h default", no cell rules (the palette check flags colours that need more than 6 bits; fitted_palette() snaps them). The New dialog and Image > Target offer it; converting a full-colour picture is mapping and dithering to the 256 colours.
+- [ ] **M7-23** Tweaked 256-colour modes: Mode X 320×240, 320×400 and 360×480 (table above), same colours as 13h. Check each size and aspect against real hardware references before adding; a 360-wide canvas needs the zoom checked.
+- [ ] **M7-24** Mode 12h: 640×480 in 16 colours of the 262,144 (16 entries at 6 bits; on the hardware 16 attribute registers point into the DAC, which for a picture is 16 free colours), starting from the built-in "EGA default" palette. An IndexLimitRule (no index past 15) gives the clash overlay, strict mode and Fix Clashes.
+- [ ] **M7-25** Native formats for the profile (TargetExporters):
+    - Deluxe Paint IIe LBM: IFF "PBM " (one byte per pixel, `BMHD`, `CMAP`, `CRNG` cycling). Reading PBM already works (M5); writing it is new. Opening a 320×200 PBM sets the 13h target.
+    - Raw screen dump: 64,000 bytes of pixels for 13h (as code copies to A000:0000), with a 768-byte `.pal` of 6-bit values (0-63, as written to the DAC ports). Mode X and 12h dumps are plane by plane; decide whether to offer them.
+    - PCX (exists, M5): check that the 256-colour palette is the 6-bit values × 4, as VGA programs expect.
+    - Round-trip tests for each.
+- [ ] **M7-26** Round-trip check: exports opened in Deluxe Paint IIe / Deluxe Paint Animation under DOSBox, cycling included, and a raw dump shown by a small DOS viewer; written up with M7-14's procedure.
+
 ---
 
 ## Later (deferred in GDD)
