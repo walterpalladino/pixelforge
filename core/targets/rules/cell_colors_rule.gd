@@ -6,6 +6,10 @@ extends TargetRule
 ## Cells start at the picture's top left corner. Machines with more to say about a
 ## cell (the Spectrum's shared BRIGHT bit) extend this and override cell_problem().
 
+## How many combinations conversion tries per cell before choosing one entry at a
+## time instead (16 entries, 3 colours: 560).
+const COMBINATION_LIMIT: int = 600
+
 var cell: Vector2i
 var max_colors: int
 ## Whether the document's background index is free in every cell (it does not
@@ -43,6 +47,150 @@ func check(picture: Image, background: int, area: Rect2i) -> Array[TargetClash]:
 			if not problem.is_empty():
 				clashes.append(TargetClash.new(place, problem))
 	return clashes
+
+
+## Conversion: each cell takes the `max_colors` entries (plus a free background)
+## that match its full-colour pixels best, the smallest sum of OKLab differences
+## over its pixels, and each pixel the nearest of them. Every combination is tried
+## within each of candidate_sets(); past COMBINATION_LIMIT combinations, entries
+## are added one at a time, the most helpful first.
+func convert(rgb: Image, colors: PackedColorArray, usable: int, background: int, into: Image) -> void:
+	var size: Vector2i = rgb.get_size()
+	var data: PackedByteArray = rgb.get_data()
+	var out: PackedByteArray = into.get_data()
+	var labs: Array[Vector3] = []
+	for index: int in usable:
+		labs.append(Oklab.from_color(colors[index]))
+	var sets: Array[PackedByteArray] = candidate_sets(usable)
+	var free: int = background if background_free and background < usable else -1
+	var lab_of: Dictionary[int, Vector3] = {}
+	for top: int in range(0, size.y, cell.y):
+		for left: int in range(0, size.x, cell.x):
+			var place: Rect2i = Rect2i(left, top, cell.x, cell.y).intersection(Rect2i(Vector2i.ZERO, size))
+			# The cell's colours and how many pixels show each.
+			var weights: Dictionary[int, int] = {}
+			for y: int in range(place.position.y, place.end.y):
+				for x: int in range(place.position.x, place.end.x):
+					var at: int = (y * size.x + x) * 4
+					var key: int = (data[at] << 16) | (data[at + 1] << 8) | data[at + 2]
+					weights[key] = weights.get(key, 0) + 1
+			var keys: Array[int] = []
+			keys.assign(weights.keys())
+			var counts: PackedInt32Array = PackedInt32Array()
+			# Squared distances, one row of `usable` per colour.
+			var distances: PackedFloat32Array = PackedFloat32Array()
+			distances.resize(keys.size() * usable)
+			for row: int in keys.size():
+				var key: int = keys[row]
+				counts.append(weights[key])
+				if not lab_of.has(key):
+					lab_of[key] = Oklab.from_color(Color8(key >> 16, (key >> 8) & 255, key & 255))
+				for index: int in usable:
+					distances[row * usable + index] = lab_of[key].distance_squared_to(labs[index])
+			var chosen: PackedByteArray = best_colors(distances, counts, usable, sets, free)
+			if free >= 0 and not chosen.has(free):
+				chosen.append(free)
+			var picked: Dictionary[int, int] = {}
+			for row: int in keys.size():
+				var best: int = chosen[0]
+				for index: int in chosen:
+					if distances[row * usable + index] < distances[row * usable + best]:
+						best = index
+				picked[keys[row]] = best
+			for y: int in range(place.position.y, place.end.y):
+				for x: int in range(place.position.x, place.end.x):
+					var at: int = (y * size.x + x) * 4
+					var key: int = (data[at] << 16) | (data[at + 1] << 8) | data[at + 2]
+					out[(y * size.x + x) * 2] = picked[key]
+					out[(y * size.x + x) * 2 + 1] = IndexImage.OPAQUE
+	into.set_data(size.x, size.y, false, IndexImage.FORMAT, out)
+
+
+## The groups of entries a cell chooses its colours within: all usable entries
+## here; the ZX Spectrum's halves (one BRIGHT bit per cell).
+func candidate_sets(usable: int) -> Array[PackedByteArray]:
+	var all: PackedByteArray = PackedByteArray()
+	for index: int in usable:
+		all.append(index)
+	return [all]
+
+
+## The entries a cell keeps: within one of `sets`, the up to `max_colors` that
+## give the smallest total difference. `distances` has a row of `usable` squared
+## distances per colour of the cell and `counts` its pixels; `free` (or -1) is an
+## entry the cell has anyway.
+func best_colors(distances: PackedFloat32Array, counts: PackedInt32Array, usable: int,
+		sets: Array[PackedByteArray], free: int) -> PackedByteArray:
+	var best: PackedByteArray = PackedByteArray()
+	var best_cost: float = INF
+	for entries: PackedByteArray in sets:
+		var take: int = mini(max_colors, entries.size())
+		if take == 0:
+			continue
+		var tried: PackedByteArray = PackedByteArray()
+		var cost: float = INF
+		if _combinations(entries.size(), take) <= COMBINATION_LIMIT:
+			var picks: PackedInt32Array = PackedInt32Array()
+			for at: int in take:
+				picks.append(at)
+			while true:
+				var choice: PackedByteArray = PackedByteArray()
+				for at: int in picks:
+					choice.append(entries[at])
+				var choice_cost: float = _cost(distances, counts, usable, choice, free, cost)
+				if choice_cost < cost:
+					cost = choice_cost
+					tried = choice
+				# The next combination, in order.
+				var moved: int = take - 1
+				while moved >= 0 and picks[moved] == entries.size() - take + moved:
+					moved -= 1
+				if moved < 0:
+					break
+				picks[moved] += 1
+				for after: int in range(moved + 1, take):
+					picks[after] = picks[after - 1] + 1
+		else:
+			for _round: int in take:
+				var pick: int = -1
+				var pick_cost: float = INF
+				for index: int in entries:
+					if tried.has(index):
+						continue
+					var trial: PackedByteArray = tried.duplicate()
+					trial.append(index)
+					var trial_cost: float = _cost(distances, counts, usable, trial, free, pick_cost)
+					if trial_cost < pick_cost:
+						pick_cost = trial_cost
+						pick = index
+				tried.append(pick)
+				cost = pick_cost
+		if cost < best_cost:
+			best_cost = cost
+			best = tried
+	return best
+
+
+## The total difference with `choice` (and `free`), or a number at least `limit`
+## as soon as it reaches it.
+static func _cost(distances: PackedFloat32Array, counts: PackedInt32Array, usable: int,
+		choice: PackedByteArray, free: int, limit: float) -> float:
+	var total: float = 0.0
+	for row: int in counts.size():
+		var nearest: float = distances[row * usable + free] if free >= 0 else INF
+		for index: int in choice:
+			nearest = minf(nearest, distances[row * usable + index])
+		total += nearest * counts[row]
+		if total >= limit:
+			return total
+	return total
+
+
+static func _combinations(count: int, take: int) -> int:
+	var result: int = 1
+	for at: int in take:
+		result = roundi(float(result) * (count - at) / (at + 1))
+	return result
 
 
 ## Each broken cell keeps the colours most of its pixels show (the background

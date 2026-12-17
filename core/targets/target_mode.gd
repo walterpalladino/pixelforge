@@ -91,3 +91,25 @@ func palette_problems(palette: Palette) -> PackedStringArray:
 ## the palette rounds every colour to that depth afterwards.
 func derive(colors_in: PackedColorArray) -> PackedColorArray:
 	return colors_in
+
+
+## Converts a full-colour picture (RGBA8, see TargetConvert) to this mode: each
+## pixel the nearest of `palette`'s first `colors` entries, then each rule picks
+## its places' colours from the RGB (TargetRule.convert(); cells choose the best
+## colours together), then the rules fix what is still broken. `palette` is the
+## mode's (fitted_palette()); `background` the index clear pixels will show. RG8,
+## every pixel opaque.
+func convert(rgb: Image, palette: Palette, background: int) -> Image:
+	var all: PackedColorArray = palette.get_colors()
+	var usable: int = mini(all.size(), colors)
+	var picture: Image = TargetConvert.nearest_picture(rgb, all, usable)
+	for rule: TargetRule in rules:
+		rule.convert(rgb, all, usable, background, picture)
+	var whole: Rect2i = Rect2i(Vector2i.ZERO, picture.get_size())
+	for _turn: int in TargetCheck.FIX_ROUNDS:
+		var changed: int = 0
+		for rule: TargetRule in rules:
+			changed += rule.fix(picture, all, background, rule.places(whole, picture.get_size()))
+		if changed == 0:
+			break
+	return picture

@@ -32,6 +32,18 @@ static func in_half(index: int, bright: bool) -> int:
 	return (index & 7) + (8 if bright else 0)
 
 
+## A cell's ink and paper come from the same half: normal (0-7) or bright (8-15).
+func candidate_sets(usable: int) -> Array[PackedByteArray]:
+	var normal: PackedByteArray = PackedByteArray()
+	var bright: PackedByteArray = PackedByteArray()
+	for index: int in usable:
+		if is_bright(index):
+			bright.append(index)
+		else:
+			normal.append(index)
+	return [normal, bright]
+
+
 func cell_problem(indices: PackedByteArray, _background: int) -> String:
 	var looks: PackedByteArray = PackedByteArray()
 	var normal: bool = false

@@ -83,6 +83,11 @@ func reorder_others(order: PackedInt32Array) -> void:
 			_others_after.append(after)
 
 
+## The primary, secondary and background indices after the change.
+func set_indices(after: Vector3i) -> void:
+	_indices_after = after
+
+
 func set_bit_depth(bits: int) -> void:
 	_bits_after = bits
 

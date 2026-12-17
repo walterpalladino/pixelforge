@@ -220,6 +220,122 @@ func set_target(profile_id: StringName, mode_id: StringName, screen_id: StringNa
 	return ""
 
 
+## Converts the document to a target (M7-06) and makes it follow it, as one undo
+## step: the picture as shown goes to full colour, is fitted to the screen as
+## `fit` says, and the mode turns it into its palette under its rules (a ZX
+## Spectrum cell takes the ink and paper that match its pixels best). The palette
+## becomes the mode's. `flatten` makes one "Converted" layer of what shows (and
+## keeps Reference layers); otherwise each converted pixel goes to the layer that
+## shows it, pixels that do not show take the nearest colour, and pixels showing
+## the background go to the lowest shown layer when they change. Returns what went
+## wrong.
+func convert_to_target(profile_id: StringName, mode_id: StringName, screen_id: StringName,
+		fit: TargetConvert.Fit, flatten: bool) -> String:
+	if _busy():
+		return PROBLEM_BUSY
+	var profile: TargetProfile = TargetProfiles.find(profile_id)
+	var mode: TargetMode = profile.get_mode(mode_id) if profile != null else null
+	var screen: TargetScreen = mode.get_screen(screen_id) if mode != null else null
+	if screen == null:
+		return "PixelForge does not know that target."
+	var layers: Array[Layer] = _document.get_layers()
+	var shown: Array[int] = []
+	for at: int in range(layers.size() - 1, -1, -1):
+		if layers[at].visible and layers[at].kind != Layer.Kind.REFERENCE:
+			shown.append(at)
+	if shown.is_empty():
+		return "No layer is shown: there is nothing to convert."
+	commit_palette_edit()
+	var what: String = "Convert to %s" % profile.describe(mode, screen)
+	var size: Vector2i = screen.size
+	var old_colors: PackedColorArray = _document.get_palette().get_colors()
+	var palette: Palette = mode.fitted_palette(_document.get_palette())
+	var new_colors: PackedColorArray = palette.get_colors()
+	var usable: int = mini(new_colors.size(), mode.colors)
+	var table: PackedByteArray = TargetConvert.nearest_table(old_colors, new_colors, usable)
+	var background: int = table[_document.background_index]
+	var background_color: Color = old_colors[_document.background_index] if _document.background_index < old_colors.size() else Color.BLACK
+	background_color.a = 1.0
+	var rgb: Image = TargetConvert.fitted(TargetConvert.shown_rgb(_document), size, fit, background_color)
+	var converted: PackedByteArray = mode.convert(rgb, palette, background).get_data()
+	# Every layer fitted the same way, its pixels the nearest new entries.
+	var clear: Color = IndexImage.encode(0, IndexImage.TRANSPARENT)
+	var pictures: Array[Image] = []
+	for layer: Layer in layers:
+		var picture: Image = TargetConvert.fitted(layer.get_image(), size, fit, clear)
+		pictures.append(picture if layer.kind == Layer.Kind.REFERENCE else PaletteOps.remapped(picture, table))
+	if not flatten:
+		var data: Array[PackedByteArray] = []
+		for picture: Image in pictures:
+			data.append(picture.get_data())
+		var lowest: int = shown[shown.size() - 1]
+		for at: int in size.x * size.y:
+			var index: int = converted[at * 2]
+			var owner: int = -1
+			for layer_at: int in shown:
+				if data[layer_at][at * 2 + 1] != 0:
+					owner = layer_at
+					break
+			if owner < 0:
+				if index == background:
+					continue
+				owner = lowest
+			data[owner][at * 2] = index
+			data[owner][at * 2 + 1] = IndexImage.OPAQUE
+		for at: int in pictures.size():
+			pictures[at] = Image.create_from_data(size.x, size.y, false, IndexImage.FORMAT, data[at])
+	var preset_id: StringName = &""
+	for preset: CanvasPreset in CanvasPreset.all():
+		if preset.size == size and is_equal_approx(preset.pixel_aspect, screen.pixel_aspect):
+			preset_id = preset.id
+	var after: CanvasCommand.State = CanvasCommand.state_after(_document, pictures, screen.pixel_aspect, preset_id)
+	after.size = size
+	after.raw_size = size.x * size.y * 2
+	var parts: Array[Command] = []
+	var canvas: CanvasCommand = CanvasCommand.new(_document, after, what)
+	canvas.apply()
+	parts.append(canvas)
+	var active: Layer = _active_layer
+	if flatten:
+		var made: Layer = _document.new_layer("Converted")
+		made.set_image(Image.create_from_data(size.x, size.y, false, IndexImage.FORMAT, converted))
+		var kept: Array[Layer] = [made]
+		for layer: Layer in _document.get_layers():
+			if layer.kind == Layer.Kind.REFERENCE:
+				kept.append(layer)
+		var layers_command: LayersCommand = LayersCommand.new(_document, kept, what, made, _active_layer)
+		layers_command.apply()
+		parts.append(layers_command)
+		active = made
+	var colours: PaletteCommand = PaletteCommand.new(_document, new_colors, what)
+	colours.set_bit_depth(palette.bit_depth)
+	colours.set_identity(palette.name, palette.locked)
+	colours.set_indices(Vector3i(table[_document.primary_index], table[_document.secondary_index], background))
+	colours.apply()
+	parts.append(colours)
+	var target: TargetCommand = TargetCommand.new(_document, profile_id, mode_id, screen_id)
+	target.apply()
+	parts.append(target)
+	_undo_stack.record(CommandGroup.new(parts, what))
+	_selection.clear()
+	set_active_layer(active)
+	return ""
+
+
+## Whether the document can follow the target as it is: the screen's size, a
+## palette that suits and no clashes. Otherwise it should be converted.
+func suits_target(profile_id: StringName, mode_id: StringName, screen_id: StringName) -> bool:
+	var profile: TargetProfile = TargetProfiles.find(profile_id)
+	var mode: TargetMode = profile.get_mode(mode_id) if profile != null else null
+	var screen: TargetScreen = mode.get_screen(screen_id) if mode != null else null
+	if screen == null or _document.size != screen.size:
+		return false
+	for palette_at: int in _document.palette_count():
+		if not mode.palette_problems(_document.get_palette_at(palette_at)).is_empty():
+			return false
+	return TargetCheck.clashes(_document, mode).is_empty()
+
+
 ## Stops following a target (undoable).
 func clear_target() -> void:
 	if _document.has_target():

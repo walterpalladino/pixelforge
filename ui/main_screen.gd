@@ -194,6 +194,9 @@ static var _font_note_shown: bool = false
 var _view_menu: PopupMenu = PopupMenu.new()
 var _resize_dialog: ResizeCanvasDialog = ResizeCanvasDialog.new()
 var _scale_dialog: ScaleImageDialog = ScaleImageDialog.new()
+var _convert_dialog: ConvertTargetDialog = ConvertTargetDialog.new()
+## The target the convert dialog is about: profile, mode and screen ids.
+var _converting: PackedStringArray = PackedStringArray()
 ## What to do once the user agrees to lose unsaved changes.
 var _after_discard: Callable = Callable()
 ## What to do once Save As has saved (after "Save" in the unsaved-changes question).
@@ -821,13 +824,41 @@ func show_clashes() -> void:
 	_sync_view_menu()
 
 
-## Makes the document follow a target (M7-06; an empty profile id for none) and
-## says what about it does not suit the target yet (palette, size).
+## Makes the document follow a target (M7-06; an empty profile id for none). A
+## picture that does not suit it yet (size, palette, clashes) is offered for
+## conversion first (ConvertTargetDialog).
 func choose_target(profile_id: StringName, mode_id: StringName, screen_id: StringName) -> void:
 	if profile_id.is_empty():
 		_session.clear_target()
 		return
-	var problem: String = _session.set_target(profile_id, mode_id, screen_id)
+	if _session.suits_target(profile_id, mode_id, screen_id):
+		_report(_session.set_target(profile_id, mode_id, screen_id))
+		return
+	var profile: TargetProfile = TargetProfiles.find(profile_id)
+	var mode: TargetMode = profile.get_mode(mode_id) if profile != null else null
+	var screen: TargetScreen = mode.get_screen(screen_id) if mode != null else null
+	if screen == null:
+		return
+	var layer_count: int = 0
+	for layer: Layer in _session.document.get_layers():
+		if layer.kind != Layer.Kind.REFERENCE:
+			layer_count += 1
+	_converting = PackedStringArray([profile_id, mode_id, screen_id])
+	_convert_dialog.prepare(profile.describe(mode, screen), _session.document.size, screen.size, layer_count)
+	_convert_dialog.popup_centered()
+
+
+## Converts to the target the convert dialog was about.
+func _on_convert_requested(fit: TargetConvert.Fit, flatten: bool) -> void:
+	_report(_session.convert_to_target(StringName(_converting[0]), StringName(_converting[1]),
+		StringName(_converting[2]), fit, flatten))
+
+
+## Sets the target the convert dialog was about without converting, and says what
+## does not suit it yet.
+func _on_target_only_requested() -> void:
+	var problem: String = _session.set_target(StringName(_converting[0]), StringName(_converting[1]),
+		StringName(_converting[2]))
 	if problem.is_empty():
 		problem = "\n".join(TargetCheck.problems(_session.document))
 	_report(problem)
@@ -1193,6 +1224,10 @@ func _build() -> void:
 	add_child(_font_cell_dialog)
 	_resize_dialog.resize_requested.connect(_on_resize_requested)
 	add_child(_resize_dialog)
+	_convert_dialog.name = "ConvertTarget"
+	_convert_dialog.convert_requested.connect(_on_convert_requested)
+	_convert_dialog.target_only_requested.connect(_on_target_only_requested)
+	add_child(_convert_dialog)
 	_scale_dialog.name = "ScaleImage"
 	_scale_dialog.scale_requested.connect(func(new_size: Vector2i) -> void: _session.scale_image(new_size))
 	add_child(_scale_dialog)
