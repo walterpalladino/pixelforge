@@ -44,33 +44,51 @@ func cells_of(area: Rect2i, picture_size: Vector2i) -> Rect2i:
 
 
 ## The values of the cell holding `pixel`, one per field (-1 for none).
-func values(_picture: Image, _background: int, _pixel: Vector2i) -> PackedInt32Array:
+func values(_shown: AttributePicture, _pixel: Vector2i) -> PackedInt32Array:
 	return PackedInt32Array()
 
 
 ## The cell's values for the status bar, short ("Colours 1, 0").
-func describe(picture: Image, background: int, pixel: Vector2i) -> String:
-	var shown: PackedInt32Array = values(picture, background, pixel)
+func describe(shown: AttributePicture, pixel: Vector2i) -> String:
+	var kept: PackedInt32Array = values(shown, pixel)
 	var parts: PackedStringArray = PackedStringArray()
 	var all: Array[AttributeField] = fields()
-	for at: int in mini(all.size(), shown.size()):
-		parts.append("%s %s" % [all[at].name, "-" if shown[at] < 0 else str(shown[at])])
+	for at: int in mini(all.size(), kept.size()):
+		parts.append("%s %s" % [all[at].name, "-" if kept[at] < 0 else str(kept[at])])
 	return ", ".join(parts)
 
 
 ## Draws the cells in `area` (whole cells) into `into`, an RGBA8 image of the
-## picture's size, in `colors`.
-func render(_picture: Image, _background: int, _colors: PackedColorArray, _area: Rect2i, _into: Image) -> void:
+## picture's size.
+func render(_shown: AttributePicture, _area: Rect2i, _into: Image) -> void:
 	pass
 
 
 ## Gives field number `field` of the cell holding `pixel` the value `value`, by
-## changing the picture's pixels in that cell (written pixels are opaque).
-## Returns whether anything changed; the default cannot edit.
-func set_value(_picture: Image, _background: int, _pixel: Vector2i, _field: int, _value: int) -> bool:
+## changing the picture's pixels in that cell and the kept cells. Returns whether
+## anything changed; the default cannot edit.
+func set_value(_shown: AttributePicture, _pixel: Vector2i, _field: int, _value: int) -> bool:
 	return false
+
+
+## Gives the cell holding `pixel` several values at once, one per field (-1
+## leaves a field as it is), as the Attribute tool paints them (M7-08). Returns
+## whether anything changed. The default sets the fields one by one.
+func paint(shown: AttributePicture, pixel: Vector2i, wanted: PackedInt32Array) -> bool:
+	var changed: bool = false
+	for field: int in wanted.size():
+		if wanted[field] >= 0 and can_edit(field) and set_value(shown, pixel, field, wanted[field]):
+			changed = true
+	return changed
 
 
 ## Whether set_value() can change field number `field`.
 func can_edit(_field: int) -> bool:
 	return false
+
+
+## Draws the cells in `area` (whole cells) as they look on the other half of a
+## flash (M7-07: the Spectrum swaps ink and paper) into `into`, RGBA8; pixels it
+## leaves clear do not change. The default changes nothing.
+func render_flash(_shown: AttributePicture, _area: Rect2i, _into: Image) -> void:
+	pass

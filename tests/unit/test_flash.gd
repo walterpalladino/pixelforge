@@ -5,6 +5,7 @@ extends GdUnitTestSuite
 ## ZX Spectrum). Image > Toggle Flash sets it on the cells the selection touches.
 
 const V4_FILE: String = "res://tests/data/v4_spectrum.pforge"
+const V5_FILE: String = "res://tests/data/v5_flash.pforge"
 const BLACK: int = 0
 const RED: int = 2
 const WHITE: int = 7
@@ -53,7 +54,8 @@ func _color(session: EditorSession, index: int) -> Color:
 
 func test_the_spectrum_flashes_every_16_frames() -> void:
 	var mode: TargetMode = TargetProfiles.find(ZxSpectrumProfile.ID).get_mode(&"screen")
-	assert_object(mode.flash_cell).is_equal(Vector2i(8, 8))
+	assert_object(mode.attribute_cell).is_equal(Vector2i(8, 8))
+	assert_bool(mode.flash).is_true()
 	assert_float(mode.flash_seconds).is_equal_approx(0.32, 0.0001)
 	assert_object(EditorSession.new(Document.create(Vector2i(8, 8))).flash_cell()).is_equal(Vector2i.ZERO)
 
@@ -71,7 +73,7 @@ func test_toggle_flash_sets_the_cells_the_selection_touches() -> void:
 	# Every touched cell flashes: toggled off.
 	assert_str(session.toggle_flash()).is_empty()
 	assert_bool(session.is_flashing(Vector2i(0, 0))).is_false()
-	assert_bool(session.document.target_flags.is_empty()).is_true()
+	assert_object(session.document.target_cells).is_null()
 	assert_bool(session.undo()).is_true()
 	assert_bool(session.is_flashing(Vector2i(8, 0))).is_true()
 	assert_bool(session.undo()).is_true()
@@ -105,14 +107,15 @@ func test_flips_and_rotations_carry_the_flags() -> void:
 	assert_object(session.document.size).is_equal(Vector2i(192, 256))
 	# The top left corner turns to the top right.
 	assert_bool(session.is_flashing(Vector2i(191, 0))).is_true()
-	assert_int(session.document.target_flags.count(Document.FLAG_FLASH)).is_equal(1)
+	assert_int(session.document.target_cells.flags.count(TargetCells.FLAG_FLASH)).is_equal(1)
+	assert_object(session.document.target_cells.grid).is_equal(Vector2i(24, 32))
 
 
 func test_resizing_clears_the_flags_and_undo_brings_them_back() -> void:
 	var session: EditorSession = _session()
 	assert_str(session.set_flash(Rect2i(8, 8, 1, 1), true)).is_empty()
 	assert_bool(session.resize_canvas(Vector2i(128, 96), Vector2i.ZERO)).is_true()
-	assert_bool(session.document.target_flags.is_empty()).is_true()
+	assert_object(session.document.target_cells).is_null()
 	assert_bool(session.undo()).is_true()
 	assert_bool(session.is_flashing(Vector2i(8, 8))).is_true()
 
@@ -209,10 +212,10 @@ func test_the_flags_are_saved_and_read() -> void:
 	var loaded: LoadResult = DocumentFile.read(path)
 	assert_bool(loaded.is_ok()).override_failure_message(loaded.error).is_true()
 	assert_array(Array(loaded.warnings)).is_empty()
-	assert_object(loaded.document.target_flag_cell).is_equal(Vector2i(8, 8))
-	assert_int(loaded.document.flags_at(Vector2i(16, 8))).is_equal(Document.FLAG_FLASH)
+	assert_object(loaded.document.target_cells.cell).is_equal(Vector2i(8, 8))
+	assert_int(loaded.document.flags_at(Vector2i(16, 8))).is_equal(TargetCells.FLAG_FLASH)
 	assert_int(loaded.document.flags_at(Vector2i(0, 0))).is_equal(0)
-	assert_int(loaded.document.target_flags.size()).is_equal(32 * 24)
+	assert_int(loaded.document.target_cells.flags.size()).is_equal(32 * 24)
 
 
 func test_format_4_documents_open_without_flags() -> void:
@@ -221,5 +224,16 @@ func test_format_4_documents_open_without_flags() -> void:
 	assert_bool(loaded.is_ok()).override_failure_message(loaded.error).is_true()
 	assert_array(Array(loaded.warnings)).is_empty()
 	assert_str(String(loaded.document.target_profile)).is_equal(String(ZxSpectrumProfile.ID))
-	assert_bool(loaded.document.target_flags.is_empty()).is_true()
+	assert_object(loaded.document.target_cells).is_null()
 	assert_int(loaded.document.get_layer(0).get_index(3, 4)).is_equal(RED)
+
+
+func test_format_5_flags_are_read() -> void:
+	var loaded: LoadResult = DocumentFile.read(ProjectSettings.globalize_path(V5_FILE))
+	assert_bool(loaded.is_ok()).override_failure_message(loaded.error).is_true()
+	assert_array(Array(loaded.warnings)).is_empty()
+	assert_int(loaded.document.flags_at(Vector2i(8, 8))).is_equal(TargetCells.FLAG_FLASH)
+	assert_int(loaded.document.flags_at(Vector2i(0, 0))).is_equal(0)
+	var session: EditorSession = EditorSession.new(loaded.document)
+	assert_bool(session.is_flashing(Vector2i(8, 8))).is_true()
+	assert_array(Array(session.target_cells().colors_at(Vector2i(8, 8)))).contains_exactly([-1, -1])

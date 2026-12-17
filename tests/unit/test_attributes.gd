@@ -65,15 +65,15 @@ func test_the_cell_colours_view_lists_colours_most_used_first() -> void:
 	var picture: Image = Image.create_empty(8, 4, false, IndexImage.FORMAT)
 	for x: int in 3:
 		picture.set_pixel(x, 0, IndexImage.encode(5, IndexImage.OPAQUE))
-	assert_array(Array(view.values(picture, 0, Vector2i(1, 1)))).contains_exactly([0, 5])
-	assert_array(Array(view.values(picture, 0, Vector2i(5, 1)))).contains_exactly([0, -1])
-	assert_str(view.describe(picture, 0, Vector2i(1, 1))).is_equal("Colours 0, 5")
-	assert_str(view.describe(picture, 0, Vector2i(5, 1))).is_equal("Colours 0")
+	assert_array(Array(view.values(AttributePicture.new(picture, 0), Vector2i(1, 1)))).contains_exactly([0, 5])
+	assert_array(Array(view.values(AttributePicture.new(picture, 0), Vector2i(5, 1)))).contains_exactly([0, -1])
+	assert_str(view.describe(AttributePicture.new(picture, 0), Vector2i(1, 1))).is_equal("Colours 0, 5")
+	assert_str(view.describe(AttributePicture.new(picture, 0), Vector2i(5, 1))).is_equal("Colours 0")
 	assert_array(view.fields().map(func(field: AttributeField) -> String: return field.name)) \
 		.contains_exactly(["Colour 1", "Colour 2"])
 	# A free background is the document's: left out.
 	var free: CellColorsView = CellColorsView.new(Vector2i(4, 4), 2, true)
-	assert_array(Array(free.values(picture, 0, Vector2i(1, 1)))).contains_exactly([5, -1])
+	assert_array(Array(free.values(AttributePicture.new(picture, 0), Vector2i(1, 1)))).contains_exactly([5, -1])
 
 
 func test_the_cell_colours_view_draws_a_band_per_colour() -> void:
@@ -84,14 +84,14 @@ func test_the_cell_colours_view_draws_a_band_per_colour() -> void:
 		for y: int in 3:
 			picture.set_pixel(x, y, IndexImage.encode(2, IndexImage.OPAQUE))
 	var into: Image = Image.create_empty(8, 4, false, Image.FORMAT_RGBA8)
-	view.render(picture, 0, colors, Rect2i(1, 1, 1, 1), into)
+	view.render(AttributePicture.new(picture, 0, colors), Rect2i(1, 1, 1, 1), into)
 	# Green is used most: the top half; black the bottom half.
 	assert_object(into.get_pixel(0, 0)).is_equal(Color.GREEN)
 	assert_object(into.get_pixel(3, 1)).is_equal(Color.GREEN)
 	assert_object(into.get_pixel(0, 2)).is_equal(Color.BLACK)
 	# Only the cells asked for are drawn.
 	assert_float(into.get_pixel(5, 0).a).is_equal(0.0)
-	view.render(picture, 3, colors, Rect2i(0, 0, 8, 4), into)
+	view.render(AttributePicture.new(picture, 3, colors), Rect2i(0, 0, 8, 4), into)
 	# The other cell shows only the background (white): both bands.
 	assert_object(into.get_pixel(5, 0)).is_equal(Color.WHITE)
 	assert_object(into.get_pixel(5, 3)).is_equal(Color.WHITE)
@@ -105,17 +105,18 @@ func test_editing_a_cell_colour_recolours_its_pixels() -> void:
 	assert_bool(view.can_edit(1)).is_true()
 	assert_bool(view.can_edit(2)).is_false()
 	# Colour 1 is the background (15 pixels); colour 2 is 5.
-	assert_bool(view.set_value(picture, 0, Vector2i(0, 0), 1, 7)).is_true()
-	assert_int(IndexImage.get_index(picture, 1, 1)).is_equal(7)
-	assert_int(IndexImage.get_index(picture, 6, 1)).is_equal(5)
-	assert_bool(view.set_value(picture, 0, Vector2i(0, 0), 0, 3)).is_true()
-	assert_int(IndexImage.get_index(picture, 0, 0)).is_equal(3)
-	assert_int(IndexImage.get_coverage(picture, 0, 0)).is_equal(IndexImage.OPAQUE)
-	assert_int(IndexImage.get_coverage(picture, 4, 0)).is_equal(IndexImage.TRANSPARENT)
+	var shown: AttributePicture = AttributePicture.new(picture, 0)
+	assert_bool(view.set_value(shown, Vector2i(0, 0), 1, 7)).is_true()
+	assert_int(IndexImage.get_index(shown.picture, 1, 1)).is_equal(7)
+	assert_int(IndexImage.get_index(shown.picture, 6, 1)).is_equal(5)
+	assert_bool(view.set_value(shown, Vector2i(0, 0), 0, 3)).is_true()
+	assert_int(IndexImage.get_index(shown.picture, 0, 0)).is_equal(3)
+	assert_int(IndexImage.get_coverage(shown.picture, 0, 0)).is_equal(IndexImage.OPAQUE)
+	assert_int(IndexImage.get_coverage(shown.picture, 4, 0)).is_equal(IndexImage.TRANSPARENT)
 	# The same value, or a colour the cell lacks, changes nothing.
-	assert_bool(view.set_value(picture, 0, Vector2i(0, 0), 0, 3)).is_false()
+	assert_bool(view.set_value(shown, Vector2i(0, 0), 0, 3)).is_false()
 	var empty: Image = Image.create_empty(4, 4, false, IndexImage.FORMAT)
-	assert_bool(view.set_value(empty, 0, Vector2i(1, 1), 1, 2)).is_false()
+	assert_bool(view.set_value(AttributePicture.new(empty, 0), Vector2i(1, 1), 1, 2)).is_false()
 
 
 # Renderer ---------------------------------------------------------------------------

@@ -128,7 +128,8 @@ func is_showing_refusal() -> bool:
 
 
 ## What breaks the target under the pointer; else, with an attribute view shown
-## (M7-05), the values of the cell under the pointer; elsewhere, how many places
+## (M7-05) or the Attribute tool chosen (M7-08), the values of the cell under the
+## pointer; elsewhere, how many places
 ## break the target.
 func show_clash() -> void:
 	if is_showing_refusal():
@@ -137,7 +138,7 @@ func show_clash() -> void:
 	var text: String = ""
 	if tracker != null and tracker.has_target():
 		var here: TargetClash = tracker.clash_at(_pixel) if _inside else null
-		var values: String = _session.attributes.describe(_pixel) if _inside else ""
+		var values: String = _session.describe_attributes(_pixel) if _inside else ""
 		if here != null:
 			text = here.message
 		elif not values.is_empty():

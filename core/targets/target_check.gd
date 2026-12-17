@@ -21,6 +21,22 @@ static func picture_of(document: Document) -> Image:
 	return Composite.flatten(shown)
 
 
+## What `mode` keeps per attribute cell for `document` (TargetCells, a copy): the
+## document's own when they are cells of this mode, else none kept yet; null when
+## the mode keeps no attributes.
+static func cells_of(document: Document, mode: TargetMode) -> TargetCells:
+	if mode == null or mode.attribute_cell == Vector2i.ZERO:
+		return null
+	var kept: TargetCells = document.target_cells
+	var made: TargetCells = TargetCells.make(document.size, mode.attribute_cell, mode.kept_colors)
+	if kept == null or kept.cell != mode.attribute_cell or not kept.fits(document.size):
+		return made
+	if kept.per_cell == mode.kept_colors:
+		return kept
+	# Cells saved keeping other colours (format 5 kept flags only): the flags stay.
+	return TargetCells.of(document.size, made.cell, kept.flags, made.colors)
+
+
 ## The places in `area` (the whole picture when empty) that break the mode's
 ## rules, rule by rule.
 static func clashes(document: Document, mode: TargetMode, area: Rect2i = Rect2i()) -> Array[TargetClash]:

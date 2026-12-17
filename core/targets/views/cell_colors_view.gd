@@ -34,57 +34,48 @@ func fields() -> Array[AttributeField]:
 	return made
 
 
-func values(picture: Image, background: int, pixel: Vector2i) -> PackedInt32Array:
-	return _colors_of(picture.get_data(), picture.get_width(), cell_rect(pixel, picture.get_size()), background)
+func values(shown: AttributePicture, pixel: Vector2i) -> PackedInt32Array:
+	return colors_in(shown, cell_rect(pixel, shown.size))
 
 
-func describe(picture: Image, background: int, pixel: Vector2i) -> String:
-	var shown: PackedInt32Array = values(picture, background, pixel)
+func describe(shown: AttributePicture, pixel: Vector2i) -> String:
 	var parts: PackedStringArray = PackedStringArray()
-	for index: int in shown:
+	for index: int in values(shown, pixel):
 		if index >= 0:
 			parts.append(str(index))
 	return "Colours " + (", ".join(parts) if not parts.is_empty() else "-")
 
 
-func render(picture: Image, background: int, colors: PackedColorArray, area: Rect2i, into: Image) -> void:
-	var data: PackedByteArray = picture.get_data()
-	var width: int = picture.get_width()
-	var whole: Rect2i = cells_of(area, picture.get_size())
+func render(shown: AttributePicture, area: Rect2i, into: Image) -> void:
+	var whole: Rect2i = cells_of(area, shown.size)
 	for top: int in range(whole.position.y, whole.end.y, cell.y):
 		for left: int in range(whole.position.x, whole.end.x, cell.x):
 			var place: Rect2i = Rect2i(left, top, cell.x, cell.y).intersection(whole)
-			var shown: PackedInt32Array = _colors_of(data, width, place, background)
 			var used: PackedInt32Array = PackedInt32Array()
-			for index: int in shown:
+			for index: int in colors_in(shown, place):
 				if index >= 0:
 					used.append(index)
 			if used.is_empty():
-				used.append(background)
+				used.append(shown.background)
 			for band: int in max_colors:
 				var from: int = place.position.y + floori(float(place.size.y * band) / max_colors)
 				var to: int = place.position.y + floori(float(place.size.y * (band + 1)) / max_colors)
 				if to <= from:
 					continue
 				var index: int = used[mini(band, used.size() - 1)]
-				into.fill_rect(Rect2i(place.position.x, from, place.size.x, to - from), _color(colors, index))
+				into.fill_rect(Rect2i(place.position.x, from, place.size.x, to - from), shown.color_of(index))
 
 
-func set_value(picture: Image, background: int, pixel: Vector2i, field: int, value: int) -> bool:
-	var place: Rect2i = cell_rect(pixel, picture.get_size())
-	var data: PackedByteArray = picture.get_data()
-	var width: int = picture.get_width()
-	var shown: PackedInt32Array = _colors_of(data, width, place, background)
-	if field < 0 or field >= shown.size() or shown[field] < 0 or shown[field] == value:
+func set_value(shown: AttributePicture, pixel: Vector2i, field: int, value: int) -> bool:
+	var place: Rect2i = cell_rect(pixel, shown.size)
+	var kept: PackedInt32Array = colors_in(shown, place)
+	if field < 0 or field >= kept.size() or kept[field] < 0 or kept[field] == value:
 		return false
-	var old: int = shown[field]
+	var old: int = kept[field]
 	for y: int in range(place.position.y, place.end.y):
 		for x: int in range(place.position.x, place.end.x):
-			if TargetRule.index_at(data, width, x, y, background) == old:
-				var at: int = (y * width + x) * 2
-				data[at] = value
-				data[at + 1] = IndexImage.OPAQUE
-	picture.set_data(width, picture.get_height(), false, IndexImage.FORMAT, data)
+			if shown.index_at(x, y) == old:
+				shown.set_index(x, y, value)
 	return true
 
 
@@ -92,25 +83,33 @@ func can_edit(field: int) -> bool:
 	return field >= 0 and field < max_colors
 
 
-## The cell's colours, most used first, padded with -1 to max_colors.
-func _colors_of(data: PackedByteArray, width: int, place: Rect2i, background: int) -> PackedInt32Array:
-	var counts: PackedInt32Array = PackedInt32Array()
-	counts.resize(256)
-	for y: int in range(place.position.y, place.end.y):
-		for x: int in range(place.position.x, place.end.x):
-			counts[TargetRule.index_at(data, width, x, y, background)] += 1
+## A flashing cell swaps its two most used colours.
+func render_flash(shown: AttributePicture, area: Rect2i, into: Image) -> void:
+	var whole: Rect2i = cells_of(area, shown.size)
+	for top: int in range(whole.position.y, whole.end.y, cell.y):
+		for left: int in range(whole.position.x, whole.end.x, cell.x):
+			var place: Rect2i = Rect2i(left, top, cell.x, cell.y).intersection(whole)
+			var pair: PackedInt32Array = colors_in(shown, place)
+			if pair.size() < 2 or pair[1] < 0:
+				continue
+			for y: int in range(place.position.y, place.end.y):
+				for x: int in range(place.position.x, place.end.x):
+					var index: int = shown.index_at(x, y)
+					if index == pair[0]:
+						into.set_pixel(x, y, shown.color_of(pair[1]))
+					elif index == pair[1]:
+						into.set_pixel(x, y, shown.color_of(pair[0]))
+
+
+## The colours of `place`, most used first, padded with -1 to max_colors.
+func colors_in(shown: AttributePicture, place: Rect2i) -> PackedInt32Array:
+	var counts: PackedInt32Array = shown.counts_in(place)
 	var used: Array[int] = []
 	for index: int in counts.size():
-		if counts[index] > 0 and not (background_free and index == background):
+		if counts[index] > 0 and not (background_free and index == shown.background):
 			used.append(index)
 	used.sort_custom(func(a: int, b: int) -> bool: return counts[a] > counts[b] or (counts[a] == counts[b] and a < b))
-	var shown: PackedInt32Array = PackedInt32Array()
+	var kept: PackedInt32Array = PackedInt32Array()
 	for at: int in max_colors:
-		shown.append(used[at] if at < used.size() else -1)
-	return shown
-
-
-static func _color(colors: PackedColorArray, index: int) -> Color:
-	var color: Color = colors[index] if index >= 0 and index < colors.size() else Color.BLACK
-	color.a = 1.0
-	return color
+		kept.append(used[at] if at < used.size() else -1)
+	return kept

@@ -23,7 +23,10 @@ func _init() -> void:
 	screen.fixed_palette = BuiltinPalettes.make(&"zx_spectrum")
 	var cells: SpectrumCellRule = SpectrumCellRule.new()
 	screen.rules.append(cells)
+	screen.attribute_views.append(SpectrumAttributeView.new(cells.cell))
 	screen.attribute_views.append(CellColorsView.of(cells))
-	screen.flash_cell = cells.cell
+	screen.attribute_cell = cells.cell
+	screen.kept_colors = 2
+	screen.flash = true
 	screen.flash_seconds = FLASH_FRAMES / FRAME_RATE
 	modes.append(screen)

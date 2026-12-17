@@ -96,6 +96,12 @@ var _undo_stack: UndoStack = null
 var _tools: ToolManager = ToolManager.new()
 var _clashes: ClashTracker = ClashTracker.new()
 var _attributes: AttributeRenderer = AttributeRenderer.new()
+## The Attribute tool's stroke (M7-08), while one is under way.
+var _attribute_writer: ShownWriter = null
+var _attribute_view: AttributeView = null
+var _attribute_wanted: PackedInt32Array = PackedInt32Array()
+var _attribute_cells_before: TargetCells = null
+var _attribute_painted: Dictionary[Vector2i, bool] = {}
 var _flash: FlashRenderer = FlashRenderer.new()
 var _active_layer: Layer = null
 var _brush: BrushSettings = BrushSettings.new()
@@ -126,6 +132,7 @@ func _init(edited: Document) -> void:
 	_tools.add(SelectTool.new())
 	_tools.add(MoveTool.new())
 	_tools.add(_text_tool)
+	_tools.add(AttributeTool.new())
 	_selection.changed.connect(_on_selection_changed)
 	set_document(edited)
 
@@ -347,35 +354,38 @@ func suits_target(profile_id: StringName, mode_id: StringName, screen_id: String
 ## Vector2i.ZERO when it has no flashing (or no target PixelForge knows).
 func flash_cell() -> Vector2i:
 	var choice: TargetProfiles.Choice = target_choice()
-	return choice.mode.flash_cell if choice != null else Vector2i.ZERO
+	return choice.mode.attribute_cell if choice != null and choice.mode.flash else Vector2i.ZERO
+
+
+## What the document's target keeps per cell, as it works on it (a copy; null
+## when the target keeps nothing per cell).
+func target_cells() -> TargetCells:
+	var choice: TargetProfiles.Choice = target_choice()
+	return TargetCheck.cells_of(_document, choice.mode if choice != null else null)
 
 
 ## Whether the cell holding `pixel` flashes.
 func is_flashing(pixel: Vector2i) -> bool:
-	return _document.target_flag_cell == flash_cell() and _document.flags_at(pixel) & Document.FLAG_FLASH != 0
+	var cells: TargetCells = target_cells()
+	return flash_cell() != Vector2i.ZERO and cells.flags_at(pixel) & TargetCells.FLAG_FLASH != 0
 
 
 ## Makes the cells `area` touches flash, or stop (undoable).
 func set_flash(area: Rect2i, on: bool) -> String:
-	var cell: Vector2i = flash_cell()
-	if cell == Vector2i.ZERO:
+	if flash_cell() == Vector2i.ZERO:
 		return "The document's target has no flashing cells."
-	var inside: Rect2i = area.intersection(Rect2i(Vector2i.ZERO, _document.size))
-	if not inside.has_area():
+	var cells: TargetCells = target_cells()
+	var touched: Rect2i = cells.cells_in(area)
+	if not touched.has_area():
 		return ""
-	var grid: Vector2i = _document.flag_grid(cell)
-	var flags: PackedByteArray = _document.target_flags
-	if _document.target_flag_cell != cell or flags.size() != grid.x * grid.y:
-		flags = PackedByteArray()
-		flags.resize(grid.x * grid.y)
-	var first: Vector2i = Vector2i(floori(float(inside.position.x) / cell.x), floori(float(inside.position.y) / cell.y))
-	var last: Vector2i = Vector2i(floori(float(inside.end.x - 1) / cell.x), floori(float(inside.end.y - 1) / cell.y))
-	for row: int in range(first.y, last.y + 1):
-		for column: int in range(first.x, last.x + 1):
-			var at: int = row * grid.x + column
-			flags[at] = flags[at] | Document.FLAG_FLASH if on else flags[at] & ~Document.FLAG_FLASH
-	if flags != _document.target_flags or cell != _document.target_flag_cell:
-		_undo_stack.push(TargetFlagsCommand.new(_document, cell, flags, "Flash On" if on else "Flash Off"))
+	for row: int in range(touched.position.y, touched.end.y):
+		for column: int in range(touched.position.x, touched.end.x):
+			var number: int = row * cells.grid.x + column
+			var flags: int = cells.flags[number]
+			cells.set_flags(number, flags | TargetCells.FLAG_FLASH if on else flags & ~TargetCells.FLAG_FLASH)
+	var now: TargetCells = _document.target_cells
+	if not cells.equals(now) and not (cells.is_empty() and now == null):
+		_undo_stack.push(TargetCellsCommand.new(_document, cells, "Flash On" if on else "Flash Off"))
 	return ""
 
 
@@ -386,15 +396,15 @@ func toggle_flash() -> String:
 		return PROBLEM_BUSY
 	if not _selection.has_selection():
 		return PROBLEM_NO_SELECTION
-	var area: Rect2i = _selection.bounds().intersection(Rect2i(Vector2i.ZERO, _document.size))
-	var cell: Vector2i = flash_cell()
-	var all_on: bool = cell != Vector2i.ZERO and area.has_area()
+	var area: Rect2i = _selection.bounds()
+	var all_on: bool = flash_cell() != Vector2i.ZERO
 	if all_on:
-		var first: Vector2i = Vector2i(floori(float(area.position.x) / cell.x), floori(float(area.position.y) / cell.y))
-		var last: Vector2i = Vector2i(floori(float(area.end.x - 1) / cell.x), floori(float(area.end.y - 1) / cell.y))
-		for row: int in range(first.y, last.y + 1):
-			for column: int in range(first.x, last.x + 1):
-				all_on = all_on and is_flashing(Vector2i(column * cell.x, row * cell.y))
+		var cells: TargetCells = target_cells()
+		var touched: Rect2i = cells.cells_in(area)
+		all_on = touched.has_area()
+		for row: int in range(touched.position.y, touched.end.y):
+			for column: int in range(touched.position.x, touched.end.x):
+				all_on = all_on and cells.flags[row * cells.grid.x + column] & TargetCells.FLAG_FLASH != 0
 	return set_flash(area, not all_on)
 
 
@@ -456,14 +466,111 @@ func set_attribute(pixel: Vector2i, field: int, value: int) -> String:
 		return ""
 	if not view.can_edit(field):
 		return "This value cannot be changed here."
-	var picture: Image = TargetCheck.picture_of(_document)
-	var before: PackedByteArray = picture.get_data()
-	if not view.set_value(picture, _document.background_index, pixel, field, value):
+	var shown: AttributePicture = _attributes.shown()
+	var before: PackedByteArray = shown.data.duplicate()
+	if not view.set_value(shown, pixel, field, value):
 		return ""
-	var skipped: int = _write_shown(before, picture.get_data(), "Change %s" % view.fields()[field].name)
+	var skipped: int = _write_shown(before, shown.data, "Change %s" % view.fields()[field].name, shown.cells)
 	if skipped > 0:
-		return "Some pixels are on locked or text layers and were left."
+		return PROBLEM_LOCKED_PIXELS
 	return ""
+
+
+const PROBLEM_LOCKED_PIXELS: String = "Some pixels are on locked or text layers and were left."
+const PROBLEM_NO_ATTRIBUTES: String = "The document's target has no attributes to paint."
+
+
+## The attribute view the Attribute tool paints with (M7-08): the first of the
+## target mode's views that can change a value, or null.
+func paint_view() -> AttributeView:
+	var choice: TargetProfiles.Choice = target_choice()
+	if choice == null:
+		return null
+	for view: AttributeView in choice.mode.attribute_views:
+		for field: int in view.fields().size():
+			if view.can_edit(field):
+				return view
+	return null
+
+
+## Starts painting attributes (the Attribute tool): each cell paint_attributes()
+## reaches takes `wanted`, one value per field of paint_view() (-1 leaves a field
+## as it is), once per stroke. end_attributes() makes it one undo step.
+func begin_attributes(wanted: PackedInt32Array) -> String:
+	var view: AttributeView = paint_view()
+	if view == null:
+		return PROBLEM_NO_ATTRIBUTES
+	_attribute_writer = ShownWriter.new(_document, _base_layer(_shown_layers()))
+	_attribute_view = view
+	_attribute_wanted = wanted.duplicate()
+	_attribute_cells_before = _document.target_cells
+	_attribute_painted.clear()
+	return ""
+
+
+## Paints the cell holding `pixel`, unless the stroke has painted it already.
+func paint_attributes(pixel: Vector2i) -> void:
+	if _attribute_writer == null or not Rect2i(Vector2i.ZERO, _document.size).has_point(pixel):
+		return
+	var place: Rect2i = _attribute_view.cell_rect(pixel, _document.size)
+	if _attribute_painted.has(place.position):
+		return
+	_attribute_painted[place.position] = true
+	var shown: AttributePicture = AttributePicture.of(_document, target_choice().mode)
+	var before: PackedByteArray = shown.data.duplicate()
+	if not _attribute_view.paint(shown, pixel, _attribute_wanted):
+		return
+	_attribute_writer.write(before, shown.data, place)
+	if shown.cells != null:
+		_document.set_target_cells(shown.cells)
+
+
+## Ends the stroke as one undo step "Paint Attributes".
+func end_attributes() -> void:
+	if _attribute_writer == null:
+		return
+	var what: String = "Paint Attributes"
+	var parts: Array[Command] = _attribute_writer.commands(what)
+	var now: TargetCells = _document.target_cells
+	if not (now == null and _attribute_cells_before == null or now != null and now.equals(_attribute_cells_before)):
+		parts.append(TargetCellsCommand.between(_document, _attribute_cells_before, now, what))
+	_record_parts(parts, what)
+	var skipped: int = _attribute_writer.skipped
+	_attribute_writer = null
+	_attribute_view = null
+	if skipped > 0:
+		problem_found.emit(PROBLEM_LOCKED_PIXELS)
+
+
+## Abandons the stroke, putting back the pixels and cells.
+func cancel_attributes() -> void:
+	if _attribute_writer == null:
+		return
+	_attribute_writer.revert()
+	_document.set_target_cells(_attribute_cells_before)
+	_attribute_writer = null
+	_attribute_view = null
+
+
+## The values of the cell holding `pixel` for the status bar: in the attribute
+## view shown, else, with the Attribute tool chosen, in paint_view(); empty
+## otherwise.
+func describe_attributes(pixel: Vector2i) -> String:
+	if _attributes.get_view() != null:
+		return _attributes.describe(pixel)
+	var view: AttributeView = paint_view()
+	if _tools.active_tool.id != &"attribute" or view == null \
+			or not Rect2i(Vector2i.ZERO, _document.size).has_point(pixel):
+		return ""
+	return view.describe(AttributePicture.of(_document, target_choice().mode), pixel)
+
+
+## The values of the cell holding `pixel` in paint_view() (empty without one).
+func attributes_at(pixel: Vector2i) -> PackedInt32Array:
+	var view: AttributeView = paint_view()
+	if view == null or not Rect2i(Vector2i.ZERO, _document.size).has_point(pixel):
+		return PackedInt32Array()
+	return view.values(AttributePicture.of(_document, target_choice().mode), pixel)
 
 
 ## Writes the pixels that differ between two pictures as exported (RG8, see
@@ -471,46 +578,44 @@ func set_attribute(pixel: Vector2i, field: int, value: int) -> String:
 ## layer whose opaque pixel shows it, pixels showing the background to the active
 ## layer (or the lowest shown one that can be painted). One undo step `what`.
 ## Returns how many pixels could not be written (locked or text layers).
-func _write_shown(before: PackedByteArray, after: PackedByteArray, what: String) -> int:
-	var shown: Array[Layer] = []
-	for layer: Layer in _document.get_layers():
-		if layer.visible and layer.kind != Layer.Kind.REFERENCE:
-			shown.push_front(layer)
-	var base: Layer = _base_layer(shown)
-	var skipped: int = 0
-	var snapshots: Dictionary[Layer, Image] = {}
-	var dirty: Dictionary[Layer, Rect2i] = {}
-	var width: int = _document.size.x
-	var background: int = _document.background_index
-	for y: int in _document.size.y:
-		for x: int in width:
-			var index: int = TargetRule.index_at(after, width, x, y, background)
-			if index == TargetRule.index_at(before, width, x, y, background):
-				continue
-			var owner: Layer = base
-			for layer: Layer in shown:
-				if layer.is_opaque(x, y):
-					owner = layer
-					break
-			if owner == null or not owner.is_paintable():
-				skipped += 1
-				continue
-			if not snapshots.has(owner):
-				snapshots[owner] = owner.get_image().duplicate() as Image
-			if owner.set_pixel(x, y, index):
-				var pixel: Rect2i = Rect2i(x, y, 1, 1)
-				dirty[owner] = dirty[owner].merge(pixel) if dirty.has(owner) else pixel
-	var parts: Array[Command] = []
-	for layer: Layer in dirty:
-		var command: PixelCommand = PixelCommand.since(layer, snapshots[layer], dirty[layer], what)
-		if command != null:
-			parts.append(command)
-		layer.mark_changed(dirty[layer])
+func _write_shown(before: PackedByteArray, after: PackedByteArray, what: String,
+		cells: TargetCells = null) -> int:
+	var writer: ShownWriter = ShownWriter.new(_document, _base_layer(_shown_layers()))
+	writer.write(before, after, Rect2i(Vector2i.ZERO, _document.size))
+	var parts: Array[Command] = writer.commands(what)
+	var cells_command: TargetCellsCommand = _cells_command(cells, what)
+	if cells_command != null:
+		cells_command.apply()
+		parts.append(cells_command)
+	_record_parts(parts, what)
+	return writer.skipped
+
+
+## A command keeping `cells` for the document, or null when they are already kept
+## (or none are given).
+func _cells_command(cells: TargetCells, what: String) -> TargetCellsCommand:
+	if cells == null:
+		return null
+	var now: TargetCells = _document.target_cells
+	if cells.equals(now) or cells.is_empty() and now == null:
+		return null
+	return TargetCellsCommand.new(_document, cells, what)
+
+
+func _record_parts(parts: Array[Command], what: String) -> void:
 	if parts.size() == 1:
 		_undo_stack.record(parts[0])
 	elif parts.size() > 1:
 		_undo_stack.record(CommandGroup.new(parts, what))
-	return skipped
+
+
+## The layers the exported picture shows, top first.
+func _shown_layers() -> Array[Layer]:
+	var shown: Array[Layer] = []
+	for layer: Layer in _document.get_layers():
+		if layer.visible and layer.kind != Layer.Kind.REFERENCE:
+			shown.push_front(layer)
+	return shown
 
 
 ## The layer pixels showing the background are painted on (auto-fix, attribute
@@ -744,28 +849,25 @@ func rotate_canvas(clockwise: bool) -> bool:
 	var turn: Callable = func(grid: Image) -> void:
 		grid.rotate_90(CLOCKWISE if clockwise else COUNTERCLOCKWISE)
 	return _push_canvas(pictures, turned, 1.0 / _document.pixel_aspect,
-		"Rotate 90° Clockwise" if clockwise else "Rotate 90° Counter-clockwise", turn)
+		"Rotate 90° Clockwise" if clockwise else "Rotate 90° Counter-clockwise", turn, true)
 
 
-## `turn_flags` moves the target's per-cell flags as the pixels move, given them
-## as an L8 picture of one pixel per cell (flips and rotations); without it, or
-## when cells do not tile the canvas exactly, the flags are cleared.
+## `turn_cells` moves what the target keeps per cell (TargetCells) as the pixels
+## move, given it as a picture of one pixel per cell (flips and rotations; a
+## rotation swaps the axes: `rotates`); without it, or when cells do not tile the canvas
+## exactly, they are cleared.
 func _push_canvas(pictures: Array[Image], new_size: Vector2i, pixel_aspect: float, what: String,
-		turn_flags: Callable = Callable()) -> bool:
+		turn_cells: Callable = Callable(), rotates: bool = false) -> bool:
 	# The preset no longer describes a canvas of another size.
 	var preset: CanvasPreset = CanvasPreset.find(_document.preset_id)
 	var preset_id: StringName = _document.preset_id if preset != null and preset.size == new_size else &""
 	var after: CanvasCommand.State = CanvasCommand.state_after(_document, pictures, pixel_aspect, preset_id)
 	after.size = new_size
 	after.raw_size = new_size.x * new_size.y * 2
-	var cell: Vector2i = _document.target_flag_cell
-	if turn_flags.is_valid() and cell != Vector2i.ZERO \
-			and _document.size.x % cell.x == 0 and _document.size.y % cell.y == 0:
-		var grid: Vector2i = _document.flag_grid(cell)
-		var flags: Image = Image.create_from_data(grid.x, grid.y, false, Image.FORMAT_L8, _document.target_flags)
-		turn_flags.call(flags)
-		after.flags = flags.get_data()
-		after.flag_cell = cell
+	var cells: TargetCells = _document.target_cells
+	after.cells = null
+	if turn_cells.is_valid() and cells != null:
+		after.cells = cells.turned(_document.size, turn_cells, rotates)
 	_undo_stack.push(CanvasCommand.new(_document, after, what))
 	# The selection would no longer fit the pixels it was made on.
 	_selection.clear()

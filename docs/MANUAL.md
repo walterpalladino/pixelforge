@@ -61,6 +61,7 @@ The Help menu has this manual (F1), the list of keyboard shortcuts as they are n
 | Move | M | Drag the selection: its pixels float until you press Enter or pick another tool. |
 | Text | T | Click and type. See [Text](#text). |
 | Eyedropper | I | Left click picks the primary colour, right click the secondary. Holding Alt with any other tool picks too. |
+| Attribute | A | With a retro target: click or drag over cells to paint their ink (primary colour), paper (secondary) and BRIGHT and FLASH. The right button swaps ink and paper. Alt-click picks a cell's ink and paper. See [Retro targets](#retro-targets). |
 
 **Range gradient fill.** Set the Fill's style to Range gradient. The primary colour is the first index of the run and the secondary the last. Drag on the canvas from where the gradient starts to where it ends (linear), or from the centre outwards (radial); every index between the two ends is used, dithered.
 
@@ -159,8 +160,10 @@ A *target* is a real machine's screen mode, with its limits. PixelForge knows th
 - View > **Clash Overlay** outlines in red and white each cell that breaks the target's limits. With the pointer over it, the status bar says what is wrong.
 - Image > **Strict Mode** makes every tool skip pixels that would break a cell that is right. Cells already broken can still be painted, so you can mend them.
 - Image > **Fix Clashes** mends the broken cells (only those the selection touches, if there is one): each keeps the colours most of its pixels show and the rest take the nearest of them. One undo step.
-- View > **Attribute View** shows the picture as the machine keeps it: each cell's colours as bands, most used first. The status bar lists the colours of the cell under the pointer.
-- Image > **Toggle Flash** makes the cells the selection touches **flash**, as the Spectrum's FLASH does: ink and paper swap every 0.32 seconds (16 frames at 50 Hz). Choose it again to stop them (when every touched cell already flashes). The canvas flashes while colour cycling is on and follows the playback bar, so you can step through it; with cycling off, cells hold still. A cell of one colour has nothing to swap with yet. Flashing is kept in the document; flips and rotations take it along, while resizing, scaling and conversion clear it. One undo step.
+- View > **Attribute View** shows the picture as the machine keeps it. On the Spectrum, **Ink & Paper** (View > Choose Attribute View) draws each cell as its paper with its ink in a square in the middle (a checkerboard when the cell flashes); **Cell Colours** draws each cell's colours as bands, most used first. The status bar says the values of the cell under the pointer ("Ink 2, Paper 7, Bright 0, Flash 0"), as it does while the Attribute tool is chosen.
+- The **Attribute** tool (A) paints attributes onto whole cells, as Spectrum paint programs do: each cell you click or drag over takes the primary colour as its ink and the secondary as its paper (the right button swaps them), and the pixels keep their shape. Its options choose what it paints: Ink and Paper can be left out (paint only the paper, say), and Bright and Flash can be kept, turned off or turned on. Choosing a bright colour makes the cell bright, unless Bright is set. Alt-click picks a cell's ink and paper as the primary and secondary colours. A cell that broke the rules comes out right. One undo step per stroke.
+- PixelForge keeps each cell's ink and paper with the document, as the Spectrum does. The pixels say which colours a cell shows; the kept ink and paper say which of them is the ink, and keep the ink of a cell that is all paper (it shows when the cell flashes). A cell nobody has given an ink or paper takes the colour most of its pixels show as its paper.
+- Image > **Toggle Flash** makes the cells the selection touches **flash**, as the Spectrum's FLASH does: ink and paper swap every 0.32 seconds (16 frames at 50 Hz). Choose it again to stop them (when every touched cell already flashes); the Attribute tool can set FLASH too. The canvas flashes while colour cycling is on and follows the playback bar, so you can step through it; with cycling off, cells hold still. A cell of one colour flashes to its kept ink, and not at all until it has one. Flashing, ink and paper are kept in the document; flips and rotations take them along, while resizing and scaling clear them. One undo step.
 
 Limits are checked on the picture as it is exported: shown layers only, Reference layers left out, clear pixels showing the background colour. Fixes are written to the layer that shows each pixel; locked and Text layers are left as they are.
 
@@ -238,6 +241,7 @@ Undo (Ctrl+Z) and Redo (Ctrl+Shift+Z or Ctrl+Y) work for every change to the pic
 | Tools > Move | M |
 | Tools > Text | T |
 | Tools > Eyedropper | I |
+| Tools > Attribute | A |
 | Palette > Swap Primary and Secondary | X |
 | Playback > Colour Cycling On/Off | Tab |
 | Canvas > Cancel Stroke or Floating Pixels | Escape |

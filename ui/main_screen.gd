@@ -905,6 +905,14 @@ func choose_attributes(view_id: StringName) -> void:
 	_session.attributes.show_view(view_id)
 
 
+## The Attribute tool (M7-08) works only with a target that has attributes to
+## paint: greyed out otherwise.
+func _sync_attribute_tool() -> void:
+	var button: Button = _toolbox.get_button(&"attribute")
+	if button != null:
+		button.disabled = _session.paint_view() == null
+
+
 ## Uploads the flashing cells' second half (M7-07) and shows it when due.
 func show_flash() -> void:
 	_canvas_area.flash_layer.show_picture(_session.flash.get_image())
@@ -1117,7 +1125,9 @@ func _build() -> void:
 	_session.clashes.changed.connect(show_clashes)
 	show_clashes()
 	_session.attributes.changed.connect(show_attributes)
+	_session.attributes.changed.connect(_sync_attribute_tool)
 	show_attributes()
+	_sync_attribute_tool()
 	_session.flash.changed.connect(show_flash)
 	_clock.time_changed.connect(func(_t: float) -> void: _show_flash_half())
 	_clock.enabled_changed.connect(func(_on: bool) -> void: _show_flash_half())

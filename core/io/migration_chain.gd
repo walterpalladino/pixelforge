@@ -13,7 +13,10 @@ extends RefCounted
 ## 4: adds "target" (the retro target's profile, mode and screen ids, M7-01).
 ## 5: adds "flag_width", "flag_height" and "flags" to "target" (per-cell flags
 ##    such as FLASH, M7-07).
-const LATEST: int = 5
+## 6: "target" keeps "cell_width", "cell_height" (were "flag_width",
+##    "flag_height"), "flags" and "colors" (each cell's kept colours, such as the
+##    ZX Spectrum's ink and paper, M7-08).
+const LATEST: int = 6
 
 
 ## Changes the contents of document.json in place. Damaged documents are left for
@@ -27,6 +30,23 @@ static func upgrade(data: Dictionary, version: int) -> void:
 		_add_target(data)
 	if version < 5:
 		_add_target_flags(data)
+	if version < 6:
+		_add_cell_colors(data)
+
+
+## Version 5 kept flags only, with cells named "flag_width" and "flag_height".
+static func _add_cell_colors(data: Dictionary) -> void:
+	if not data.get("target") is Dictionary:
+		return
+	var target: Dictionary = data["target"]
+	if target.has("flag_width"):
+		target["cell_width"] = target["flag_width"]
+		target.erase("flag_width")
+	if target.has("flag_height"):
+		target["cell_height"] = target["flag_height"]
+		target.erase("flag_height")
+	if not target.has("colors"):
+		target["colors"] = ""
 
 
 ## Version 4 kept no per-cell flags: none.

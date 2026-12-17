@@ -430,4 +430,4 @@ func test_main_screen_routes_keys_to_the_text_and_shows_the_overlay() -> void:
 	screen.handle_text_key(_key(KEY_ENTER))
 	assert_bool(session.is_editing_text()).is_false()
 	assert_bool(screen.canvas_area.text_overlay.visible).is_false()
-	assert_int(screen.toolbox.get_child_count()).is_equal(10)
+	assert_int(screen.toolbox.get_child_count()).is_equal(11)

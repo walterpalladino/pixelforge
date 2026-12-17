@@ -48,14 +48,13 @@ class IndexView:
 	func fields() -> Array[AttributeField]:
 		return [AttributeField.new(&"index", "Index", AttributeField.Kind.NUMBER, 3)]
 
-	func values(picture: Image, background: int, pixel: Vector2i) -> PackedInt32Array:
-		return PackedInt32Array([TargetRule.index_at(picture.get_data(), picture.get_width(), pixel.x, pixel.y, background)])
+	func values(shown: AttributePicture, pixel: Vector2i) -> PackedInt32Array:
+		return PackedInt32Array([shown.index_at(pixel.x, pixel.y)])
 
-	func render(picture: Image, background: int, _colors: PackedColorArray, area: Rect2i, into: Image) -> void:
-		var data: PackedByteArray = picture.get_data()
+	func render(shown: AttributePicture, area: Rect2i, into: Image) -> void:
 		for y: int in range(area.position.y, area.end.y):
 			for x: int in range(area.position.x, area.end.x):
-				var level: int = mini(255, 85 * TargetRule.index_at(data, picture.get_width(), x, y, background))
+				var level: int = mini(255, 85 * shown.index_at(x, y))
 				into.set_pixel(x, y, Color8(level, level, level))
 
 
