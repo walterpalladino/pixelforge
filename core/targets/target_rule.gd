@@ -63,10 +63,11 @@ func fix(_picture: Image, _colors: PackedColorArray, _background: int, _area: Re
 
 
 ## Conversion (see TargetMode.convert()): chooses the indices of `into` (RG8,
-## each pixel already the nearest of the first `usable` entries of `colors`) for
-## the rule's places, looking at the full-colour picture `rgb` (RGBA8). The
-## default keeps the nearest colours.
-func convert(_rgb: Image, _colors: PackedColorArray, _usable: int, _background: int, _into: Image) -> void:
+## each pixel already mapped to the first `usable` entries of `colors`, dithered
+## as `dithering` says) for the rule's places, looking at the full-colour picture
+## `rgb` (RGBA8). The default keeps them.
+func convert(_rgb: Image, _colors: PackedColorArray, _usable: int, _background: int, _into: Image,
+		_dithering: ColorMapper.Dithering = ColorMapper.Dithering.NONE) -> void:
 	pass
 
 

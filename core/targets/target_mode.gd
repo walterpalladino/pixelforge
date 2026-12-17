@@ -94,17 +94,19 @@ func derive(colors_in: PackedColorArray) -> PackedColorArray:
 
 
 ## Converts a full-colour picture (RGBA8, see TargetConvert) to this mode: each
-## pixel the nearest of `palette`'s first `colors` entries, then each rule picks
-## its places' colours from the RGB (TargetRule.convert(); cells choose the best
-## colours together), then the rules fix what is still broken. `palette` is the
-## mode's (fitted_palette()); `background` the index clear pixels will show. RG8,
-## every pixel opaque.
-func convert(rgb: Image, palette: Palette, background: int) -> Image:
+## pixel mapped to `palette`'s first `colors` entries (dithered as `dithering`
+## says), then each rule picks its places' colours from the RGB
+## (TargetRule.convert(); cells choose the best colours together and dither within
+## them), then the rules fix what is still broken. `palette` is the mode's
+## (fitted_palette()); `background` the index clear pixels will show. RG8, every
+## pixel opaque.
+func convert(rgb: Image, palette: Palette, background: int,
+		dithering: ColorMapper.Dithering = ColorMapper.Dithering.NONE) -> Image:
 	var all: PackedColorArray = palette.get_colors()
 	var usable: int = mini(all.size(), colors)
-	var picture: Image = TargetConvert.nearest_picture(rgb, all, usable)
+	var picture: Image = ColorMapper.new(all, usable).map(rgb, dithering)
 	for rule: TargetRule in rules:
-		rule.convert(rgb, all, usable, background, picture)
+		rule.convert(rgb, all, usable, background, picture, dithering)
 	var whole: Rect2i = Rect2i(Vector2i.ZERO, picture.get_size())
 	for _turn: int in TargetCheck.FIX_ROUNDS:
 		var changed: int = 0

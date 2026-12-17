@@ -227,10 +227,11 @@ func set_target(profile_id: StringName, mode_id: StringName, screen_id: StringNa
 ## becomes the mode's. `flatten` makes one "Converted" layer of what shows (and
 ## keeps Reference layers); otherwise each converted pixel goes to the layer that
 ## shows it, pixels that do not show take the nearest colour, and pixels showing
-## the background go to the lowest shown layer when they change. Returns what went
-## wrong.
+## the background go to the lowest shown layer when they change. `dithering` lets
+## the target's few colours stand for more by mixing them. Returns what went wrong.
 func convert_to_target(profile_id: StringName, mode_id: StringName, screen_id: StringName,
-		fit: TargetConvert.Fit, flatten: bool) -> String:
+		fit: TargetConvert.Fit, flatten: bool,
+		dithering: ColorMapper.Dithering = ColorMapper.Dithering.NONE) -> String:
 	if _busy():
 		return PROBLEM_BUSY
 	var profile: TargetProfile = TargetProfiles.find(profile_id)
@@ -257,7 +258,7 @@ func convert_to_target(profile_id: StringName, mode_id: StringName, screen_id: S
 	var background_color: Color = old_colors[_document.background_index] if _document.background_index < old_colors.size() else Color.BLACK
 	background_color.a = 1.0
 	var rgb: Image = TargetConvert.fitted(TargetConvert.shown_rgb(_document), size, fit, background_color)
-	var converted: PackedByteArray = mode.convert(rgb, palette, background).get_data()
+	var converted: PackedByteArray = mode.convert(rgb, palette, background, dithering).get_data()
 	# Every layer fitted the same way, its pixels the nearest new entries.
 	var clear: Color = IndexImage.encode(0, IndexImage.TRANSPARENT)
 	var pictures: Array[Image] = []

@@ -151,6 +151,69 @@ func test_cells_choose_among_all_entries_elsewhere() -> void:
 	assert_int(IndexImage.get_index(into, 1, 1)).is_equal(1)
 
 
+# Dithering --------------------------------------------------------------------------
+
+## The cell's colours and how many pixels take each.
+func _uses(picture: Image, place: Rect2i) -> Dictionary[int, int]:
+	var uses: Dictionary[int, int] = {}
+	for y: int in range(place.position.y, place.end.y):
+		for x: int in range(place.position.x, place.end.x):
+			var index: int = IndexImage.get_index(picture, x, y)
+			uses[index] = uses.get(index, 0) + 1
+	return uses
+
+
+## How far the picture's average colour over `place` is from `color` (OKLab).
+func _average_error(picture: Image, colors: PackedColorArray, place: Rect2i, color: Color) -> float:
+	var total: Vector3 = Vector3.ZERO
+	for y: int in range(place.position.y, place.end.y):
+		for x: int in range(place.position.x, place.end.x):
+			total += Oklab.from_color(colors[IndexImage.get_index(picture, x, y)])
+	return (total / float(place.get_area())).distance_to(Oklab.from_color(color))
+
+
+func test_dithering_mixes_a_cell_s_two_colours() -> void:
+	var mode: TargetMode = _spectrum()
+	var palette: Palette = mode.starting_palette()
+	var orange: Color = Color8(255, 140, 0)
+	var rgb: Image = _rgb(Vector2i(8, 8), orange)
+	var cell: Rect2i = Rect2i(0, 0, 8, 8)
+	var plain: Image = mode.convert(rgb, palette, 0)
+	assert_int(_uses(plain, cell).size()).is_equal(1)
+	for dithering: ColorMapper.Dithering in [ColorMapper.Dithering.ORDERED, ColorMapper.Dithering.FLOYD_STEINBERG]:
+		var mixed: Image = mode.convert(rgb, palette, 0, dithering)
+		var uses: Dictionary[int, int] = _uses(mixed, cell)
+		# Red and yellow of one half, in a share that averages nearer orange.
+		assert_int(uses.size()).is_equal(2)
+		assert_array(mode.rules[0].check(mixed, 0, cell)).is_empty()
+		var reds: int = uses.get(2, 0) + uses.get(10, 0)
+		var yellows: int = uses.get(6, 0) + uses.get(14, 0)
+		assert_int(reds + yellows).is_equal(64)
+		assert_float(_average_error(mixed, palette.get_colors(), cell, orange)) \
+			.is_less(_average_error(plain, palette.get_colors(), cell, orange))
+
+
+func test_a_colour_the_palette_has_is_not_dithered() -> void:
+	var mode: TargetMode = _spectrum()
+	var rgb: Image = _rgb(Vector2i(8, 8), Color8(0, 0xd7, 0))
+	for dithering: ColorMapper.Dithering in [ColorMapper.Dithering.ORDERED, ColorMapper.Dithering.FLOYD_STEINBERG]:
+		var picture: Image = mode.convert(rgb, mode.starting_palette(), 0, dithering)
+		assert_array(_uses(picture, Rect2i(0, 0, 8, 8)).keys()).contains_exactly([4])
+
+
+func test_dithered_pictures_convert_without_clashes() -> void:
+	var mode: TargetMode = _spectrum()
+	var random: RandomNumberGenerator = RandomNumberGenerator.new()
+	random.seed = 9
+	var rgb: Image = Image.create_empty(64, 48, false, Image.FORMAT_RGBA8)
+	for y: int in 48:
+		for x: int in 64:
+			rgb.set_pixel(x, y, Color8(random.randi_range(0, 255), random.randi_range(0, 255), random.randi_range(0, 255)))
+	for dithering: ColorMapper.Dithering in [ColorMapper.Dithering.ORDERED, ColorMapper.Dithering.FLOYD_STEINBERG]:
+		var picture: Image = mode.convert(rgb, mode.starting_palette(), 0, dithering)
+		assert_array(mode.rules[0].check(picture, 0, Rect2i(0, 0, 64, 48))).is_empty()
+
+
 # Session ----------------------------------------------------------------------------
 
 func test_converting_and_flattening_in_one_undo_step() -> void:
@@ -229,7 +292,14 @@ func test_choosing_a_target_offers_to_convert() -> void:
 	# Another size: the target alone cannot be set.
 	assert_bool(dialog.is_target_only_allowed()).is_false()
 	dialog.set_fit(TargetConvert.Fit.CROP)
+	assert_object(dialog.find_child("Dithering", true, false)).is_not_null()
+	dialog.set_dithering(ColorMapper.Dithering.ORDERED)
+	var asked: Array[int] = []
+	dialog.convert_requested.connect(func(_fit: TargetConvert.Fit, _flatten: bool, dithering: ColorMapper.Dithering) -> void:
+		asked.append(dithering))
 	dialog.confirmed.emit()
+	assert_array(asked).is_equal([ColorMapper.Dithering.ORDERED])
+	assert_int(session.clashes.count()).is_equal(0)
 	assert_that(session.document.size).is_equal(Vector2i(256, 192))
 	assert_str(TargetCheck.target_text(session.document)).is_equal("zx_spectrum / screen / screen")
 	dialog.hide()

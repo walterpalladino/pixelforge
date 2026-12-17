@@ -5,7 +5,7 @@ extends ConfirmationDialog
 ## size and whether to flatten the layers, or to set the target only, leaving the
 ## pixels as they are (only when the size already matches).
 
-signal convert_requested(fit: TargetConvert.Fit, flatten: bool)
+signal convert_requested(fit: TargetConvert.Fit, flatten: bool, dithering: ColorMapper.Dithering)
 signal target_only_requested
 
 const TARGET_ONLY: StringName = &"target_only"
@@ -16,6 +16,7 @@ var _fit: OptionButton = OptionButton.new()
 var _layers_label: Label = Label.new()
 var _layers: OptionButton = OptionButton.new()
 var _layers_note: Label = Label.new()
+var _dithering: OptionButton = OptionButton.new()
 var _target_only: Button = null
 
 
@@ -40,6 +41,14 @@ func _init() -> void:
 	_layers.add_item("Flatten into one", 1)
 	_layers.add_item("Keep layers", 0)
 	form.add_child(_layers)
+	var dither_label: Label = Label.new()
+	dither_label.text = "Dithering"
+	form.add_child(dither_label)
+	_dithering.name = "Dithering"
+	for at: int in ColorMapper.DITHERING_NAMES.size():
+		_dithering.add_item(ColorMapper.DITHERING_NAMES[at], at)
+	_dithering.tooltip_text = "Mix each cell's colours in a pattern to stand for the colours between them."
+	form.add_child(_dithering)
 	column.add_child(form)
 	_layers_note.name = "LayersNote"
 	_layers_note.text = "Kept layers show the same picture, but cells can break again when they are edited apart."
@@ -58,7 +67,7 @@ func _init() -> void:
 		if action == TARGET_ONLY:
 			hide()
 			target_only_requested.emit())
-	confirmed.connect(func() -> void: convert_requested.emit(get_fit(), get_flatten()))
+	confirmed.connect(func() -> void: convert_requested.emit(get_fit(), get_flatten(), get_dithering()))
 
 
 ## Shows the question for converting a `from` picture with `layer_count` layers
@@ -92,6 +101,15 @@ func get_flatten() -> bool:
 
 func set_flatten(on: bool) -> void:
 	_layers.select(_layers.get_item_index(1 if on else 0))
+
+
+## Kept from one conversion to the next.
+func get_dithering() -> ColorMapper.Dithering:
+	return _dithering.get_selected_id() as ColorMapper.Dithering
+
+
+func set_dithering(dithering: ColorMapper.Dithering) -> void:
+	_dithering.select(_dithering.get_item_index(dithering))
 
 
 func is_target_only_allowed() -> bool:
