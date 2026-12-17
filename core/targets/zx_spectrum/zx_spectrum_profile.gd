@@ -3,11 +3,15 @@ extends TargetProfile
 ## The ZX Spectrum (M7-06): one mode, "Screen", 256×192 with 8×8 attribute cells
 ## of one ink and one paper colour and a shared BRIGHT bit (SpectrumCellRule), in
 ## the machine's 15 colours (the built-in "ZX Spectrum" palette, kept locked:
-## entries 0-7 normal, 8-15 bright, bits G R B). FLASH comes in M7-07, its own
-## attribute view in M7-08 and .scr files in M7-09.
+## entries 0-7 normal, 8-15 bright, bits G R B). FLASH (M7-07) swaps a cell's
+## colours every 16 frames. Its own attribute view comes in M7-08 and .scr files
+## in M7-09.
 
 const ID: StringName = &"zx_spectrum"
 const SCREEN_SIZE: Vector2i = Vector2i(256, 192)
+## FLASH swaps ink and paper every 16 frames of the 50 Hz picture.
+const FLASH_FRAMES: float = 16.0
+const FRAME_RATE: float = 50.0
 
 
 func _init() -> void:
@@ -20,4 +24,6 @@ func _init() -> void:
 	var cells: SpectrumCellRule = SpectrumCellRule.new()
 	screen.rules.append(cells)
 	screen.attribute_views.append(CellColorsView.of(cells))
+	screen.flash_cell = cells.cell
+	screen.flash_seconds = FLASH_FRAMES / FRAME_RATE
 	modes.append(screen)

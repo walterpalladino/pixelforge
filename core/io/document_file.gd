@@ -111,6 +111,9 @@ static func to_json(document: Document) -> Dictionary:
 			"profile": String(document.target_profile),
 			"mode": String(document.target_mode),
 			"screen": String(document.target_screen),
+			"flag_width": document.target_flag_cell.x,
+			"flag_height": document.target_flag_cell.y,
+			"flags": document.target_flags.hex_encode(),
 		},
 		"background_index": document.background_index,
 		"primary_index": document.primary_index,
@@ -276,6 +279,7 @@ static func _from_json(text: String, zip: ZIPReader) -> LoadResult:
 	_read_ranges(reader, document.cycle_ranges)
 	_read_blend(reader.child("palette_blend"), document)
 	var result: LoadResult = LoadResult.success(document)
+	_read_target_flags(target, document, result)
 	for item: JsonReader in reader.children("fonts", MAX_FONTS):
 		_read_font(item, zip, result)
 	var layers: Array[JsonReader] = reader.children("layers", Document.MAX_LAYERS)
@@ -284,6 +288,22 @@ static func _from_json(text: String, zip: ZIPReader) -> LoadResult:
 	if reader.has_errors():
 		return _damaged(reader)
 	return result
+
+
+## The per-cell flags (FLASH). Flags that do not fit the picture are left out
+## with a warning rather than failing the whole document.
+static func _read_target_flags(reader: JsonReader, document: Document, result: LoadResult) -> void:
+	var cell: Vector2i = Vector2i(reader.get_int("flag_width", 0, Document.MAX_SIDE),
+		reader.get_int("flag_height", 0, Document.MAX_SIDE))
+	var text: String = reader.get_string("flags")
+	if reader.has_errors() or text.is_empty():
+		return
+	var flags: PackedByteArray = PackedByteArray()
+	var valid: bool = text.length() % 2 == 0 and text.is_valid_hex_number()
+	if valid:
+		flags = text.hex_decode()
+	if not valid or cell.x <= 0 or cell.y <= 0 or not document.set_target_flags(cell, flags):
+		result.warnings.append("The cell flags (FLASH) are damaged and were left out.")
 
 
 static func _read_palette(reader: JsonReader) -> Palette:

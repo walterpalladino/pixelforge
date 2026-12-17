@@ -11,7 +11,9 @@ extends RefCounted
 ## 2: adds "palette_blend" (palette blending over time, M3-08).
 ## 3: adds "fonts" (embedded font files) and "text" on Text layers (M4-12, M4-17).
 ## 4: adds "target" (the retro target's profile, mode and screen ids, M7-01).
-const LATEST: int = 4
+## 5: adds "flag_width", "flag_height" and "flags" to "target" (per-cell flags
+##    such as FLASH, M7-07).
+const LATEST: int = 5
 
 
 ## Changes the contents of document.json in place. Damaged documents are left for
@@ -23,6 +25,19 @@ static func upgrade(data: Dictionary, version: int) -> void:
 		_add_fonts(data)
 	if version < 4:
 		_add_target(data)
+	if version < 5:
+		_add_target_flags(data)
+
+
+## Version 4 kept no per-cell flags: none.
+static func _add_target_flags(data: Dictionary) -> void:
+	if not data.get("target") is Dictionary:
+		return
+	var target: Dictionary = data["target"]
+	if not target.has("flags"):
+		target["flag_width"] = 0
+		target["flag_height"] = 0
+		target["flags"] = ""
 
 
 ## Version 3 had no retro targets: none.

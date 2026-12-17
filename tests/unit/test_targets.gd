@@ -240,7 +240,7 @@ func test_format_3_documents_open_without_a_target() -> void:
 	assert_bool(loaded.is_ok()).override_failure_message(loaded.error).is_true()
 	assert_bool(loaded.document.has_target()).is_false()
 	assert_int(loaded.document.get_layer(0).get_index(3, 4)).is_equal(9)
-	assert_int(MigrationChain.LATEST).is_equal(4)
+	assert_int(MigrationChain.LATEST).is_greater_equal(4)
 
 
 func test_an_unknown_target_is_kept_and_reported() -> void:

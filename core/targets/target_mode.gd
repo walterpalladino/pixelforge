@@ -22,6 +22,11 @@ var bit_depth: int = Palette.DEFAULT_BIT_DEPTH
 ## is free.
 var fixed_palette: Palette = null
 var rules: Array[TargetRule] = []
+## The cells that can flash (M7-07: the ZX Spectrum's FLASH swaps a cell's two
+## colours, ink and paper), or Vector2i.ZERO when the mode has no flashing.
+var flash_cell: Vector2i = Vector2i.ZERO
+## How long each half of a flash lasts, in seconds (Spectrum: 16 frames at 50 Hz).
+var flash_seconds: float = 0.32
 ## The ways the editor can show the picture as the machine stores it (M7-05),
 ## the first being the usual one. Empty when the mode has none.
 var attribute_views: Array[AttributeView] = []

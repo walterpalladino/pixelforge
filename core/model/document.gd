@@ -29,6 +29,8 @@ const MIN_PIXEL_ASPECT: float = 0.25
 const MAX_PIXEL_ASPECT: float = 4.0
 const DEFAULT_SIZE: Vector2i = Vector2i(320, 200)
 const MAX_PALETTES: int = 64
+## The bit of a target flag byte that makes a cell flash (ZX Spectrum FLASH).
+const FLAG_FLASH: int = 1
 
 ## Changed only by set_canvas(), which resizes every layer at once.
 var size: Vector2i:
@@ -60,6 +62,15 @@ var target_mode: StringName:
 var target_screen: StringName:
 	get:
 		return _target_screen
+## Flags the target keeps per cell (M7-07), one byte per cell of `target_flag_cell`
+## pixels, row by row (see flag_grid()); empty for none. Bit FLAG_FLASH is the ZX
+## Spectrum's FLASH. Set with set_target_flags().
+var target_flags: PackedByteArray:
+	get:
+		return _target_flags.duplicate()
+var target_flag_cell: Vector2i:
+	get:
+		return _target_flag_cell
 ## The index exports use for transparent pixels where a format has no transparency.
 var background_index: int = 0:
 	set(value):
@@ -116,6 +127,8 @@ var _dirty: bool = false
 var _target_profile: StringName = &""
 var _target_mode: StringName = &""
 var _target_screen: StringName = &""
+var _target_flags: PackedByteArray = PackedByteArray()
+var _target_flag_cell: Vector2i = Vector2i.ZERO
 ## The callables connected to each layer's signals, to disconnect them again.
 var _layer_links: Dictionary[Layer, Array] = {}
 
@@ -307,6 +320,10 @@ func set_canvas(canvas_size: Vector2i, pictures: Array[Image]) -> bool:
 	_size = canvas_size
 	for at: int in _layers.size():
 		_layers[at]._replace_image(pictures[at])
+	if resized and not _target_flags.is_empty():
+		# The cells moved: their flags no longer fit (CanvasCommand restores them).
+		_target_flags = PackedByteArray()
+		_target_flag_cell = Vector2i.ZERO
 	if resized:
 		size_changed.emit(_size)
 	mark_dirty()
@@ -359,6 +376,43 @@ func set_target(profile_id: StringName, mode_id: StringName, screen_id: StringNa
 
 func has_target() -> bool:
 	return not _target_profile.is_empty()
+
+
+## The columns and rows of cells of `cell` pixels over the canvas (a last, partial
+## cell counts).
+func flag_grid(cell: Vector2i) -> Vector2i:
+	if cell.x <= 0 or cell.y <= 0:
+		return Vector2i.ZERO
+	return Vector2i(ceili(float(_size.x) / cell.x), ceili(float(_size.y) / cell.y))
+
+
+## Keeps per-cell flags for cells of `cell` pixels: one byte per cell of
+## flag_grid(cell), row by row. Empty `flags` (or all zero) keeps none. Refused
+## (false) when the count does not match the grid.
+func set_target_flags(cell: Vector2i, flags: PackedByteArray) -> bool:
+	var kept: PackedByteArray = flags
+	var kept_cell: Vector2i = cell
+	if flags.count(0) == flags.size():
+		kept = PackedByteArray()
+		kept_cell = Vector2i.ZERO
+	else:
+		var grid: Vector2i = flag_grid(cell)
+		if flags.size() != grid.x * grid.y:
+			return false
+	if kept == _target_flags and kept_cell == _target_flag_cell:
+		return true
+	_target_flags = kept.duplicate()
+	_target_flag_cell = kept_cell
+	_on_properties_changed(true)
+	return true
+
+
+## The flags of the cell of `target_flag_cell` holding `pixel` (0 for none).
+func flags_at(pixel: Vector2i) -> int:
+	if _target_flags.is_empty() or not Rect2i(Vector2i.ZERO, _size).has_point(pixel):
+		return 0
+	var grid: Vector2i = flag_grid(_target_flag_cell)
+	return _target_flags[floori(float(pixel.y) / _target_flag_cell.y) * grid.x + floori(float(pixel.x) / _target_flag_cell.x)]
 
 
 func mark_dirty() -> void:

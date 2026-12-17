@@ -160,6 +160,7 @@ A *target* is a real machine's screen mode, with its limits. PixelForge knows th
 - Image > **Strict Mode** makes every tool skip pixels that would break a cell that is right. Cells already broken can still be painted, so you can mend them.
 - Image > **Fix Clashes** mends the broken cells (only those the selection touches, if there is one): each keeps the colours most of its pixels show and the rest take the nearest of them. One undo step.
 - View > **Attribute View** shows the picture as the machine keeps it: each cell's colours as bands, most used first. The status bar lists the colours of the cell under the pointer.
+- Image > **Toggle Flash** makes the cells the selection touches **flash**, as the Spectrum's FLASH does: ink and paper swap every 0.32 seconds (16 frames at 50 Hz). Choose it again to stop them (when every touched cell already flashes). The canvas flashes while colour cycling is on and follows the playback bar, so you can step through it; with cycling off, cells hold still. A cell of one colour has nothing to swap with yet. Flashing is kept in the document; flips and rotations take it along, while resizing, scaling and conversion clear it. One undo step.
 
 Limits are checked on the picture as it is exported: shown layers only, Reference layers left out, clear pixels showing the background colour. Fixes are written to the layer that shows each pixel; locked and Text layers are left as they are.
 

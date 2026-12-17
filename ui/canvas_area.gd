@@ -62,6 +62,10 @@ var clash_overlay: ClashOverlay:
 var attribute_layer: AttributeLayer:
 	get:
 		return _attribute_layer
+## The second half of FLASH (M7-07), over the pixels.
+var flash_layer: AttributeLayer:
+	get:
+		return _flash_layer
 var text_overlay: TextOverlay:
 	get:
 		return _text_overlay
@@ -84,6 +88,7 @@ var _selection_overlay: SelectionOverlay = SelectionOverlay.new()
 var _text_overlay: TextOverlay = TextOverlay.new()
 var _clash_overlay: ClashOverlay = ClashOverlay.new()
 var _attribute_layer: AttributeLayer = AttributeLayer.new()
+var _flash_layer: AttributeLayer = AttributeLayer.new()
 ## The symmetry handle being dragged.
 var _axis_drag: SymmetryOverlay.Handle = SymmetryOverlay.Handle.NONE
 var _shift: bool = false
@@ -105,6 +110,8 @@ func _init() -> void:
 	focus_mode = Control.FOCUS_CLICK
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	add_child(_canvas)
+	_flash_layer.name = "FlashLayer"
+	add_child(_flash_layer)
 	add_child(_attribute_layer)
 	add_child(_grid)
 	add_child(_clash_overlay)
@@ -355,7 +362,7 @@ func _apply_layout(zoomed: bool) -> void:
 	else:
 		_canvas.position = rect.position
 		_canvas.size = rect.size
-	for overlay: Control in [_attribute_layer, _grid, _clash_overlay, _symmetry_overlay, _selection_overlay, _text_overlay, _gradient_guide,
+	for overlay: Control in [_flash_layer, _attribute_layer, _grid, _clash_overlay, _symmetry_overlay, _selection_overlay, _text_overlay, _gradient_guide,
 			_brush_cursor]:
 		overlay.position = rect.position
 		overlay.size = rect.size

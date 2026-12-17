@@ -15,6 +15,9 @@ class State:
 	## Each layer's bytes, bottom first, compressed.
 	var layers: Array[PackedByteArray] = []
 	var raw_size: int
+	## The target's per-cell flags (M7-07; empty for none) and their cell size.
+	var flags: PackedByteArray = PackedByteArray()
+	var flag_cell: Vector2i = Vector2i.ZERO
 
 	static func of(document: Document) -> State:
 		var state: State = State.new()
@@ -22,6 +25,8 @@ class State:
 		state.pixel_aspect = document.pixel_aspect
 		state.preset_id = document.preset_id
 		state.raw_size = document.size.x * document.size.y * 2
+		state.flags = document.target_flags
+		state.flag_cell = document.target_flag_cell
 		for layer: Layer in document.get_layers():
 			state.layers.append(layer.get_image().get_data().compress(COMPRESSION))
 		return state
@@ -88,3 +93,4 @@ func _restore(state: State) -> void:
 	_document.set_canvas(state.size, state.pictures())
 	_document.pixel_aspect = state.pixel_aspect
 	_document.preset_id = state.preset_id
+	_document.set_target_flags(state.flag_cell, state.flags)

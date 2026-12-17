@@ -34,7 +34,7 @@ const EXPORT_TITLES: Dictionary[FileItem, String] = {
 
 enum FileItem { NEW, OPEN, SAVE, SAVE_AS, IMPORT, EXPORT, EXPORT_RGBA, EXPORT_LAYERS, EXPORT_ANIMATED_GIF,
 	EXPORT_SPRITE_STRIP, EXPORT_SPRITE_GRID, EXPORT_GODOT }
-enum ImageItem { RESIZE, FLIP_HORIZONTAL, FLIP_VERTICAL, ROTATE_CLOCKWISE, ROTATE_COUNTERCLOCKWISE, CROP, STRICT, FIX_CLASHES, TARGET, SCALE }
+enum ImageItem { RESIZE, FLIP_HORIZONTAL, FLIP_VERTICAL, ROTATE_CLOCKWISE, ROTATE_COUNTERCLOCKWISE, CROP, STRICT, FIX_CLASHES, TARGET, SCALE, FLASH }
 enum EditItem { UNDO, REDO, CUT, COPY, PASTE, DELETE, FILL, REPLACE_INDEX, PREFERENCES }
 enum BrushItem { MAKE, FLIP_HORIZONTAL, FLIP_VERTICAL, ROTATE_CLOCKWISE, ROTATE_COUNTERCLOCKWISE, DOUBLE, HALVE,
 	BUILTIN }
@@ -675,6 +675,8 @@ func run_image_item(item: ImageItem) -> void:
 			_session.strict = not _session.strict
 		ImageItem.FIX_CLASHES:
 			_report(_session.fix_clashes())
+		ImageItem.FLASH:
+			_report(_session.toggle_flash())
 
 
 ## Undo, redo, the clipboard and selection fills. Problems are reported.
@@ -903,6 +905,19 @@ func choose_attributes(view_id: StringName) -> void:
 	_session.attributes.show_view(view_id)
 
 
+## Uploads the flashing cells' second half (M7-07) and shows it when due.
+func show_flash() -> void:
+	_canvas_area.flash_layer.show_picture(_session.flash.get_image())
+	_show_flash_half()
+
+
+## FLASH follows the cycling clock: the swapped half shows every other
+## FlashRenderer.seconds(), while cycling is on.
+func _show_flash_half() -> void:
+	var layer: AttributeLayer = _canvas_area.flash_layer
+	layer.visible = layer.has_picture() and _clock.enabled and _session.flash.is_swapped(_clock.time)
+
+
 ## Draws the attribute view over the canvas, or takes it away.
 func show_attributes() -> void:
 	_canvas_area.attribute_layer.show_picture(_session.attributes.get_image())
@@ -1103,6 +1118,10 @@ func _build() -> void:
 	show_clashes()
 	_session.attributes.changed.connect(show_attributes)
 	show_attributes()
+	_session.flash.changed.connect(show_flash)
+	_clock.time_changed.connect(func(_t: float) -> void: _show_flash_half())
+	_clock.enabled_changed.connect(func(_on: bool) -> void: _show_flash_half())
+	show_flash()
 	_new_dialog.create_requested.connect(_session.new_document)
 	_new_dialog.target_requested.connect(func(profile_id: StringName, mode_id: StringName,
 			screen_id: StringName) -> void: _report(_session.new_target_document(profile_id, mode_id, screen_id)))
@@ -1508,6 +1527,7 @@ func _build_image_menu() -> void:
 	_image_menu.add_submenu_node_item("Target", _target_menu, ImageItem.TARGET)
 	_menu_item(_image_menu, "Strict Mode", ImageItem.STRICT, &"strict_mode", [], run_image_item.bind(ImageItem.STRICT), false, true)
 	_menu_item(_image_menu, "Fix Clashes", ImageItem.FIX_CLASHES, &"fix_clashes", [], run_image_item.bind(ImageItem.FIX_CLASHES))
+	_menu_item(_image_menu, "Toggle Flash", ImageItem.FLASH, &"toggle_flash", [], run_image_item.bind(ImageItem.FLASH))
 	_menu_syncs[_image_menu] = _sync_image_menu
 	_image_menu.about_to_popup.connect(_sync_image_menu)
 	_image_menu.id_pressed.connect(func(id: int) -> void: run_image_item(id as ImageItem))
@@ -1521,6 +1541,8 @@ func _sync_image_menu() -> void:
 	_fill_target_menu()
 	_image_menu.set_item_disabled(_image_menu.get_item_index(ImageItem.STRICT), _session.target_choice() == null)
 	_image_menu.set_item_disabled(_image_menu.get_item_index(ImageItem.FIX_CLASHES), _session.clashes.count() == 0)
+	_image_menu.set_item_disabled(_image_menu.get_item_index(ImageItem.FLASH),
+		_session.flash_cell() == Vector2i.ZERO or not _session.selection.has_selection())
 
 
 func _build_edit_menu() -> void:

@@ -38,6 +38,10 @@ var clashes: ClashTracker:
 var attributes: AttributeRenderer:
 	get:
 		return _attributes
+## The flashing cells' second half (M7-07), kept drawn.
+var flash: FlashRenderer:
+	get:
+		return _flash
 ## Strokes wrap around the canvas edges, for seamless tiles.
 var tile_mode: bool = false:
 	set(value):
@@ -92,6 +96,7 @@ var _undo_stack: UndoStack = null
 var _tools: ToolManager = ToolManager.new()
 var _clashes: ClashTracker = ClashTracker.new()
 var _attributes: AttributeRenderer = AttributeRenderer.new()
+var _flash: FlashRenderer = FlashRenderer.new()
 var _active_layer: Layer = null
 var _brush: BrushSettings = BrushSettings.new()
 var _symmetry: Symmetry = Symmetry.new()
@@ -147,6 +152,7 @@ func set_document(edited: Document) -> void:
 	_on_layers_changed()
 	_clashes.set_document(edited)
 	_attributes.set_document(edited)
+	_flash.set_document(edited)
 	_symmetry.axis = Vector2(edited.size) / 2.0
 	_text_tool.refresh_fonts(edited)
 	document_changed.emit()
@@ -335,6 +341,61 @@ func suits_target(profile_id: StringName, mode_id: StringName, screen_id: String
 		if not mode.palette_problems(_document.get_palette_at(palette_at)).is_empty():
 			return false
 	return TargetCheck.clashes(_document, mode).is_empty()
+
+
+## The size of the cells that can flash in the document's target (M7-07), or
+## Vector2i.ZERO when it has no flashing (or no target PixelForge knows).
+func flash_cell() -> Vector2i:
+	var choice: TargetProfiles.Choice = target_choice()
+	return choice.mode.flash_cell if choice != null else Vector2i.ZERO
+
+
+## Whether the cell holding `pixel` flashes.
+func is_flashing(pixel: Vector2i) -> bool:
+	return _document.target_flag_cell == flash_cell() and _document.flags_at(pixel) & Document.FLAG_FLASH != 0
+
+
+## Makes the cells `area` touches flash, or stop (undoable).
+func set_flash(area: Rect2i, on: bool) -> String:
+	var cell: Vector2i = flash_cell()
+	if cell == Vector2i.ZERO:
+		return "The document's target has no flashing cells."
+	var inside: Rect2i = area.intersection(Rect2i(Vector2i.ZERO, _document.size))
+	if not inside.has_area():
+		return ""
+	var grid: Vector2i = _document.flag_grid(cell)
+	var flags: PackedByteArray = _document.target_flags
+	if _document.target_flag_cell != cell or flags.size() != grid.x * grid.y:
+		flags = PackedByteArray()
+		flags.resize(grid.x * grid.y)
+	var first: Vector2i = Vector2i(floori(float(inside.position.x) / cell.x), floori(float(inside.position.y) / cell.y))
+	var last: Vector2i = Vector2i(floori(float(inside.end.x - 1) / cell.x), floori(float(inside.end.y - 1) / cell.y))
+	for row: int in range(first.y, last.y + 1):
+		for column: int in range(first.x, last.x + 1):
+			var at: int = row * grid.x + column
+			flags[at] = flags[at] | Document.FLAG_FLASH if on else flags[at] & ~Document.FLAG_FLASH
+	if flags != _document.target_flags or cell != _document.target_flag_cell:
+		_undo_stack.push(TargetFlagsCommand.new(_document, cell, flags, "Flash On" if on else "Flash Off"))
+	return ""
+
+
+## Image > Toggle Flash: the cells the selection touches flash, or stop when they
+## all flash already.
+func toggle_flash() -> String:
+	if _busy():
+		return PROBLEM_BUSY
+	if not _selection.has_selection():
+		return PROBLEM_NO_SELECTION
+	var area: Rect2i = _selection.bounds().intersection(Rect2i(Vector2i.ZERO, _document.size))
+	var cell: Vector2i = flash_cell()
+	var all_on: bool = cell != Vector2i.ZERO and area.has_area()
+	if all_on:
+		var first: Vector2i = Vector2i(floori(float(area.position.x) / cell.x), floori(float(area.position.y) / cell.y))
+		var last: Vector2i = Vector2i(floori(float(area.end.x - 1) / cell.x), floori(float(area.end.y - 1) / cell.y))
+		for row: int in range(first.y, last.y + 1):
+			for column: int in range(first.x, last.x + 1):
+				all_on = all_on and is_flashing(Vector2i(column * cell.x, row * cell.y))
+	return set_flash(area, not all_on)
 
 
 ## Stops following a target (undoable).
@@ -663,8 +724,13 @@ func flip_canvas(horizontal: bool) -> bool:
 	var pictures: Array[Image] = []
 	for layer: Layer in _document.get_layers():
 		pictures.append(CanvasOps.flipped(layer.get_image(), horizontal))
+	var turn: Callable = func(grid: Image) -> void:
+		if horizontal:
+			grid.flip_x()
+		else:
+			grid.flip_y()
 	return _push_canvas(pictures, _document.size, _document.pixel_aspect,
-		"Flip Horizontal" if horizontal else "Flip Vertical")
+		"Flip Horizontal" if horizontal else "Flip Vertical", turn)
 
 
 ## Rotating swaps the axes, so the pixel aspect turns over too.
@@ -675,17 +741,31 @@ func rotate_canvas(clockwise: bool) -> bool:
 	for layer: Layer in _document.get_layers():
 		pictures.append(CanvasOps.rotated(layer.get_image(), clockwise))
 	var turned: Vector2i = Vector2i(_document.size.y, _document.size.x)
+	var turn: Callable = func(grid: Image) -> void:
+		grid.rotate_90(CLOCKWISE if clockwise else COUNTERCLOCKWISE)
 	return _push_canvas(pictures, turned, 1.0 / _document.pixel_aspect,
-		"Rotate 90° Clockwise" if clockwise else "Rotate 90° Counter-clockwise")
+		"Rotate 90° Clockwise" if clockwise else "Rotate 90° Counter-clockwise", turn)
 
 
-func _push_canvas(pictures: Array[Image], new_size: Vector2i, pixel_aspect: float, what: String) -> bool:
+## `turn_flags` moves the target's per-cell flags as the pixels move, given them
+## as an L8 picture of one pixel per cell (flips and rotations); without it, or
+## when cells do not tile the canvas exactly, the flags are cleared.
+func _push_canvas(pictures: Array[Image], new_size: Vector2i, pixel_aspect: float, what: String,
+		turn_flags: Callable = Callable()) -> bool:
 	# The preset no longer describes a canvas of another size.
 	var preset: CanvasPreset = CanvasPreset.find(_document.preset_id)
 	var preset_id: StringName = _document.preset_id if preset != null and preset.size == new_size else &""
 	var after: CanvasCommand.State = CanvasCommand.state_after(_document, pictures, pixel_aspect, preset_id)
 	after.size = new_size
 	after.raw_size = new_size.x * new_size.y * 2
+	var cell: Vector2i = _document.target_flag_cell
+	if turn_flags.is_valid() and cell != Vector2i.ZERO \
+			and _document.size.x % cell.x == 0 and _document.size.y % cell.y == 0:
+		var grid: Vector2i = _document.flag_grid(cell)
+		var flags: Image = Image.create_from_data(grid.x, grid.y, false, Image.FORMAT_L8, _document.target_flags)
+		turn_flags.call(flags)
+		after.flags = flags.get_data()
+		after.flag_cell = cell
 	_undo_stack.push(CanvasCommand.new(_document, after, what))
 	# The selection would no longer fit the pixels it was made on.
 	_selection.clear()
