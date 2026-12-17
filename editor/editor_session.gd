@@ -529,6 +529,17 @@ func resize_canvas(new_size: Vector2i, anchor: Vector2i) -> bool:
 	return _push_canvas(pictures, new_size, _document.pixel_aspect, "Resize Canvas")
 
 
+## Stretches or shrinks every layer to `new_size` (Image > Scale Image), each new
+## pixel copying the nearest old one. One undo step.
+func scale_image(new_size: Vector2i) -> bool:
+	if not Document.is_valid_size(new_size) or new_size == _document.size or _busy():
+		return false
+	var pictures: Array[Image] = []
+	for layer: Layer in _document.get_layers():
+		pictures.append(CanvasOps.scaled(layer.get_image(), new_size))
+	return _push_canvas(pictures, new_size, _document.pixel_aspect, "Scale Image")
+
+
 func flip_canvas(horizontal: bool) -> bool:
 	if _busy():
 		return false

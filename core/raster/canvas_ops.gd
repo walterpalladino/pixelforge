@@ -1,7 +1,7 @@
 class_name CanvasOps
 extends RefCounted
 ## Whole-picture operations on RG8 layer pictures: resize the canvas around an
-## anchor, flip and rotate by 90°. Each returns a new picture and leaves the
+## anchor, scale, flip and rotate by 90°. Each returns a new picture and leaves the
 ## original alone.
 
 
@@ -15,6 +15,16 @@ static func resized(picture: Image, size: Vector2i, anchor: Vector2i) -> Image:
 	var source: Rect2i = Rect2i(-at, size).intersection(Rect2i(Vector2i.ZERO, picture.get_size()))
 	if source.has_area():
 		result.blit_rect(picture, source, source.position + at)
+	return result
+
+
+## The picture stretched or shrunk to `size`. Each new pixel copies the old one
+## nearest (index and coverage): palette indices cannot be blended. Whole-number
+## scales (2×, or half) keep every pixel the same size.
+static func scaled(picture: Image, size: Vector2i) -> Image:
+	var result: Image = picture.duplicate() as Image
+	if size != picture.get_size():
+		result.resize(size.x, size.y, Image.INTERPOLATE_NEAREST)
 	return result
 
 

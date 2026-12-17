@@ -146,6 +146,41 @@ func test_resize_refuses_bad_or_unchanged_sizes() -> void:
 	assert_int(session.undo_stack.undo_count()).is_equal(0)
 
 
+func test_scaling_copies_the_nearest_pixels() -> void:
+	var picture: Image = IndexImage.from_indices(PackedInt32Array([1, 2, 3, 4]), Vector2i(2, 2))
+	picture.set_pixel(1, 1, IndexImage.encode(0, IndexImage.TRANSPARENT))
+	var doubled: Image = CanvasOps.scaled(picture, Vector2i(4, 4))
+	assert_that(doubled.get_size()).is_equal(Vector2i(4, 4))
+	for y: int in 4:
+		for x: int in 4:
+			assert_object(doubled.get_pixel(x, y)).is_equal(picture.get_pixel(x >> 1, y >> 1))
+	# Halving gives the original back; the original is left alone.
+	assert_bool(IndexImage.same(CanvasOps.scaled(doubled, Vector2i(2, 2)), picture)).is_true()
+	assert_that(picture.get_size()).is_equal(Vector2i(2, 2))
+	# Indices are never blended.
+	var odd: Image = CanvasOps.scaled(picture, Vector2i(3, 5))
+	for y: int in 5:
+		for x: int in 3:
+			assert_array([1, 2, 3, 0]).contains([IndexImage.get_index(odd, x, y)])
+
+
+func test_scale_image_stretches_every_layer_in_one_undo_step() -> void:
+	var session: EditorSession = _session()
+	var original: Image = _bottom(session).get_image().duplicate() as Image
+	assert_bool(session.scale_image(Vector2i(16, 24))).is_true()
+	assert_that(session.document.size).is_equal(Vector2i(16, 24))
+	assert_int(_bottom(session).get_index(1, 2)).is_equal(1)
+	assert_int(_bottom(session).get_index(15, 23)).is_equal(64)
+	# Locked layers too, as with the other canvas operations.
+	assert_int(session.document.get_layer(1).get_index(1, 2)).is_equal(99)
+	assert_str(session.undo_stack.undo_label()).is_equal("Scale Image")
+	session.undo()
+	assert_that(session.document.size).is_equal(Vector2i(8, 8))
+	assert_bool(IndexImage.same(_bottom(session).get_image(), original)).is_true()
+	assert_bool(session.scale_image(Vector2i(8, 8))).is_false()
+	assert_bool(session.scale_image(Vector2i(4000, 8))).is_false()
+
+
 func test_preset_is_kept_only_while_the_size_matches() -> void:
 	var session: EditorSession = EditorSession.new(Document.create(Vector2i(8, 8)))
 	session.new_document(Vector2i(256, 192), CanvasPreset.find(&"zx_spectrum"))

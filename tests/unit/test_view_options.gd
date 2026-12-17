@@ -126,3 +126,74 @@ func test_resize_dialog_reports_size_and_anchor() -> void:
 	dialog.set_anchor(Vector2i(1, -1))
 	dialog.confirmed.emit()
 	assert_array(seen).is_equal(["(400, 300) (1, -1)"])
+
+
+func test_size_fields_are_wide_with_the_unit_beside_them() -> void:
+	var dialog: ResizeCanvasDialog = auto_free(ResizeCanvasDialog.new())
+	var width: SpinBox = dialog.find_child("Width", true, false) as SpinBox
+	assert_str(width.suffix).is_empty()
+	assert_float(width.custom_minimum_size.x).is_greater_equal(ResizeCanvasDialog.SIZE_FIELD_WIDTH)
+	assert_str((dialog.find_child("WidthUnit", true, false) as Label).text).is_equal("px")
+
+
+func test_scale_dialog_keeps_proportions_in_pixels() -> void:
+	var dialog: ScaleImageDialog = auto_free(ScaleImageDialog.new())
+	add_child(dialog)
+	dialog.prepare(Vector2i(320, 200))
+	var width: SpinBox = dialog.find_child("Width", true, false) as SpinBox
+	var height: SpinBox = dialog.find_child("Height", true, false) as SpinBox
+	width.value = 640
+	assert_float(height.value).is_equal(400.0)
+	height.value = 100
+	assert_float(width.value).is_equal(160.0)
+	dialog.set_keep_proportions(false)
+	width.value = 300
+	assert_float(height.value).is_equal(100.0)
+	var seen: Array[Vector2i] = []
+	dialog.scale_requested.connect(func(size: Vector2i) -> void: seen.append(size))
+	dialog.confirmed.emit()
+	assert_array(seen).is_equal([Vector2i(300, 100)])
+
+
+func test_scale_dialog_works_in_percent_too() -> void:
+	var dialog: ScaleImageDialog = auto_free(ScaleImageDialog.new())
+	add_child(dialog)
+	dialog.prepare(Vector2i(320, 200))
+	var width: SpinBox = dialog.find_child("Width", true, false) as SpinBox
+	var height: SpinBox = dialog.find_child("Height", true, false) as SpinBox
+	var unit: Label = dialog.find_child("HeightUnit", true, false) as Label
+	width.value = 640
+	dialog.set_unit(ScaleImageDialog.Unit.PERCENT)
+	# The same size, shown in percent.
+	assert_str(unit.text).is_equal("%")
+	assert_float(width.value).is_equal(200.0)
+	assert_float(height.value).is_equal(200.0)
+	assert_that(dialog.get_size_choice()).is_equal(Vector2i(640, 400))
+	width.value = 50
+	assert_float(height.value).is_equal(50.0)
+	assert_that(dialog.get_size_choice()).is_equal(Vector2i(160, 100))
+	# Never past the largest canvas.
+	width.value = 1000
+	assert_that(dialog.get_size_choice()).is_equal(Vector2i(Document.MAX_SIDE, Document.MAX_SIDE))
+	width.value = 50
+	dialog.set_unit(ScaleImageDialog.Unit.PIXELS)
+	assert_str(unit.text).is_equal("px")
+	assert_float(width.value).is_equal(160.0)
+	assert_float(height.value).is_equal(100.0)
+	# The unit stays for the next time.
+	dialog.set_unit(ScaleImageDialog.Unit.PERCENT)
+	dialog.prepare(Vector2i(64, 64))
+	assert_float(width.value).is_equal(100.0)
+
+
+func test_image_menu_opens_the_scale_dialog() -> void:
+	var screen: MainScreen = auto_free(MainScreen.new())
+	add_child(screen)
+	var image: PopupMenu = screen.find_child("Image", true, false) as PopupMenu
+	assert_str(image.get_item_text(image.get_item_index(MainScreen.ImageItem.SCALE))).is_equal("Scale Image…")
+	screen.run_image_item(MainScreen.ImageItem.SCALE)
+	var dialog: ScaleImageDialog = screen.find_child("ScaleImage", true, false) as ScaleImageDialog
+	assert_bool(dialog.visible).is_true()
+	dialog.set_size_choice(Vector2i(640, 400))
+	dialog.confirmed.emit()
+	assert_that(screen.session.document.size).is_equal(Vector2i(640, 400))

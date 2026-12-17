@@ -34,7 +34,7 @@ const EXPORT_TITLES: Dictionary[FileItem, String] = {
 
 enum FileItem { NEW, OPEN, SAVE, SAVE_AS, IMPORT, EXPORT, EXPORT_RGBA, EXPORT_LAYERS, EXPORT_ANIMATED_GIF,
 	EXPORT_SPRITE_STRIP, EXPORT_SPRITE_GRID, EXPORT_GODOT }
-enum ImageItem { RESIZE, FLIP_HORIZONTAL, FLIP_VERTICAL, ROTATE_CLOCKWISE, ROTATE_COUNTERCLOCKWISE, CROP, STRICT, FIX_CLASHES, TARGET }
+enum ImageItem { RESIZE, FLIP_HORIZONTAL, FLIP_VERTICAL, ROTATE_CLOCKWISE, ROTATE_COUNTERCLOCKWISE, CROP, STRICT, FIX_CLASHES, TARGET, SCALE }
 enum EditItem { UNDO, REDO, CUT, COPY, PASTE, DELETE, FILL, REPLACE_INDEX, PREFERENCES }
 enum BrushItem { MAKE, FLIP_HORIZONTAL, FLIP_VERTICAL, ROTATE_CLOCKWISE, ROTATE_COUNTERCLOCKWISE, DOUBLE, HALVE,
 	BUILTIN }
@@ -193,6 +193,7 @@ var _pending_font: String = ""
 static var _font_note_shown: bool = false
 var _view_menu: PopupMenu = PopupMenu.new()
 var _resize_dialog: ResizeCanvasDialog = ResizeCanvasDialog.new()
+var _scale_dialog: ScaleImageDialog = ScaleImageDialog.new()
 ## What to do once the user agrees to lose unsaved changes.
 var _after_discard: Callable = Callable()
 ## What to do once Save As has saved (after "Save" in the unsaved-changes question).
@@ -654,6 +655,9 @@ func run_image_item(item: ImageItem) -> void:
 		ImageItem.RESIZE:
 			_resize_dialog.prepare(_session.document.size)
 			_resize_dialog.popup_centered()
+		ImageItem.SCALE:
+			_scale_dialog.prepare(_session.document.size)
+			_scale_dialog.popup_centered()
 		ImageItem.FLIP_HORIZONTAL:
 			_session.flip_canvas(true)
 		ImageItem.FLIP_VERTICAL:
@@ -1189,6 +1193,9 @@ func _build() -> void:
 	add_child(_font_cell_dialog)
 	_resize_dialog.resize_requested.connect(_on_resize_requested)
 	add_child(_resize_dialog)
+	_scale_dialog.name = "ScaleImage"
+	_scale_dialog.scale_requested.connect(func(new_size: Vector2i) -> void: _session.scale_image(new_size))
+	add_child(_scale_dialog)
 
 
 func _build_left_dock() -> Control:
@@ -1449,6 +1456,7 @@ func _sync_layer_menu() -> void:
 func _build_image_menu() -> void:
 	_image_menu.name = "Image"
 	_menu_item(_image_menu, "Resize Canvas…", ImageItem.RESIZE, &"resize_canvas", [], run_image_item.bind(ImageItem.RESIZE))
+	_menu_item(_image_menu, "Scale Image…", ImageItem.SCALE, &"scale_image", [], run_image_item.bind(ImageItem.SCALE))
 	_image_menu.add_separator()
 	_menu_item(_image_menu, "Flip Horizontal", ImageItem.FLIP_HORIZONTAL, &"image_flip_horizontal", [], run_image_item.bind(ImageItem.FLIP_HORIZONTAL))
 	_menu_item(_image_menu, "Flip Vertical", ImageItem.FLIP_VERTICAL, &"image_flip_vertical", [], run_image_item.bind(ImageItem.FLIP_VERTICAL))

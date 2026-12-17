@@ -1,12 +1,16 @@
 class_name ResizeCanvasDialog
 extends ConfirmationDialog
 ## Asks for a new canvas size and which part of the picture stays put (a 3×3 anchor).
+## The pixels keep their size: the canvas grows with clear pixels or is cut. To
+## stretch the picture instead, see ScaleImageDialog.
 
 signal resize_requested(size: Vector2i, anchor: Vector2i)
 
 ## The anchor buttons' pixel icons, row by row from the top left.
 const ANCHOR_ICONS: Array[StringName] = [&"anchor_nw", &"anchor_n", &"anchor_ne", &"anchor_w", &"anchor_c",
 	&"anchor_e", &"anchor_sw", &"anchor_s", &"anchor_se"]
+## Wide enough for the largest side (Document.MAX_SIDE) and the arrows.
+const SIZE_FIELD_WIDTH: float = 150.0
 
 var _width: SpinBox = SpinBox.new()
 var _height: SpinBox = SpinBox.new()
@@ -19,17 +23,9 @@ func _init() -> void:
 	ok_button_text = "Resize"
 	var column: VBoxContainer = VBoxContainer.new()
 	var form: GridContainer = GridContainer.new()
-	form.columns = 2
-	for row: Array in [["Width", _width], ["Height", _height]]:
-		var label: Label = Label.new()
-		label.text = row[0]
-		form.add_child(label)
-		var spin: SpinBox = row[1]
-		spin.min_value = Document.MIN_SIDE
-		spin.max_value = Document.MAX_SIDE
-		spin.rounded = true
-		spin.suffix = "px"
-		form.add_child(spin)
+	form.columns = 3
+	add_size_row(form, "Width", _width)
+	add_size_row(form, "Height", _height)
 	column.add_child(form)
 	var anchor_label: Label = Label.new()
 	anchor_label.text = "Anchor"
@@ -49,6 +45,25 @@ func _init() -> void:
 	add_child(column)
 	set_anchor(Vector2i.ZERO)
 	confirmed.connect(func() -> void: resize_requested.emit(get_size_choice(), get_anchor()))
+
+
+## Adds "Label [spin box] px" to a 3-column grid, the spin box set up for a canvas
+## side. Shared with ScaleImageDialog. The "px" label is named `text` + "Unit".
+static func add_size_row(form: GridContainer, text: String, spin: SpinBox) -> void:
+	var label: Label = Label.new()
+	label.text = text
+	form.add_child(label)
+	spin.name = text
+	spin.min_value = Document.MIN_SIDE
+	spin.max_value = Document.MAX_SIDE
+	spin.rounded = true
+	spin.select_all_on_focus = true
+	spin.custom_minimum_size.x = SIZE_FIELD_WIDTH
+	form.add_child(spin)
+	var unit: Label = Label.new()
+	unit.name = text + "Unit"
+	unit.text = "px"
+	form.add_child(unit)
 
 
 ## Starts from the document's current size, anchored in the middle.

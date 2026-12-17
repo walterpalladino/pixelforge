@@ -146,7 +146,9 @@ Fonts loaded from files are kept inside the document, so it opens the same on an
 - View > **Pixel Grid** and **Cell Grid**; their colours and the cell size are in Preferences.
 - View > **Tile Mode** repeats the picture around itself and wraps strokes at the edges, for seamless tiles.
 - View > **1x Preview** shows the picture at its real size in the right dock.
-- Image > **Resize Canvas...**, flip, rotate, and crop work on every layer at once.
+- Image > **Resize Canvas...** adds clear pixels around the picture or cuts it, around the anchor you choose; the pixels keep their size.
+- Image > **Scale Image...** stretches or shrinks the whole picture: each new pixel copies the nearest old one (indices cannot be blended), so whole-number scales such as 2x or half keep the pixels even.
+- Resize, scale, flip, rotate and crop work on every layer at once.
 
 ## Retro targets
 
