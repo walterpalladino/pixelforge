@@ -1754,6 +1754,22 @@ func solo_layer(layer: Layer) -> void:
 const PROBLEM_LOCKED: String = "The palette is locked."
 
 
+## Makes entry `index` the background colour: what clear pixels show in exports
+## and limit checks, and the C64 multicolour picture's shared colour ($D021).
+## One undo step; the palette may be locked.
+func set_background(index: int) -> String:
+	if _busy():
+		return PROBLEM_BUSY
+	if index < 0 or index >= _document.get_palette().size():
+		return "Entry %d is not in the palette." % index
+	if index == _document.background_index:
+		return ""
+	var change: PaletteCommand = PaletteCommand.new(_document, _document.get_palette().get_colors(), "Set Background")
+	change.set_indices(Vector3i(_document.primary_index, _document.secondary_index, index))
+	_undo_stack.push(change)
+	return ""
+
+
 ## Shows a new colour for an entry at once, without an undo step yet: for colour
 ## pickers that change continuously. commit_palette_edit() makes the undo step.
 func preview_palette_color(index: int, color: Color) -> String:

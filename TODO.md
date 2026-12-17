@@ -498,9 +498,15 @@ TweenVision (`../tweenvision`, MIT, same author, Godot 4.7, same static-typing r
     - A 320×200 VGA picture to C64 hires with ordered dithering: 305 ms, no clashes; Art Studio export 77 ms (M1).
     - Tests: `tests/unit/test_c64.gd`; test_targets now unregisters every built-in profile for its New dialog test.
     - To check in M7-14: the 7 bytes after the screen RAM (border, padding) against files saved by Art Studio itself, and loading the export in an emulator or viewer.
-- [ ] **M7-11** Multicolour bitmap profile: 160×200 double-wide, 4×8 cell 3 free + 1 global background; Koala export (10,003 bytes).
+- [x] **M7-11** Multicolour bitmap profile: 160×200 double-wide, 4×8 cell 3 free + 1 global background; Koala export (10,003 bytes).
+    - Mode: `C64Profile` gains `&"multicolor"` "Multicolour Bitmap", 160×200 at pixel aspect 1.87, the same Pepto / Colodore palettes; rule CellColorsRule(4×8, 3, free background) "Three colours and the background"; attribute_cell 4×8, kept_colors 3. The shared background ($D021) is the document's background_index; new Palette > Use Primary as Background (`EditorSession.set_background()`, one undo step) sets it.
+    - View: generic `core/targets/views/cell_slots_view.gd` (CellSlotsView: N named slots beside a free background; slots_of() places shown colours, kept colours keep their slot; slot_for(); paint() recolours slot by slot; render() as bands, background first). The C64 multicolour view is "Screen & Colour RAM" (Screen hi, Screen lo, Colour RAM), then Cell Colours; the Attribute tool paints Screen hi = primary, Screen lo = secondary. This covers most of M7-13.
+    - Format: `core/targets/c64/koala_format.gd` (KoalaFormat, .koa; reads .kla too): load address $6000, bitmap 8000 cell-ordered (2 bits a pixel: 00 background, 01 screen hi nibble, 10 screen lo, 11 colour RAM), screen RAM 1000, colour RAM 1000, background byte; 10,003 bytes. Import keeps every cell's slots and the background (`TargetImport.background`).
+    - Tests: `tests/unit/test_c64_multicolor.gd` (13): mode, clashes, slots, paint / render, Attribute tool, conversion, byte layout, reading, byte-for-byte round trips, refusals, menus, background item.
+    - Measured: the 160×200 sunset converted (ordered dither) in 1175 ms with no clashes; Koala export 37 ms.
+    - To check in M7-14: loading the export in Koala Painter or a viewer under an emulator.
 - [ ] **M7-12** Sprite profile: 24×21 hires / 12×21 multicolour; 64-byte sprite blocks.
-- [ ] **M7-13** Screen RAM / colour RAM attribute view.
+- [ ] **M7-13** Screen RAM / colour RAM attribute view. (Mostly done in M7-11's Screen & Colour RAM view; left: whatever the sprite modes of M7-12 need.)
 - [ ] **M7-14** Emulator round-trip verification procedure (documented).
 
 ### Amiga (third)

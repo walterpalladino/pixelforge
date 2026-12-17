@@ -42,7 +42,7 @@ enum SelectItem { ALL, NONE, INVERT, FLIP_HORIZONTAL, FLIP_VERTICAL, ROTATE_CLOC
 	COMMIT, CANCEL }
 enum ViewItem { ASPECT_CORRECTION, PIXEL_GRID, CELL_GRID, CLASHES, TILE_MODE, PREVIEW, ATTRIBUTES, ATTRIBUTE_KINDS }
 enum HelpItem { MANUAL, SHORTCUTS, LICENSES, ABOUT }
-enum PaletteItem { EDIT, RAMP, IMPORT, EXPORT, FROM_IMAGE, BLEND }
+enum PaletteItem { EDIT, RAMP, IMPORT, EXPORT, FROM_IMAGE, BLEND, BACKGROUND }
 enum LayerItem { NEW, DUPLICATE, DELETE, RENAME, MOVE_UP, MOVE_DOWN, MERGE_DOWN, FLATTEN, REFERENCE, CONVERT_TEXT,
 	IMPORT_PICTURE }
 
@@ -1427,6 +1427,7 @@ func _build_palette_menu() -> void:
 	_menu_item(_palette_menu, "Edit Palette…", PaletteItem.EDIT, &"palette_edit", [], run_palette_item.bind(PaletteItem.EDIT))
 	_menu_item(_palette_menu, "Ramp Editor…", PaletteItem.RAMP, &"palette_ramp", [], run_palette_item.bind(PaletteItem.RAMP))
 	_menu_item(_palette_menu, "Palette Blend…", PaletteItem.BLEND, &"palette_blend", [], run_palette_item.bind(PaletteItem.BLEND))
+	_menu_item(_palette_menu, "Use Primary as Background", PaletteItem.BACKGROUND, &"primary_as_background", [], run_palette_item.bind(PaletteItem.BACKGROUND))
 	_palette_menu.add_separator()
 	_menu_item(_palette_menu, "Import Palette…", PaletteItem.IMPORT, &"palette_import", [], run_palette_item.bind(PaletteItem.IMPORT))
 	_menu_item(_palette_menu, "Export Palette…", PaletteItem.EXPORT, &"palette_export", [], run_palette_item.bind(PaletteItem.EXPORT))
@@ -1462,6 +1463,8 @@ func run_palette_item(item: PaletteItem) -> void:
 			_palette_image_dialog.popup_centered_ratio(0.6)
 		PaletteItem.BLEND:
 			_blend_dialog.popup_centered()
+		PaletteItem.BACKGROUND:
+			_report(_session.set_background(_session.document.primary_index))
 
 
 ## Makes the palette in a .pal, .gpl, .hex or .act file the active one. Returns

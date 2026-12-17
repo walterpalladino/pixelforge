@@ -11,6 +11,8 @@ var screen_id: StringName = &""
 var pixels: Image = null
 ## Null when the mode keeps nothing per cell.
 var cells: TargetCells = null
+## The document's background colour (an index), or -1 to leave the usual one.
+var background: int = -1
 
 
 static func failure(message: String) -> TargetImport:
@@ -43,6 +45,8 @@ func make_document(profile: TargetProfile, title: String) -> Document:
 	if not title.is_empty():
 		layer.name = title
 	layer.set_image(pixels)
+	if background >= 0:
+		document.background_index = background
 	document.set_target_cells(cells)
 	document.mark_saved("")
 	return document
