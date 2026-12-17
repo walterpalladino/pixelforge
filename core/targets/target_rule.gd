@@ -53,6 +53,24 @@ func refusal(shown: Callable, picture_size: Vector2i, background: int, pixel: Ve
 	return broken[0].message if not broken.is_empty() else ""
 
 
+## Auto-fix (M7-04): changes pixels of `picture` (the picture as exported, RG8;
+## clear pixels show `background`) so the places in `area` stop breaking the
+## rule. Written pixels are opaque. `colors` are the palette's colours, for
+## choosing the nearest allowed. Returns how many places it changed; the default
+## cannot fix and changes nothing.
+func fix(_picture: Image, _colors: PackedColorArray, _background: int, _area: Rect2i) -> int:
+	return 0
+
+
+## The index among `allowed` whose colour looks closest to entry `index`'s.
+static func nearest_allowed(index: int, allowed: PackedByteArray, colors: PackedColorArray) -> int:
+	var choices: PackedColorArray = PackedColorArray()
+	for entry: int in allowed:
+		choices.append(colors[entry] if entry < colors.size() else Color.BLACK)
+	var wanted: Color = colors[index] if index < colors.size() else Color.BLACK
+	return allowed[Oklab.nearest(wanted, choices)]
+
+
 ## The judge of one stroke's writes in strict mode. Rules that can count faster
 ## than refusal() for each pixel return their own (see RuleJudge).
 func judge(shown: Callable, picture_size: Vector2i, background: int) -> RuleJudge:

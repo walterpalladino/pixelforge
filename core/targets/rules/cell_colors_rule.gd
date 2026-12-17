@@ -45,6 +45,57 @@ func check(picture: Image, background: int, area: Rect2i) -> Array[TargetClash]:
 	return clashes
 
 
+## Each broken cell keeps the colours most of its pixels show (the background
+## too, when it is free) and the other pixels take the nearest kept colour. Ties
+## keep the lower index. Machines that override cell_problem() may need to
+## override this too.
+func fix(picture: Image, colors: PackedColorArray, background: int, area: Rect2i) -> int:
+	var data: PackedByteArray = picture.get_data()
+	var width: int = picture.get_width()
+	var fixed: int = 0
+	for clash: TargetClash in check(picture, background, area):
+		var place: Rect2i = clash.rect
+		var counts: PackedInt32Array = PackedInt32Array()
+		counts.resize(256)
+		for y: int in range(place.position.y, place.end.y):
+			for x: int in range(place.position.x, place.end.x):
+				counts[TargetRule.index_at(data, width, x, y, background)] += 1
+		var kept: PackedByteArray = kept_colors(counts, background)
+		var moved_to: PackedInt32Array = PackedInt32Array()
+		moved_to.resize(256)
+		moved_to.fill(-1)
+		for y: int in range(place.position.y, place.end.y):
+			for x: int in range(place.position.x, place.end.x):
+				var index: int = TargetRule.index_at(data, width, x, y, background)
+				if kept.has(index):
+					continue
+				if moved_to[index] < 0:
+					moved_to[index] = TargetRule.nearest_allowed(index, kept, colors)
+				var at: int = (y * width + x) * 2
+				data[at] = moved_to[index]
+				data[at + 1] = IndexImage.OPAQUE
+		fixed += 1
+	if fixed > 0:
+		picture.set_data(width, picture.get_height(), false, IndexImage.FORMAT, data)
+	return fixed
+
+
+## The colours a cell keeps, given how many of its pixels show each index: the
+## most used, as many as allowed, plus the background when it is free.
+func kept_colors(counts: PackedInt32Array, background: int) -> PackedByteArray:
+	var used: Array[int] = []
+	for index: int in counts.size():
+		if counts[index] > 0 and not (background_free and index == background):
+			used.append(index)
+	used.sort_custom(func(a: int, b: int) -> bool: return counts[a] > counts[b] or (counts[a] == counts[b] and a < b))
+	var kept: PackedByteArray = PackedByteArray()
+	for index: int in used.slice(0, max_colors):
+		kept.append(index)
+	if background_free:
+		kept.append(background)
+	return kept
+
+
 ## Keeps each cell's colours counted through the stroke (see CellJudge).
 func judge(shown: Callable, picture_size: Vector2i, background: int) -> RuleJudge:
 	return CellJudge.new(self, shown, picture_size, background)

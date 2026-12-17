@@ -5,6 +5,9 @@ extends RefCounted
 ## and the size and palettes (for the user, when the document opens or the target
 ## changes).
 
+## How many times auto-fix goes round the rules at most.
+const FIX_ROUNDS: int = 4
+
 
 ## The picture rules check: the visible pixel layers stacked bottom first, as
 ## stored (cycling off). RG8: index and coverage.
@@ -30,6 +33,27 @@ static func clashes(document: Document, mode: TargetMode, area: Rect2i = Rect2i(
 	for rule: TargetRule in mode.rules:
 		found.append_array(rule.check(picture, document.background_index, rule.places(checked, document.size)))
 	return found
+
+
+## Auto-fix (M7-04): the picture as exported (see picture_of()) with the places
+## around `area` (the whole picture when empty) fixed, rule by rule. Fixing for
+## one rule can break another (a cell may get an entry past the palette limit
+## back), so the rules go round again while they change anything, a few times
+## at most. Places a rule cannot fix are left.
+static func fixed_picture(document: Document, mode: TargetMode, area: Rect2i = Rect2i()) -> Image:
+	var picture: Image = picture_of(document)
+	var whole: Rect2i = Rect2i(Vector2i.ZERO, document.size)
+	var checked: Rect2i = whole if area.size == Vector2i.ZERO else area.intersection(whole)
+	if checked.size == Vector2i.ZERO:
+		return picture
+	var colors: PackedColorArray = document.get_palette().get_colors()
+	for _turn: int in FIX_ROUNDS:
+		var changed: int = 0
+		for rule: TargetRule in mode.rules:
+			changed += rule.fix(picture, colors, document.background_index, rule.places(checked, document.size))
+		if changed == 0:
+			break
+	return picture
 
 
 ## What about the document does not suit its target, for the user: an unknown

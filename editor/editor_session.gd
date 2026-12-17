@@ -231,6 +231,80 @@ func strict_guard(layer: Layer) -> StrictGuard:
 	return guard
 
 
+## Auto-fix (M7-04): fixes the places breaking the target, around the selection
+## if there is one, else everywhere. Rules decide how (a cell keeps the colours
+## most of its pixels show; the rest take the nearest kept colour). Each changed
+## pixel is written to the layer that shows it; pixels showing the background are
+## painted on the active layer (or the lowest shown one that can be painted).
+## One undo step. Returns what went wrong, such as clashes left on layers that
+## cannot be painted.
+func fix_clashes() -> String:
+	if _busy():
+		return PROBLEM_BUSY
+	var choice: TargetProfiles.Choice = target_choice()
+	if choice == null:
+		return "The document has no target PixelForge knows."
+	var whole: Rect2i = Rect2i(Vector2i.ZERO, _document.size)
+	var area: Rect2i = _selection.bounds() if _selection.has_selection() else whole
+	if TargetCheck.clashes(_document, choice.mode, area).is_empty():
+		return "Nothing to fix: no clashes."
+	var before: PackedByteArray = TargetCheck.picture_of(_document).get_data()
+	var after: PackedByteArray = TargetCheck.fixed_picture(_document, choice.mode, area).get_data()
+	var shown: Array[Layer] = []
+	for layer: Layer in _document.get_layers():
+		if layer.visible and layer.kind != Layer.Kind.REFERENCE:
+			shown.push_front(layer)
+	var base: Layer = _fix_base(shown)
+	var snapshots: Dictionary[Layer, Image] = {}
+	var dirty: Dictionary[Layer, Rect2i] = {}
+	var width: int = _document.size.x
+	var background: int = _document.background_index
+	for y: int in _document.size.y:
+		for x: int in width:
+			var index: int = TargetRule.index_at(after, width, x, y, background)
+			if index == TargetRule.index_at(before, width, x, y, background):
+				continue
+			var owner: Layer = base
+			for layer: Layer in shown:
+				if layer.is_opaque(x, y):
+					owner = layer
+					break
+			if owner == null or not owner.is_paintable():
+				continue
+			if not snapshots.has(owner):
+				snapshots[owner] = owner.get_image().duplicate() as Image
+			if owner.set_pixel(x, y, index):
+				var pixel: Rect2i = Rect2i(x, y, 1, 1)
+				dirty[owner] = dirty[owner].merge(pixel) if dirty.has(owner) else pixel
+	var parts: Array[Command] = []
+	for layer: Layer in dirty:
+		var command: PixelCommand = PixelCommand.since(layer, snapshots[layer], dirty[layer], "Fix Clashes")
+		if command != null:
+			parts.append(command)
+		layer.mark_changed(dirty[layer])
+	if parts.size() == 1:
+		_undo_stack.record(parts[0])
+	elif parts.size() > 1:
+		_undo_stack.record(CommandGroup.new(parts, "Fix Clashes"))
+	var left: int = TargetCheck.clashes(_document, choice.mode, area).size()
+	if left == 0:
+		return ""
+	return "%d %s could not be fixed: some pixels are on locked or text layers, or the target's rules cannot fix them." % [
+		left, "clash" if left == 1 else "clashes"]
+
+
+## The layer auto-fix paints pixels that show the background on: the active
+## layer if it shows and can be painted, else the lowest such layer. `shown` is
+## top first.
+func _fix_base(shown: Array[Layer]) -> Layer:
+	if shown.has(_active_layer) and _active_layer.is_paintable() and not _active_layer.alpha_lock:
+		return _active_layer
+	for at: int in range(shown.size() - 1, -1, -1):
+		if shown[at].is_paintable() and not shown[at].alpha_lock:
+			return shown[at]
+	return null
+
+
 ## Opens a .pforge file. Returns what went wrong, or an empty string; on failure
 ## the current document stays.
 func open(path: String) -> String:

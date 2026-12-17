@@ -17,6 +17,37 @@ func refusal(shown: Callable, _picture_size: Vector2i, _background: int, pixel: 
 	return "Uses entries past the first %d." % count if index >= count and old < count else ""
 
 
+## Moves entries past the limit to the nearest of the first `count` entries.
+func fix(picture: Image, colors: PackedColorArray, background: int, area: Rect2i) -> int:
+	var whole: Rect2i = places(area, picture.get_size())
+	var data: PackedByteArray = picture.get_data()
+	var width: int = picture.get_width()
+	var allowed: PackedByteArray = PackedByteArray()
+	for entry: int in count:
+		allowed.append(entry)
+	var moved_to: PackedInt32Array = PackedInt32Array()
+	moved_to.resize(256)
+	moved_to.fill(-1)
+	var rows: int = 0
+	for y: int in range(whole.position.y, whole.end.y):
+		var changed: bool = false
+		for x: int in range(whole.position.x, whole.end.x):
+			var index: int = TargetRule.index_at(data, width, x, y, background)
+			if index < count:
+				continue
+			if moved_to[index] < 0:
+				moved_to[index] = TargetRule.nearest_allowed(index, allowed, colors)
+			var at: int = (y * width + x) * 2
+			data[at] = moved_to[index]
+			data[at + 1] = IndexImage.OPAQUE
+			changed = true
+		if changed:
+			rows += 1
+	if rows > 0:
+		picture.set_data(width, picture.get_height(), false, IndexImage.FORMAT, data)
+	return rows
+
+
 func check(picture: Image, background: int, area: Rect2i) -> Array[TargetClash]:
 	var clashes: Array[TargetClash] = []
 	var whole: Rect2i = places(area, picture.get_size())
