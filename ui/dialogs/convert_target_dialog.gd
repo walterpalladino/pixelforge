@@ -5,7 +5,7 @@ extends ConfirmationDialog
 ## size and whether to flatten the layers, or to set the target only, leaving the
 ## pixels as they are (only when the size already matches).
 
-signal convert_requested(fit: TargetConvert.Fit, flatten: bool, dithering: ColorMapper.Dithering)
+signal convert_requested(fit: TargetConvert.Fit, flatten: bool, dithering: ColorMapper.Dithering, prepare: bool)
 signal target_only_requested
 
 const TARGET_ONLY: StringName = &"target_only"
@@ -17,6 +17,7 @@ var _layers_label: Label = Label.new()
 var _layers: OptionButton = OptionButton.new()
 var _layers_note: Label = Label.new()
 var _dithering: OptionButton = OptionButton.new()
+var _prepare: CheckBox = CheckBox.new()
 var _target_only: Button = null
 
 
@@ -49,6 +50,14 @@ func _init() -> void:
 		_dithering.add_item(ColorMapper.DITHERING_NAMES[at], at)
 	_dithering.tooltip_text = "Mix each cell's colours in a pattern to stand for the colours between them."
 	form.add_child(_dithering)
+	form.add_child(Control.new())
+	_prepare.name = "Prepare"
+	_prepare.text = "Prepare for dithering"
+	_prepare.button_pressed = true
+	_prepare.tooltip_text = "Before dithering: shrink the picture smoothly, contrast up %d %% and saturation up %d %%, so the few colours keep edges readable." \
+		% [roundi(PicturePrep.CONTRAST * 100.0), roundi(PicturePrep.SATURATION * 100.0)]
+	form.add_child(_prepare)
+	_dithering.item_selected.connect(func(_at: int) -> void: _update_prepare())
 	column.add_child(form)
 	_layers_note.name = "LayersNote"
 	_layers_note.text = "Kept layers show the same picture, but cells can break again when they are edited apart."
@@ -67,7 +76,8 @@ func _init() -> void:
 		if action == TARGET_ONLY:
 			hide()
 			target_only_requested.emit())
-	confirmed.connect(func() -> void: convert_requested.emit(get_fit(), get_flatten(), get_dithering()))
+	confirmed.connect(func() -> void: convert_requested.emit(get_fit(), get_flatten(), get_dithering(), get_prepare()))
+	_update_prepare()
 
 
 ## Shows the question for converting a `from` picture with `layer_count` layers
@@ -110,6 +120,20 @@ func get_dithering() -> ColorMapper.Dithering:
 
 func set_dithering(dithering: ColorMapper.Dithering) -> void:
 	_dithering.select(_dithering.get_item_index(dithering))
+	_update_prepare()
+
+
+## Whether the picture is prepared for dithering (only with dithering).
+func get_prepare() -> bool:
+	return _prepare.button_pressed and get_dithering() != ColorMapper.Dithering.NONE
+
+
+func set_prepare(prepare: bool) -> void:
+	_prepare.button_pressed = prepare
+
+
+func _update_prepare() -> void:
+	_prepare.disabled = get_dithering() == ColorMapper.Dithering.NONE
 
 
 func is_target_only_allowed() -> bool:

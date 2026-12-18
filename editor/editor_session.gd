@@ -251,10 +251,13 @@ func set_target(profile_id: StringName, mode_id: StringName, screen_id: StringNa
 ## keeps Reference layers); otherwise each converted pixel goes to the layer that
 ## shows it, pixels that do not show take the nearest colour, and pixels showing
 ## the background go to the lowest shown layer when they change. `dithering` lets
-## the target's few colours stand for more by mixing them. Returns what went wrong.
+## the target's few colours stand for more by mixing them; with it, `prepare`
+## readies the picture first (shrunk smoothly, contrast and saturation raised:
+## PicturePrep), and the palette is chosen for the picture so prepared. Returns
+## what went wrong.
 func convert_to_target(profile_id: StringName, mode_id: StringName, screen_id: StringName,
 		fit: TargetConvert.Fit, flatten: bool,
-		dithering: ColorMapper.Dithering = ColorMapper.Dithering.NONE) -> String:
+		dithering: ColorMapper.Dithering = ColorMapper.Dithering.NONE, prepare: bool = true) -> String:
 	if _busy():
 		return PROBLEM_BUSY
 	var profile: TargetProfile = TargetProfiles.find(profile_id)
@@ -275,7 +278,10 @@ func convert_to_target(profile_id: StringName, mode_id: StringName, screen_id: S
 	var old_colors: PackedColorArray = _document.get_palette().get_colors()
 	var background_color: Color = old_colors[_document.background_index] if _document.background_index < old_colors.size() else Color.BLACK
 	background_color.a = 1.0
-	var rgb: Image = TargetConvert.fitted(TargetConvert.shown_rgb(_document), size, fit, background_color)
+	var preparing: bool = prepare and dithering != ColorMapper.Dithering.NONE
+	var rgb: Image = TargetConvert.fitted(TargetConvert.shown_rgb(_document), size, fit, background_color, preparing)
+	if preparing:
+		rgb = PicturePrep.boosted(rgb)
 	var palette: Palette = mode.palette_for(rgb, _document.get_palette())
 	var new_colors: PackedColorArray = palette.get_colors()
 	var usable: int = mini(new_colors.size(), mode.colors)

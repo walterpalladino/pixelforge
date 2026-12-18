@@ -295,10 +295,14 @@ func test_choosing_a_target_offers_to_convert() -> void:
 	assert_object(dialog.find_child("Dithering", true, false)).is_not_null()
 	dialog.set_dithering(ColorMapper.Dithering.ORDERED)
 	var asked: Array[int] = []
-	dialog.convert_requested.connect(func(_fit: TargetConvert.Fit, _flatten: bool, dithering: ColorMapper.Dithering) -> void:
-		asked.append(dithering))
+	var prepared: Array[bool] = []
+	dialog.convert_requested.connect(func(_fit: TargetConvert.Fit, _flatten: bool, dithering: ColorMapper.Dithering,
+			prepare: bool) -> void:
+		asked.append(dithering)
+		prepared.append(prepare))
 	dialog.confirmed.emit()
 	assert_array(asked).is_equal([ColorMapper.Dithering.ORDERED])
+	assert_array(prepared).is_equal([true])
 	assert_int(session.clashes.count()).is_equal(0)
 	assert_that(session.document.size).is_equal(Vector2i(256, 192))
 	assert_str(TargetCheck.target_text(session.document)).is_equal("zx_spectrum / screen / screen")

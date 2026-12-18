@@ -5,6 +5,9 @@ extends RefCounted
 ## the screen's size (fitted()), and the target's mode turns the RGB into its own
 ## palette indices under its rules (TargetMode.convert()), so each cell can choose
 ## its colours from what the pixels really look like.
+## With dithering, the picture can first be prepared for it (EditorSession.
+## convert_to_target()'s `prepare`): shrunk smoothly to the screen, and its
+## contrast and saturation raised (PicturePrep).
 
 ## How a picture of another size is fitted to the screen.
 enum Fit {
@@ -43,16 +46,20 @@ static func shown_rgb(document: Document) -> Image:
 
 
 ## `picture` (any format) fitted to `size` as `fit` says; uncovered areas take
-## `fill`. Scaling copies the nearest pixel, as layers are scaled the same way.
-static func fitted(picture: Image, size: Vector2i, fit: Fit, fill: Color) -> Image:
+## `fill`. Scaling copies the nearest pixel, as layers are scaled the same way;
+## `smooth` (a full-colour picture prepared for dithering) shrinks it with a
+## smooth filter instead (PicturePrep.downscaled(), RGBA8).
+static func fitted(picture: Image, size: Vector2i, fit: Fit, fill: Color, smooth: bool = false) -> Image:
 	var scaled: Image = picture
 	var old_size: Vector2i = picture.get_size()
+	var target: Vector2i = old_size
 	if fit == Fit.STRETCH:
-		scaled = CanvasOps.scaled(picture, size)
+		target = size
 	elif fit == Fit.SCALE_TO_FIT:
 		var factor: float = minf(float(size.x) / old_size.x, float(size.y) / old_size.y)
-		var inside: Vector2i = Vector2i(roundi(old_size.x * factor), roundi(old_size.y * factor)).clamp(Vector2i.ONE, size)
-		scaled = CanvasOps.scaled(picture, inside)
+		target = Vector2i(roundi(old_size.x * factor), roundi(old_size.y * factor)).clamp(Vector2i.ONE, size)
+	if target != old_size:
+		scaled = PicturePrep.downscaled(picture, target) if smooth else CanvasOps.scaled(picture, target)
 	var result: Image = Image.create_empty(size.x, size.y, false, picture.get_format())
 	result.fill(fill)
 	var at: Vector2i = CanvasOps.placement(scaled.get_size(), size, Vector2i.ZERO)

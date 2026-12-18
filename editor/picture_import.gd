@@ -16,11 +16,17 @@ extends RefCounted
 ##   entries; then mapped the same way.
 ## Pixels under half opacity become transparent. read() without options takes
 ## GENERATE, 256 colours, nothing kept, no dithering.
+## Before either, source() scales the picture (Options.scale, smoothly when
+## shrinking) and, with dithering and Options.prepare, gets it ready for it
+## (PicturePrep: hard edges, contrast and saturation raised), so the palette is
+## chosen for, and the dithering works on, the picture as it will be.
 ##
 ## Canvases are 8 to 1280 pixels a side (Document.MAX_SIDE): bigger pictures are refused, smaller ones
 ## sit in the top-left corner of an 8 × 8 canvas.
 
 const OPAQUE_FROM: int = 128
+## The smallest Options.scale.
+const MIN_SCALE: float = 0.05
 
 
 enum Mode { MAP, GENERATE }
@@ -40,6 +46,14 @@ class Options:
 	var keep: int = 0
 	var dithering: ColorMapper.Dithering = ColorMapper.Dithering.NONE
 	var target: Target = Target.DOCUMENT
+	## The picture's size as imported, as a share of its own (0.05-1).
+	var scale: float = 1.0
+	## With dithering, prepare the picture for it (PicturePrep).
+	var prepare: bool = true
+
+	## Whether the picture is prepared (PicturePrep) before it is converted.
+	func prepares() -> bool:
+		return prepare and dithering != ColorMapper.Dithering.NONE
 
 
 ## A converted picture: indices and the palette they index.
@@ -186,9 +200,25 @@ static func from_contents(contents: PictureContents, title: String) -> Outcome:
 ## `bit_depth`.
 static func convert_picture(picture: Image, options: Options, palette: PackedColorArray,
 		bit_depth: int = Palette.DEFAULT_BIT_DEPTH) -> Conversion:
-	var rgba: Image = _rgba(picture)
+	var rgba: Image = source(picture, options)
 	var chosen: Conversion = choose_colors(rgba, options, palette, bit_depth)
 	return map_picture(rgba, chosen.picture.colors, options.dithering, chosen.warnings)
+
+
+## The picture as it is converted: at `options.scale` of its size (shrunk with a
+## smooth filter) and, when options.prepares(), ready for dithering
+## (PicturePrep.prepared()). RGBA8.
+static func source(picture: Image, options: Options) -> Image:
+	var size: Vector2i = size_of(picture.get_size(), options.scale)
+	if options.prepares():
+		return PicturePrep.prepared(picture, size)
+	return PicturePrep.downscaled(picture, size)
+
+
+## A picture's size at `scale` of `size` (at least 1 × 1).
+static func size_of(size: Vector2i, scale: float) -> Vector2i:
+	var factor: float = clampf(scale, MIN_SCALE, 1.0)
+	return Vector2i(maxi(1, roundi(size.x * factor)), maxi(1, roundi(size.y * factor)))
 
 
 ## The palette `options` give for a picture, as a conversion without pixels

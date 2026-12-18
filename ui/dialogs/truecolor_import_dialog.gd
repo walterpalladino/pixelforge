@@ -8,6 +8,11 @@ extends ConfirmationDialog
 ## mapped at a reduced size for the preview, and in full on OK (dithering a big
 ## picture takes seconds). Smaller pictures show exactly what OK places.
 ##
+## Scale shrinks the picture first (smoothly). With dithering, "Prepare for
+## dithering" (on to start with) hardens soft edges and raises contrast and
+## saturation first (PicturePrep); the palette is chosen for the picture as
+## prepared and scaled, and the Before preview shows it so.
+##
 ## A new layer can only add colours after the palette's own entries (so the
 ## other layers keep theirs): its "Generate" keeps the whole palette and fills
 ## the free entries, and is off when the palette is full or locked.
@@ -23,7 +28,11 @@ const PREVIEW_PIXELS: int = 320 * 256
 
 var _session: EditorSession = null
 var _picture: Image = null
-## `_picture`, or a reduced copy of it when it is big.
+## `_picture` scaled and prepared as the options say (PictureImport.source()).
+var _source: Image = null
+## The options `_source` was made for ("" before it is).
+var _source_key: String = ""
+## `_source`, or a reduced copy of it when it is big.
 var _shown: Image = null
 var _title: String = ""
 var _conversion: PictureImport.Conversion = null
@@ -31,6 +40,8 @@ var _mode: OptionButton = OptionButton.new()
 var _count: SpinBox = SpinBox.new()
 var _keep: SpinBox = SpinBox.new()
 var _dithering: OptionButton = OptionButton.new()
+var _scale: SpinBox = SpinBox.new()
+var _prepare: CheckBox = CheckBox.new()
 var _target: OptionButton = OptionButton.new()
 var _before: TextureRect = TextureRect.new()
 var _after: TextureRect = TextureRect.new()
@@ -70,6 +81,21 @@ func _init() -> void:
 	_add_row(form, "Colours", _count)
 	_add_row(form, "Keep first entries", _keep)
 	_add_row(form, "Dithering", _dithering)
+	_scale.name = "Scale"
+	_scale.min_value = PictureImport.MIN_SCALE * 100.0
+	_scale.max_value = 100.0
+	_scale.rounded = true
+	_scale.value = 100.0
+	_scale.suffix = "%"
+	_scale.tooltip_text = "Shrink the picture first, smoothly: dithering then works at the size it will be seen."
+	_add_row(form, "Scale", _scale)
+	_prepare.name = "Prepare"
+	_prepare.text = "Prepare for dithering"
+	_prepare.button_pressed = true
+	_prepare.tooltip_text = "Before dithering: hard edges instead of soft see-through ones, contrast up %d %% and saturation up %d %%, so the few colours keep edges readable." \
+		% [roundi(PicturePrep.CONTRAST * 100.0), roundi(PicturePrep.SATURATION * 100.0)]
+	form.add_child(Control.new())
+	form.add_child(_prepare)
 	var previews: VBoxContainer = VBoxContainer.new()
 	sides.add_child(previews)
 	for preview: TextureRect in [_before, _after]:
@@ -96,6 +122,8 @@ func _init() -> void:
 	_dithering.item_selected.connect(func(_at: int) -> void: _changed())
 	_count.value_changed.connect(func(_value: float) -> void: _changed())
 	_keep.value_changed.connect(func(_value: float) -> void: _changed())
+	_scale.value_changed.connect(func(_value: float) -> void: _changed())
+	_prepare.toggled.connect(func(_on: bool) -> void: _changed())
 
 
 func set_session(session: EditorSession) -> void:
@@ -107,14 +135,9 @@ func prepare(picture: Image, picture_title: String, target: PictureImport.Target
 	_picture = picture.duplicate() as Image
 	_picture.convert(Image.FORMAT_RGBA8)
 	_title = picture_title
-	_shown = _picture
-	var pixels: int = _picture.get_width() * _picture.get_height()
-	if pixels > PREVIEW_PIXELS:
-		var scale: float = sqrt(float(PREVIEW_PIXELS) / pixels)
-		_shown = _picture.duplicate() as Image
-		_shown.resize(maxi(1, roundi(_picture.get_width() * scale)), maxi(1, roundi(_picture.get_height() * scale)),
-			Image.INTERPOLATE_NEAREST)
-	_before.texture = ImageTexture.create_from_image(_shown)
+	_source_key = ""
+	_scale.set_value_no_signal(100.0)
+	_prepare.set_pressed_no_signal(true)
 	_target.select(target)
 	_mode.select(PictureImport.Mode.MAP if target == PictureImport.Target.LAYER else PictureImport.Mode.GENERATE)
 	_keep.set_value_no_signal(0)
@@ -128,6 +151,8 @@ func set_options(options: PictureImport.Options) -> void:
 	_count.set_value_no_signal(options.count)
 	_keep.set_value_no_signal(options.keep)
 	_dithering.select(options.dithering)
+	_scale.set_value_no_signal(options.scale * 100.0)
+	_prepare.set_pressed_no_signal(options.prepare)
 	refresh()
 
 
@@ -139,6 +164,8 @@ func get_options() -> PictureImport.Options:
 	options.count = roundi(_count.value)
 	options.keep = roundi(_keep.value)
 	options.dithering = _dithering.selected as ColorMapper.Dithering
+	options.scale = _scale.value / 100.0
+	options.prepare = _prepare.button_pressed
 	return options
 
 
@@ -152,7 +179,12 @@ func get_conversion() -> PictureImport.Conversion:
 
 
 func is_reduced() -> bool:
-	return _shown != _picture
+	return _shown != _source
+
+
+## The picture as it is converted: scaled, and prepared for dithering when it is.
+func get_source() -> Image:
+	return _source
 
 
 func is_generate_allowed() -> bool:
@@ -167,19 +199,22 @@ func refresh() -> void:
 	_apply_limits()
 	var palette: Palette = _session.document.get_palette()
 	var options: PictureImport.Options = get_options()
-	var chosen: PictureImport.Conversion = PictureImport.choose_colors(_picture, options, palette.get_colors(),
+	_update_source(options)
+	var chosen: PictureImport.Conversion = PictureImport.choose_colors(_source, options, palette.get_colors(),
 		palette.bit_depth)
 	_conversion = PictureImport.map_picture(_shown, chosen.picture.colors, options.dithering, chosen.warnings)
 	_after.texture = ImageTexture.create_from_image(_conversion.picture.to_rgba())
 	_swatches.colors = _conversion.picture.colors
 	var lines: PackedStringArray = PackedStringArray()
 	lines.append("%d × %d pixels, %d colours in the palette." \
-		% [_picture.get_width(), _picture.get_height(), _conversion.picture.colors.size()])
+		% [_source.get_width(), _source.get_height(), _conversion.picture.colors.size()])
+	if options.prepares():
+		lines.append("Prepared for dithering: hard edges, more contrast and saturation.")
 	if is_reduced():
 		lines.append("The preview is at a reduced size; the picture is converted in full on Import.")
 	if get_options().target == PictureImport.Target.LAYER:
 		var canvas: Vector2i = _session.document.size
-		if _picture.get_width() > canvas.x or _picture.get_height() > canvas.y:
+		if _source.get_width() > canvas.x or _source.get_height() > canvas.y:
 			lines.append("The picture is bigger than the canvas (%d × %d): its right and bottom edges are cut off." \
 				% [canvas.x, canvas.y])
 		if not is_generate_allowed():
@@ -196,7 +231,7 @@ func apply() -> String:
 		return "There is no picture to import."
 	var placed: PictureImport.Conversion = _conversion
 	if is_reduced():
-		placed = PictureImport.map_picture(_picture, _conversion.picture.colors, get_options().dithering,
+		placed = PictureImport.map_picture(_source, _conversion.picture.colors, get_options().dithering,
 			_conversion.warnings)
 	return _session.place_conversion(placed, get_options().target, _title)
 
@@ -206,6 +241,24 @@ func _changed() -> void:
 		_timer.start()
 	else:
 		refresh()
+
+
+## Makes `_source` (and the reduced `_shown`, and the Before preview) for
+## `options` when they changed what it is.
+func _update_source(options: PictureImport.Options) -> void:
+	var key: String = "%d/%s" % [roundi(options.scale * 100.0), options.prepares()]
+	if key == _source_key and _source != null:
+		return
+	_source_key = key
+	_source = PictureImport.source(_picture, options)
+	_shown = _source
+	var pixels: int = _source.get_width() * _source.get_height()
+	if pixels > PREVIEW_PIXELS:
+		var scale: float = sqrt(float(PREVIEW_PIXELS) / pixels)
+		_shown = _source.duplicate() as Image
+		_shown.resize(maxi(1, roundi(_source.get_width() * scale)), maxi(1, roundi(_source.get_height() * scale)),
+			Image.INTERPOLATE_NEAREST)
+	_before.texture = ImageTexture.create_from_image(_shown)
 
 
 ## Keeps the controls within what the target allows.
@@ -223,6 +276,7 @@ func _apply_limits() -> void:
 	_keep.set_value_no_signal(float(palette.size()) if layer else minf(_keep.value, palette.size()))
 	_count.min_value = maxf(Palette.MIN_SIZE, _keep.value + (1.0 if layer and generate else 0.0))
 	_count.set_value_no_signal(maxf(_count.value, _count.min_value))
+	_prepare.disabled = _dithering.selected == ColorMapper.Dithering.NONE
 
 
 static func _add_row(form: GridContainer, text: String, control: Control) -> void:

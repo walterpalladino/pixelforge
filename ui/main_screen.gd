@@ -870,9 +870,10 @@ func choose_target(profile_id: StringName, mode_id: StringName, screen_id: Strin
 
 
 ## Converts to the target the convert dialog was about.
-func _on_convert_requested(fit: TargetConvert.Fit, flatten: bool, dithering: ColorMapper.Dithering) -> void:
+func _on_convert_requested(fit: TargetConvert.Fit, flatten: bool, dithering: ColorMapper.Dithering,
+		prepare: bool) -> void:
 	_report(_session.convert_to_target(StringName(_converting[0]), StringName(_converting[1]),
-		StringName(_converting[2]), fit, flatten, dithering))
+		StringName(_converting[2]), fit, flatten, dithering, prepare))
 
 
 ## Sets the target the convert dialog was about without converting, and says what
