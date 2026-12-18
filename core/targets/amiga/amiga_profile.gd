@@ -15,9 +15,13 @@ extends TargetProfile
 ## hires halves them, interlace doubles them. New documents start from the
 ## DawnBringer palette of the mode's size, at 4 bits per channel.
 ##
+## Files (M7-18): Deluxe Paint ILBM (AmigaIlbmFormat) with the mode's CAMG
+## display mode; an ILBM whose CAMG and size name one of the modes opens as it
+## (target_of()).
+##
 ## Not here (yet): overscan sizes (they depend on the monitor and the Overscan
-## preferences, so there is no one size to offer), the ILBM format with CAMG
-## (M7-18), the bitplane view (M7-19) and HAM (M7-20).
+## preferences, so there is no one size to offer), the bitplane view (M7-19) and
+## HAM (M7-20).
 
 const ID: StringName = &"amiga_ocs"
 const PLATFORM: String = "Amiga"
@@ -43,21 +47,66 @@ func _init() -> void:
 	modes.append(make_mode(HIRES_LACED, "HiRes Interlaced", 640, 2, 4, BIT_DEPTH, &"db16"))
 	modes.append(ExtraHalfBriteMode.new(EHB, "Extra Half-Brite", 1))
 	modes.append(ExtraHalfBriteMode.new(EHB_LACED, "Extra Half-Brite Interlaced", 2))
+	exporters.append(AmigaIlbmFormat.new())
 
 
-## CAMG display mode bits.
+## CAMG display mode bits (graphics/modeid.h, graphics/view.h).
+const CAMG_LACE: int = 0x4
+const CAMG_SUPERHIRES: int = 0x20
 const CAMG_EHB: int = 0x80
+const CAMG_HAM: int = 0x800
+const CAMG_HIRES: int = 0x8000
+## Monitor IDs, in the bits CAMG_MONITOR selects.
+const CAMG_MONITOR: int = 0xFFFF1000
+const CAMG_PAL: int = 0x21000
+const CAMG_NTSC: int = 0x11000
+## Each mode's display mode bits, without the monitor.
+const CAMG_MODES: Dictionary[StringName, int] = {
+	&"lowres": 0x0, &"lowres_laced": 0x4,
+	&"hires": 0x8000, &"hires_laced": 0x8004,
+	&"ehb": 0x80, &"ehb_laced": 0x84,
+	&"superhires": 0x8020, &"superhires_laced": 0x8024,
+}
 
 
-## An ILBM's display mode (CAMG) and size: Extra Half-Brite pictures of 64
-## colours whose size is one of the EHB screens.
 func target_of(picture: IndexedPicture) -> PackedStringArray:
-	if picture.display_mode < 0 or picture.display_mode & CAMG_EHB == 0 or picture.colors.size() != 64:
+	return target_in(self, picture)
+
+
+## The CAMG display mode of a mode and screen: its bits with the PAL or NTSC
+## monitor ID ("HiRes Interlaced", PAL: 0x29004); -1 for a mode not in CAMG_MODES.
+static func camg_of(mode_id: StringName, screen_id: StringName) -> int:
+	if not CAMG_MODES.has(mode_id):
+		return -1
+	return CAMG_MODES[mode_id] | (CAMG_PAL if screen_id == PAL else CAMG_NTSC)
+
+
+## The mode a CAMG display mode names (by its bits: the monitor is left to the
+## size, as older files have none); empty for HAM.
+static func mode_of_camg(camg: int) -> StringName:
+	if camg & CAMG_HAM:
+		return &""
+	var bits: int = camg & (CAMG_LACE | CAMG_EHB)
+	if camg & CAMG_EHB == 0 and camg & CAMG_HIRES:
+		bits = camg & (CAMG_LACE | CAMG_HIRES | CAMG_SUPERHIRES)
+	for mode_id: StringName in CAMG_MODES:
+		if CAMG_MODES[mode_id] == bits:
+			return mode_id
+	return &""
+
+
+## The mode and screen of `profile` an ILBM was made for: its CAMG names one of
+## the profile's modes, its size is one of that mode's screens, and its pixels
+## use no entry past the mode's colours. Empty otherwise.
+static func target_in(profile: TargetProfile, picture: IndexedPicture) -> PackedStringArray:
+	if picture.display_mode < 0:
 		return PackedStringArray()
-	for mode_id: StringName in [EHB, EHB_LACED]:
-		for screen: TargetScreen in get_mode(mode_id).screens:
-			if screen.size == picture.size:
-				return PackedStringArray([mode_id, screen.id])
+	var mode: TargetMode = profile.get_mode(mode_of_camg(picture.display_mode))
+	if mode == null or picture.highest_index() >= mode.colors:
+		return PackedStringArray()
+	for screen: TargetScreen in mode.screens:
+		if screen.size == picture.size:
+			return PackedStringArray([mode.id, screen.id])
 	return PackedStringArray()
 
 

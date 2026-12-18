@@ -13,6 +13,9 @@ var name: String
 var extension: String
 ## The modes it writes; empty for every mode of the profile.
 var modes: Array[StringName] = []
+## Whether it stores colour cycling: the export then gives it the cycle ranges
+## (AttributePicture.ranges).
+var keeps_cycling: bool = false
 
 
 func _init(exporter_id: StringName, exporter_name: String, file_extension: String,
@@ -34,6 +37,12 @@ func filter() -> String:
 
 ## Why `shown` cannot be written in this format, for the user; empty when it can.
 func problems(_shown: AttributePicture, _mode: TargetMode) -> PackedStringArray:
+	return PackedStringArray()
+
+
+## What the file will not keep, for the user (Deluxe Paint has no Smooth
+## cycling); the export goes ahead.
+func warnings(_shown: AttributePicture, _mode: TargetMode) -> PackedStringArray:
 	return PackedStringArray()
 
 

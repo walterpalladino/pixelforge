@@ -751,11 +751,23 @@ func export_target(path: String) -> String:
 	for candidate: TargetExporter in formats:
 		if path.get_extension().to_lower() == candidate.extension:
 			format = candidate
-	var mode: TargetMode = target_choice().mode
+	var choice: TargetProfiles.Choice = target_choice()
+	var mode: TargetMode = choice.mode
 	var shown: AttributePicture = AttributePicture.of(_document, mode)
+	shown.screen_id = choice.screen.id
+	if format.keeps_cycling:
+		# One set of ranges for the whole picture, as PictureExport's ILBM.
+		var cycles: PictureExport.IlbmCycling = PictureExport.ilbm_cycling(_document)
+		if cycles.problems.is_empty():
+			shown.ranges = cycles.ranges
+		else:
+			for problem: String in cycles.problems:
+				_export_warnings.append(problem + " The cycle ranges were left out.")
+		shown.blended = PictureExport.blends(_document)
 	var problems: PackedStringArray = format.problems(shown, mode)
 	if not problems.is_empty():
 		return "\n".join(problems)
+	_export_warnings.append_array(format.warnings(shown, mode))
 	return PictureFile.save_bytes(format.write(shown, mode), path)
 
 

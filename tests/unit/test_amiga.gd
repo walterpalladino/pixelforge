@@ -38,7 +38,7 @@ func test_the_amiga_is_built_in() -> void:
 	for mode: TargetMode in profile.modes:
 		ids.append(String(mode.id))
 	assert_array(ids).contains_exactly(["lowres", "lowres_laced", "hires", "hires_laced", "ehb", "ehb_laced"])
-	assert_array(profile.exporters).is_empty()
+	assert_str(String(profile.exporters[0].id)).is_equal("amiga_ilbm")
 
 
 func test_every_mode_has_its_pal_and_ntsc_screens() -> void:

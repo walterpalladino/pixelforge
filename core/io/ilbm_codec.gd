@@ -12,7 +12,10 @@ extends RefCounted
 ##
 ## Writing: ILBM with as many planes as the palette needs, ByteRun1, a mask plane
 ## when pixels are transparent (so no colour is spent on it), the colour map at
-## its real length, one `CRNG` per range, and the pixel aspect.
+## its real length, one `CRNG` per range, and the pixel aspect. WriteOptions
+## (M7-18, an Amiga screen mode) fix the planes, the colour map's length and
+## depth (4 bits per channel, stored as 0xNN), the `CAMG` display mode and
+## whether a mask plane may be written.
 
 const MAX_SIDE: int = 16384
 const MAX_PLANES: int = 8
@@ -34,6 +37,23 @@ const CRNG_REVERSE: int = 2
 const MAX_RANGES: int = 8
 
 const CUT_SHORT: String = "The picture is cut short."
+
+
+## How to write for a machine's screen mode instead of for the palette.
+class WriteOptions:
+	extends RefCounted
+	## Bitplanes to write (1-8); 0 for as many as the colours need.
+	var planes: int = 0
+	## Colour map entries to write (padded with black); -1 for the palette's.
+	var colors: int = -1
+	## Store each channel at 4 bits (the value n as 0xnn, which every reader takes
+	## as it is), without the header's 8-bit flag.
+	var four_bit: bool = false
+	## The `CAMG` display mode to write; -1 for none.
+	var display_mode: int = -1
+	## Whether transparent pixels may have a mask plane; otherwise they are
+	## written as their index.
+	var mask: bool = true
 
 
 static func is_iff(bytes: PackedByteArray) -> bool:
@@ -127,25 +147,38 @@ static func read(bytes: PackedByteArray) -> PictureContents:
 	return contents
 
 
-static func write(picture: IndexedPicture) -> PackedByteArray:
+static func write(picture: IndexedPicture, options: WriteOptions = null) -> PackedByteArray:
+	if options == null:
+		options = WriteOptions.new()
 	var size: Vector2i = picture.size
 	var count: int = maxi(picture.colors.size(), picture.highest_index() + 1)
 	var planes: int = 1
 	while 1 << planes < count:
 		planes += 1
-	var has_mask: bool = picture.has_transparency()
+	if options.planes > 0:
+		planes = options.planes
+	var has_mask: bool = options.mask and picture.has_transparency()
 	var aspect: Vector2i = aspect_ratio(picture.pixel_aspect)
 	var body: ByteWriter = ByteWriter.new(true)
 
 	var header: ByteWriter = ByteWriter.new(true)
 	header.u16(size.x).u16(size.y).u16(0).u16(0)
-	header.u8(planes).u8(MASK_PLANE if has_mask else 0).u8(BYTE_RUN).u8(CMAP_OK)
+	header.u8(planes).u8(MASK_PLANE if has_mask else 0).u8(BYTE_RUN).u8(0 if options.four_bit else CMAP_OK)
 	header.u16(0).u8(aspect.x).u8(aspect.y).u16(size.x).u16(size.y)
 	IffForm.add_chunk(body, "BMHD", header.bytes)
 	var cmap: PackedByteArray = PackedByteArray()
-	for color: Color in picture.colors:
-		cmap.append_array([color.r8, color.g8, color.b8])
+	var entries: int = picture.colors.size() if options.colors < 0 else options.colors
+	for index: int in entries:
+		var color: Color = picture.colors[index] if index < picture.colors.size() else Color.BLACK
+		if options.four_bit:
+			cmap.append_array([roundi(color.r * 15.0) * 17, roundi(color.g * 15.0) * 17, roundi(color.b * 15.0) * 17])
+		else:
+			cmap.append_array([color.r8, color.g8, color.b8])
 	IffForm.add_chunk(body, "CMAP", cmap)
+	if options.display_mode >= 0:
+		var camg: ByteWriter = ByteWriter.new(true)
+		camg.u32(options.display_mode)
+		IffForm.add_chunk(body, "CAMG", camg.bytes)
 	for cycle: CycleRange in picture.ranges.slice(0, MAX_RANGES):
 		var crng: ByteWriter = ByteWriter.new(true)
 		var flags: int = (CRNG_ACTIVE if cycle.active else 0) \

@@ -11,6 +11,13 @@ extends RefCounted
 var background: int
 var colors: PackedColorArray
 var cells: TargetCells
+## For formats that keep more than the pixels (M7-18: Amiga ILBM), filled by the
+## export: the screen the document is for, the cycle ranges to store (empty when
+## the layers' cycling cannot be stored) and whether palette blending changes
+## the colours over time.
+var screen_id: StringName = &""
+var ranges: Array[CycleRange] = []
+var blended: bool = false
 var size: Vector2i:
 	get:
 		return _size
