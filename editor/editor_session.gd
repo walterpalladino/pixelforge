@@ -279,7 +279,10 @@ func convert_to_target(profile_id: StringName, mode_id: StringName, screen_id: S
 	var background_color: Color = old_colors[_document.background_index] if _document.background_index < old_colors.size() else Color.BLACK
 	background_color.a = 1.0
 	var preparing: bool = prepare and dithering != ColorMapper.Dithering.NONE
-	var rgb: Image = TargetConvert.fitted(TargetConvert.shown_rgb(_document), size, fit, background_color, preparing)
+	# A picture of the screen's size is taken as the screen's pixels already.
+	var from_aspect: float = screen.pixel_aspect if _document.size == size else _document.pixel_aspect
+	var rgb: Image = TargetConvert.fitted(TargetConvert.shown_rgb(_document), size, fit, background_color, preparing,
+		from_aspect, screen.pixel_aspect)
 	if preparing:
 		rgb = PicturePrep.boosted(rgb)
 	var palette: Palette = mode.palette_for(rgb, _document.get_palette())
@@ -292,7 +295,8 @@ func convert_to_target(profile_id: StringName, mode_id: StringName, screen_id: S
 	var clear: Color = IndexImage.encode(0, IndexImage.TRANSPARENT)
 	var pictures: Array[Image] = []
 	for layer: Layer in layers:
-		var picture: Image = TargetConvert.fitted(layer.get_image(), size, fit, clear)
+		var picture: Image = TargetConvert.fitted(layer.get_image(), size, fit, clear, false, from_aspect,
+			screen.pixel_aspect)
 		pictures.append(picture if layer.kind == Layer.Kind.REFERENCE else PaletteOps.remapped(picture, table))
 	if not flatten:
 		var data: Array[PackedByteArray] = []

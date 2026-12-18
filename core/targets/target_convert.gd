@@ -49,15 +49,24 @@ static func shown_rgb(document: Document) -> Image:
 ## `fill`. Scaling copies the nearest pixel, as layers are scaled the same way;
 ## `smooth` (a full-colour picture prepared for dithering) shrinks it with a
 ## smooth filter instead (PicturePrep.downscaled(), RGBA8).
-static func fitted(picture: Image, size: Vector2i, fit: Fit, fill: Color, smooth: bool = false) -> Image:
+## Fitting keeps the picture's shape as it is seen: `from_aspect` is the
+## picture's pixel aspect (width over height), `to_aspect` the screen's. A photo
+## of square pixels fitted to the C64's multicolour screen (pixels 1.87 wide)
+## takes about half as many pixels across, so it shows at its own proportions.
+## CROP keeps the pixels' seen size, so it rescales across when the aspects
+## differ; STRETCH fills the screen whatever the shape.
+static func fitted(picture: Image, size: Vector2i, fit: Fit, fill: Color, smooth: bool = false,
+		from_aspect: float = 1.0, to_aspect: float = 1.0) -> Image:
 	var scaled: Image = picture
 	var old_size: Vector2i = picture.get_size()
-	var target: Vector2i = old_size
+	# The picture's size in the screen's pixels at its seen size.
+	var across: float = old_size.x * from_aspect / to_aspect
+	var target: Vector2i = Vector2i(maxi(1, roundi(across)), old_size.y)
 	if fit == Fit.STRETCH:
 		target = size
 	elif fit == Fit.SCALE_TO_FIT:
-		var factor: float = minf(float(size.x) / old_size.x, float(size.y) / old_size.y)
-		target = Vector2i(roundi(old_size.x * factor), roundi(old_size.y * factor)).clamp(Vector2i.ONE, size)
+		var factor: float = minf(float(size.x) / across, float(size.y) / old_size.y)
+		target = Vector2i(roundi(across * factor), roundi(old_size.y * factor)).clamp(Vector2i.ONE, size)
 	if target != old_size:
 		scaled = PicturePrep.downscaled(picture, target) if smooth else CanvasOps.scaled(picture, target)
 	var result: Image = Image.create_empty(size.x, size.y, false, picture.get_format())

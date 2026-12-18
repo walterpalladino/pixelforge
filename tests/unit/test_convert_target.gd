@@ -85,6 +85,51 @@ func test_pictures_are_fitted_to_the_screen() -> void:
 	assert_int(IndexImage.get_index(wide, 4, 0)).is_equal(3)
 
 
+
+func test_fitting_keeps_the_seen_shape_when_pixels_differ() -> void:
+	# A 4:3 photo (square pixels) to the C64's multicolour screen, pixels 1.87
+	# wide: 143 of them across (143 × 1.87 / 200 is 4:3), not 160 × 120.
+	var photo: Image = Image.create_empty(640, 480, false, Image.FORMAT_RGBA8)
+	photo.fill(Color.RED)
+	var fitted: Image = TargetConvert.fitted(photo, Vector2i(160, 200), TargetConvert.Fit.SCALE_TO_FIT, Color.BLACK,
+		false, 1.0, 1.87)
+	var red_columns: int = 0
+	for x: int in 160:
+		if fitted.get_pixel(x, 100) == Color.RED:
+			red_columns += 1
+	assert_int(red_columns).is_between(142, 144)
+	assert_object(fitted.get_pixel(80, 0)).is_equal(Color.RED)
+	assert_object(fitted.get_pixel(80, 199)).is_equal(Color.RED)
+	assert_object(fitted.get_pixel(2, 100)).is_equal(Color.BLACK)
+	# Cropping keeps the seen size: 640 square pixels are 342 C64 ones, cut to 160.
+	var cropped: Image = TargetConvert.fitted(photo, Vector2i(160, 200), TargetConvert.Fit.CROP, Color.BLACK,
+		false, 1.0, 1.87)
+	assert_object(cropped.get_pixel(0, 100)).is_equal(Color.RED)
+	assert_object(cropped.get_pixel(159, 100)).is_equal(Color.RED)
+	# Equal aspects: as before.
+	assert_object(TargetConvert.fitted(photo, Vector2i(160, 200), TargetConvert.Fit.SCALE_TO_FIT, Color.BLACK,
+		false, 1.87, 1.87).get_pixel(80, 20)).is_equal(Color.BLACK)
+
+
+func test_a_photo_converts_to_c64_multicolour_at_its_own_proportions() -> void:
+	var session: EditorSession = EditorSession.new(Document.create(Vector2i(640, 480),
+		Palette.new(PackedColorArray([Color.BLACK, Color.WHITE]), "BW")))
+	session.get_active_layer().get_image().fill(IndexImage.encode(1, IndexImage.OPAQUE))
+	session.get_active_layer().mark_changed(Rect2i(0, 0, 640, 480))
+	assert_str(session.convert_to_target(C64Profile.ID, &"multicolor", &"screen", TargetConvert.Fit.SCALE_TO_FIT,
+		true)).is_empty()
+	var document: Document = session.document
+	assert_object(document.size).is_equal(Vector2i(160, 200))
+	assert_float(document.pixel_aspect).is_equal_approx(1.87, 0.001)
+	var colors: PackedColorArray = document.get_palette().get_colors()
+	var light_columns: int = 0
+	for x: int in 160:
+		if colors[session.get_active_layer().get_index(x, 100)].v > 0.9:
+			light_columns += 1
+	# Seen at 1.87: about 268 × 200, 4:3 as the photo.
+	assert_int(light_columns).is_between(141, 145)
+
+
 # Spectrum ---------------------------------------------------------------------------
 
 func test_a_cell_takes_its_exact_colours() -> void:
