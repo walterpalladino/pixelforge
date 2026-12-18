@@ -1785,9 +1785,47 @@ func preview_palette_color(index: int, color: Color) -> String:
 		return PROBLEM_LOCKED
 	if index < 0 or index >= palette.size():
 		return "There is no entry %d." % index
+	var problem: String = _derived_problem(index, index)
+	if not problem.is_empty():
+		return problem
 	if _palette_edit_before.is_empty():
 		_palette_edit_before = palette.get_colors()
 	palette.set_color(index, color)
+	var made: PackedColorArray = with_derived(palette.get_colors())
+	if made != palette.get_colors():
+		palette.set_colors(made)
+	return ""
+
+
+## The entry the target's machine makes entry `index` from (M7-17: Extra
+## Half-Brite shows entry 8 at half brightness as 40), or -1: entries made from
+## others cannot be edited and follow their sources.
+func derived_source(index: int) -> int:
+	var choice: TargetProfiles.Choice = target_choice()
+	if choice == null or index < 0 or index >= _document.get_palette().size():
+		return -1
+	return choice.mode.derived_from(index)
+
+
+## `colors` with the entries the target makes from others made again (same size).
+func with_derived(colors: PackedColorArray) -> PackedColorArray:
+	var choice: TargetProfiles.Choice = target_choice()
+	if choice == null or choice.mode.fixed_palette != null:
+		return colors
+	var made: PackedColorArray = choice.mode.derive(colors.slice(0, choice.mode.colors))
+	var result: PackedColorArray = colors.duplicate()
+	for at: int in mini(made.size(), result.size()):
+		result[at] = made[at]
+	return result
+
+
+## Why entries `first` to `last` cannot be edited, when the target makes one of
+## them from another; empty otherwise.
+func _derived_problem(first: int, last: int) -> String:
+	for index: int in range(mini(first, last), maxi(first, last) + 1):
+		var source: int = derived_source(index)
+		if source >= 0:
+			return "Entry %d is made from entry %d by the machine: change entry %d instead." % [index, source, source]
 	return ""
 
 
@@ -1823,7 +1861,12 @@ func swap_palette_entries(a: int, b: int, remap: bool) -> String:
 ## Sorts entries `first` to `last`; pixels follow their colours.
 func sort_palette(first: int, last: int, key: PaletteOps.SortKey) -> String:
 	var colors: PackedColorArray = _document.get_palette().get_colors()
-	return _reorder_palette(PaletteOps.sorted(colors, first, last, key), true,
+	# Entries the target makes from others are left out: they follow their sources.
+	var low: int = mini(first, last)
+	var high: int = maxi(first, last)
+	while high > low and derived_source(high) >= 0:
+		high -= 1
+	return _reorder_palette(PaletteOps.sorted(colors, low, high, key), true,
 		"Sort by Hue" if key == PaletteOps.SortKey.HUE else "Sort by Luminance")
 
 
@@ -1833,6 +1876,8 @@ func spread_palette_gradient(first: int, last: int, in_oklab: bool) -> String:
 	var problem: String = _palette_problem()
 	if problem.is_empty() and absi(last - first) < 2:
 		problem = "A gradient needs at least one entry between its two ends."
+	if problem.is_empty():
+		problem = _derived_problem(first, last)
 	if not problem.is_empty():
 		return problem
 	var spread: PackedColorArray = _snapped(PaletteOps.gradient(palette.get_colors(), first, last, in_oklab))
@@ -1847,6 +1892,8 @@ func write_ramp(first: int, colors: PackedColorArray) -> String:
 	if problem.is_empty() and (first < 0 or first + colors.size() > palette.size()):
 		problem = "The ramp needs entries %d to %d, but the palette ends at %d." % [first,
 			first + colors.size() - 1, palette.size() - 1]
+	if problem.is_empty():
+		problem = _derived_problem(first, first + colors.size() - 1)
 	if not problem.is_empty():
 		return problem
 	var written: PackedColorArray = palette.get_colors()
@@ -1914,7 +1961,7 @@ func set_palette_bit_depth(bits: int, snap_existing: bool) -> String:
 	var palette: Palette = _document.get_palette()
 	var problem: String = _palette_problem()
 	if problem.is_empty() and not Palette.BIT_DEPTHS.has(bits):
-		problem = "Bit depth must be 3, 4, 6 or 8."
+		problem = "Bit depth must be 2, 3, 4, 6 or 8."
 	if not problem.is_empty():
 		return problem
 	var colors: PackedColorArray = palette.get_colors()
@@ -2266,6 +2313,11 @@ func _reorder_palette(order: PackedInt32Array, remap: bool, what: String) -> Str
 		return problem
 	if order == PaletteOps.identity(order.size()):
 		return ""
+	var choice: TargetProfiles.Choice = target_choice()
+	if choice != null:
+		order = choice.mode.follow_order(order)
+		if order.is_empty():
+			return "Entries the machine makes from others follow their sources: move those instead."
 	var command: PaletteCommand = PaletteCommand.new(_document,
 		PaletteOps.reordered(_document.get_palette().get_colors(), order), what)
 	if remap:
@@ -2274,7 +2326,10 @@ func _reorder_palette(order: PackedInt32Array, remap: bool, what: String) -> Str
 	return _push_palette(command)
 
 
+## Pushes a palette change, with the entries the target makes from others made
+## from the new colours (M7-17).
 func _push_palette(command: PaletteCommand) -> String:
+	command.set_colors_after(with_derived(command.colors_after()))
 	if command.changes_anything():
 		_undo_stack.push(command)
 	return ""

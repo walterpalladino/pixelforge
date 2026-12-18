@@ -184,6 +184,9 @@ func _sync() -> void:
 	_entry_label.text = "Entry %d  #%s" % [_grid.selected, color.to_html(false)]
 	if _grid.range_end >= 0:
 		_entry_label.text += "   Range %d–%d" % [span.x, span.y]
+	var source: int = _session.derived_source(_grid.selected)
+	if source >= 0:
+		_entry_label.text += "   Made from entry %d" % source
 	_size.set_value_no_signal(palette.size())
 	_bit_depth.select(Palette.BIT_DEPTHS.find(palette.bit_depth))
 	_locked.set_pressed_no_signal(palette.locked)
@@ -208,7 +211,7 @@ func _on_picker_changed(color: Color) -> void:
 	_previewing = true
 	_show(_session.preview_palette_color(_grid.selected, color))
 	_previewing = false
-	if _document.get_palette().locked:
+	if _document.get_palette().locked or _session.derived_source(_grid.selected) >= 0:
 		_picker.color = _document.get_palette().get_color(_grid.selected)
 
 

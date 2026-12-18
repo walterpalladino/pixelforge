@@ -87,6 +87,21 @@ static func from_target(read: TargetImport, profile: TargetProfile, title: Strin
 	return outcome
 
 
+## The target a picture read from a common format was made for (TargetProfile.
+## target_of(): an Extra Half-Brite ILBM), or null.
+static func target_of(picture: IndexedPicture) -> TargetProfiles.Choice:
+	for profile: TargetProfile in TargetProfiles.all():
+		var ids: PackedStringArray = profile.target_of(picture)
+		if ids.size() == 2:
+			var choice: TargetProfiles.Choice = TargetProfiles.Choice.new()
+			choice.profile = profile
+			choice.mode = profile.get_mode(StringName(ids[0]))
+			choice.screen = choice.mode.get_screen(StringName(ids[1])) if choice.mode != null else null
+			if choice.screen != null:
+				return choice
+	return null
+
+
 ## The import dialog's filters: every picture format, and the machines' own
 ## formats that can be read.
 static func import_filters() -> PackedStringArray:
@@ -136,10 +151,18 @@ static func from_contents(contents: PictureContents, title: String) -> Outcome:
 		needed = maxi(needed, frame.highest_index() + 1)
 	while colors.size() < needed:
 		colors.append(Color.BLACK)
-	var document: Document = Document.new(canvas, Palette.new(colors, title))
+	var palette: Palette = Palette.new(colors, title)
+	var target: TargetProfiles.Choice = target_of(frames[0]) if frames.size() == 1 and contents.truecolor == null else null
+	if target != null:
+		# The machine's own palette rules (M7-17: Extra Half-Brite's halves at 4 bits).
+		palette = target.mode.fitted_palette(palette)
+	var document: Document = Document.new(canvas, palette)
 	for cycle: CycleRange in frames[0].ranges.slice(0, CycleRangeSet.MAX_RANGES):
 		document.cycle_ranges.add(cycle)
 	document.pixel_aspect = clampf(frames[0].pixel_aspect, Document.MIN_PIXEL_ASPECT, Document.MAX_PIXEL_ASPECT)
+	if target != null:
+		document.pixel_aspect = target.screen.pixel_aspect
+		document.set_target(target.profile.id, target.mode.id, target.screen.id)
 	var layers: Array[Layer] = []
 	for at: int in frames.size():
 		var layer_name: String = title if frames.size() == 1 else "Frame %d" % (at + 1)

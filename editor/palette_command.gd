@@ -88,6 +88,17 @@ func set_indices(after: Vector3i) -> void:
 	_indices_after = after
 
 
+## The colours the palette gets.
+func colors_after() -> PackedColorArray:
+	return _after
+
+
+## Changes the colours the palette gets (EditorSession makes the target's derived
+## entries, M7-17).
+func set_colors_after(colors: PackedColorArray) -> void:
+	_after = colors
+
+
 func set_bit_depth(bits: int) -> void:
 	_bits_after = bits
 

@@ -63,7 +63,8 @@ static func read(bytes: PackedByteArray) -> PictureContents:
 	var y_aspect: int = header.u8()
 	var mode: int = 0
 	var camg: IffForm.Chunk = form.find("CAMG")
-	if camg != null and camg.size() >= 4:
+	var has_mode: bool = camg != null and camg.size() >= 4
+	if has_mode:
 		mode = camg.reader().u32()
 	if mode & HAM:
 		return PictureContents.failure("HAM pictures are not supported: save the picture with 256 colours or fewer.")
@@ -119,6 +120,8 @@ static func read(bytes: PackedByteArray) -> PictureContents:
 	if x_aspect > 0 and y_aspect > 0:
 		picture.pixel_aspect = float(x_aspect) / y_aspect
 	picture.ranges = _read_ranges(form, contents)
+	if has_mode:
+		picture.display_mode = mode
 	contents.frames.append(picture)
 	contents.frame_count = 1
 	return contents

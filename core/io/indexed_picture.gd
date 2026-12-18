@@ -20,6 +20,9 @@ var ranges: Array[CycleRange] = []
 var pixel_aspect: float = 1.0
 ## How long the frame shows, in hundredths of a second (GIF).
 var delay: int = 0
+## The Amiga display mode an ILBM names (its CAMG chunk), or -1 when it names
+## none; target profiles read it (M7-17: Extra Half-Brite opens as that mode).
+var display_mode: int = -1
 
 
 static func create(picture_size: Vector2i, palette: PackedColorArray) -> IndexedPicture:
@@ -115,4 +118,5 @@ func clone() -> IndexedPicture:
 	copy.ranges = ranges.duplicate()
 	copy.pixel_aspect = pixel_aspect
 	copy.delay = delay
+	copy.display_mode = display_mode
 	return copy

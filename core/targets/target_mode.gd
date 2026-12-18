@@ -76,8 +76,9 @@ func starting_palette() -> Palette:
 func palette_for(rgb: Image, palette: Palette) -> Palette:
 	if fixed_palette != null or palette.size() <= colors:
 		return fitted_palette(palette)
+	# Only the entries the machine does not make from others are chosen.
 	var chosen: Palette = palette.clone()
-	chosen.set_colors(Quantizer.palette_for(rgb, colors))
+	chosen.set_colors(Quantizer.palette_for(rgb, free_colors()))
 	return fitted_palette(chosen)
 
 
@@ -122,8 +123,43 @@ func palette_problems(palette: Palette) -> PackedStringArray:
 	return problems
 
 
+## The entry the machine makes entry `index` from (Extra Half-Brite: 40 from 8),
+## or -1 when `index` is free. Modes overriding derive() override this too.
+func derived_from(_index: int) -> int:
+	return -1
+
+
+## How many of the `colors` entries are free (not made from others).
+func free_colors() -> int:
+	var count: int = 0
+	for index: int in colors:
+		if derived_from(index) < 0:
+			count += 1
+	return count
+
+
+## `order` (PaletteOps: order[new] = old) with the entries made from others
+## following their sources (if entry 3 moves to 7, 35 moves to 39). Empty when
+## `order` moves a made entry itself, or a free one onto a made one's place.
+func follow_order(order: PackedInt32Array) -> PackedInt32Array:
+	var made_of: Dictionary[int, int] = {}
+	for at: int in order.size():
+		var source: int = derived_from(at)
+		if source >= 0:
+			made_of[source] = at
+		if (source >= 0 or derived_from(order[at]) >= 0) and order[at] != at:
+			return PackedInt32Array()
+	var followed: PackedInt32Array = order.duplicate()
+	for at: int in order.size():
+		var source: int = derived_from(at)
+		if source >= 0 and source < order.size() and made_of.has(order[source]):
+			followed[at] = made_of[order[source]]
+	return followed
+
+
 ## The colours with the entries the machine makes from others set. `colors_in`
-## holds at most `colors` entries. The default makes none. Work at the mode's
+## holds at most `colors` entries; a mode may add the entries it makes (Extra
+## Half-Brite makes 32-63 even from 32 colours). The default makes none. Work at the mode's
 ## bit depth, as the hardware does (Extra Half-Brite halves the 4-bit value):
 ## the palette rounds every colour to that depth afterwards.
 func derive(colors_in: PackedColorArray) -> PackedColorArray:

@@ -58,6 +58,13 @@ func describe_mode(mode: TargetMode, screen: TargetScreen) -> String:
 	return text
 
 
+## The mode and screen ids of this machine a picture read from a common format
+## was made for (an ILBM's display mode, IndexedPicture.display_mode), or empty.
+## The picture's size and colours are as read. The default knows none.
+func target_of(_picture: IndexedPicture) -> PackedStringArray:
+	return PackedStringArray()
+
+
 ## A new document for a mode and screen: the screen's size and pixel shape, the
 ## mode's starting palette and one empty layer, marked as made for the target.
 ## Null for an unknown mode or screen.
