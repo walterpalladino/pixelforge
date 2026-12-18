@@ -626,6 +626,9 @@ Aspects are for a 4:3 display, (4 / width) ÷ (3 / height), as the existing pres
     - Formats that keep no cycling now warn "<format> keeps no colour cycling: the file has the active palette." (EditorSession.export_target, for every profile) when the document has cycle ranges.
     - tests/unit/test_vga_files.gd: 13 tests.
 - [ ] **M7-26** Round-trip check: exports opened in Deluxe Paint IIe / Deluxe Paint Animation under DOSBox, cycling included, and a raw dump shown by a small DOS viewer; written up with M7-14's procedure.
+    - Automated part done (2026-12-18): `tools/check_vga_dosbox.gd` (in tools/run_emulator_checks.sh with DOSBOX_BIN). Raw dumps and .pal of every mode shown by VGAVIEW.COM (tools/vga_view.s, assembled with mingw-w64's GNU as: mode set, tweaked registers per Abrash, DAC load, plane-by-plane copy) under DOSBox 0.74-3-3 (vgaonly, OpenGL output) and compared pixel for pixel: all 10 cases match (13h bands/scene/pattern, Mode X, 320×400, 360×480, 12h). VGA_DAMAGE=1 fails by exactly entry 1's pixels. docs/EMULATOR_CHECKS.md has the write-up and findings (surface output swaps channels on macOS 27; OpenGL capture needs no P3→sRGB conversion; DOSBox shows red/blue at 5 bits).
+    - Findings for the Deluxe Paint part: the Deluxe Paint II v1.0 disk (1988) saves planar ILBM (256 colours as 8 planes, 8-bit CMAP), most likely cannot read PBM (that came with IIe), and ignores a picture on the command line; PixelForge reads all 24 of its sample LBMs. Deluxe Paint Animation (PBM, 320×200) needs its interactive installer. So the LBM/PCX/cycling check in Deluxe Paint is left by hand (procedure in the doc).
+    - Open: opening the exports in Deluxe Paint by hand; whether to write planar ILBM for the PC (what Deluxe Paint II saves) and open a planar ILBM without CAMG of a VGA mode's size and colours in that mode.
 
 ---
 

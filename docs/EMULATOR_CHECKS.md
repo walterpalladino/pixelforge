@@ -8,7 +8,9 @@ PixelForge's target exports (Retro targets in the manual) are tested byte by byt
 - [ZX Spectrum (automated, ZEsarUX)](#zx-spectrum-automated-zesarux)
 - [ZX Spectrum by eye](#zx-spectrum-by-eye)
 - [Amiga (automated, Amiberry)](#amiga-automated-amiberry)
-- [Adding a machine](#adding-a-machine) (VGA M7-26)
+- [PC VGA (automated, DOSBox)](#pc-vga-automated-dosbox)
+- [PC VGA in Deluxe Paint (by hand)](#pc-vga-in-deluxe-paint-by-hand)
+- [Adding a machine](#adding-a-machine)
 - [Results](#results)
 
 ## Running the checks
@@ -20,6 +22,7 @@ What you need:
   - **C64:** [VICE](https://vice-emu.sourceforge.io/) 3.x with `x64sc` (`VICE_BIN`). On macOS, use the `bin/x64sc` launcher of the VICE folder, not the `.app`.
   - **ZX Spectrum:** [ZEsarUX](https://github.com/chernandezba/zesarux) (`ZESARUX_BIN`). On macOS, use the binary inside the app: `zesarux.app/Contents/MacOS/zesarux`.
   - **Amiga:** [Amiberry](https://amiberry.com/) (`AMIBERRY_BIN`), with Kickstart 3.1 and the Workbench 3.1 disks. See [the Amiga check](#amiga-automated-amiberry) for what else it needs.
+  - **PC VGA:** [DOSBox](https://www.dosbox.com/) 0.74 (`DOSBOX_BIN`), with Homebrew's `mingw-w64`. See [the VGA check](#pc-vga-automated-dosbox).
 
 ```sh
 GODOT_BIN=/path/to/Godot \
@@ -30,9 +33,9 @@ tools/run_emulator_checks.sh
 
 Both together take about a minute and a half. A VICE window may appear briefly (minimized) for each C64 case; ZEsarUX runs without one.
 
-Set `CHECK_OUT=/some/folder` to keep the files somewhere easy to find. Otherwise they go to the project's `user://` folder, under `c64_vice_check`, `zx_zesarux_check` and `amiga_amiberry_check`.
+Set `CHECK_OUT=/some/folder` to keep the files somewhere easy to find. Otherwise they go to the project's `user://` folder, under `c64_vice_check`, `zx_zesarux_check`, `amiga_amiberry_check` and `vga_dosbox_check`.
 
-Each check is stopped if it runs past its time limit, reported as TIMED OUT. The limits are 300 s for the C64, 120 s for the Spectrum and 1200 s for the Amiga. `CHECK_TIMEOUT` (seconds) changes them all.
+Each check is stopped if it runs past its time limit, reported as TIMED OUT. The limits are 300 s for the C64, 120 s for the Spectrum, 1200 s for the Amiga and 600 s for the PC. `CHECK_TIMEOUT` (seconds) changes them all.
 
 The exit code is 0 when every case matches, 1 when one does not, and 2 when Godot or no emulator is given. Neither emulator's own settings are used or changed: VICE runs with `-default` and a configuration file of its own, ZEsarUX with `--noconfigfile`.
 
@@ -226,9 +229,106 @@ tools/run_emulator_checks.sh
 
 **Not covered:** colour cycling ranges (CRNG) are kept in the files, but MultiView doesn't cycle them.
 
+## PC VGA (automated, DOSBox)
+
+### What it does
+
+`tools/check_vga_dosbox.gd` exports a **raw screen dump** and its **.pal** (File > Export for Target, PC VGA) for every VGA mode. An emulated PC shows each one and the check compares it pixel by pixel.
+
+The program that shows them is `VGAVIEW.COM`, built by the check from `tools/vga_view.s`, about 400 bytes. It does what the dump's layout says a program does:
+- sets the mode: 13h and 12h through the BIOS, the tweaked modes through the VGA's registers, as in Abrash's *Graphics Programming Black Book*;
+- writes the 768 bytes of the .pal to the DAC;
+- copies the dump into video memory: in one go for 13h, a plane at a time through the sequencer's map mask for the others.
+
+No PixelForge code runs in DOS. DOSBox runs as a plain VGA card (`machine=vgaonly`).
+
+| Case | Mode | Picture |
+| --- | --- | --- |
+| 13h_bands | 13h | pure red, green, blue and grey bands, each with all 64 DAC levels; prints what each level shows as |
+| 13h_scene | 13h | a scene in the BIOS's default palette |
+| 13h_pattern | 13h | every entry in every column and line, in a palette of 256 distinct colours |
+| mode_x_scene, mode_x_pattern | Mode X, 320×240 | scene, pattern |
+| tweaked_400_pattern | 320×400 | pattern |
+| tweaked_360_scene, tweaked_360_pattern | 360×480 | scene, pattern |
+| 12h_scene, 12h_pattern | 12h, 640×480 × 16 | scene in the EGA colours, pattern; the 16 colours sit in the DAC registers the BIOS points them at |
+
+For each case it:
+1. Exports the dump and .pal and copies them to the DOS drive (a folder) as `CASE.RAW` and `CASE.PAL`.
+2. Starts DOSBox with a configuration of its own: no scaler, no aspect correction, OpenGL output, and `VGAVIEW <mode>` in the autoexec. DOSBox's own settings are not read or changed.
+3. Captures DOSBox's window with `screencapture` (found by process with `tools/amiga_window.swift`) at 4 s, then every few seconds up to 16 s, until a capture matches.
+4. Removes the title bar. The picture fills the window, so the scale (whole capture pixels per VGA pixel) is the window's size over the mode's. It then compares the centre of every VGA pixel with the export's colour, within 24 per channel. Pixels under the window's rounded bottom corners (32 capture pixels) are not compared, and are counted in the result.
+
+DOSBox settings that matter, all set by the check:
+- **`output=opengl`:** the `surface` output on recent macOS draws each colour as (green, red, 0), so every colour is wrong. The pure colour bands showed it.
+- **No colour conversion of the capture:** OpenGL output is not colour-managed, so the capture holds the DAC's colours as they are. Converting from Display P3 to sRGB, as the Amiga check does, moves saturated colours.
+- **What DOSBox shows:** each 6-bit value shifted left 2, with red and blue at 5 bits (white is F8 FC F8). So in DOSBox's window, red and blue levels 2k and 2k + 1 can't be told apart; the tolerance covers it.
+
+### Running it
+
+What it needs:
+- **DOSBox** (`DOSBOX_BIN`): the binary inside the app, `dosbox.app/Contents/MacOS/DOSBox`. Tested with 0.74-3-3, the x86-64 build, under Rosetta.
+- **mingw-w64** (`brew install mingw-w64`): its i686 assembler and objcopy build the viewer. No DOS toolchain is needed.
+- **swiftc** from Xcode's command line tools, and **the Screen Recording permission**, as for the Amiga. Nothing is typed or clicked.
+
+```sh
+GODOT_BIN=/path/to/Godot \
+DOSBOX_BIN=/path/to/dosbox.app/Contents/MacOS/DOSBox \
+tools/run_emulator_checks.sh
+```
+
+- **Time and windows:** the ten cases take about two and a half minutes, each with a DOSBox window open for about 15 s. Leave it on screen.
+- **Choosing cases:** `VGA_CASES=12h_scene,mode_x_pattern` runs only those.
+- **Files kept:** the output folder keeps, for each case:
+  - the `.raw`, `.pal` and `.conf`;
+  - `<case>_dosbox.png`, the capture compared;
+  - `<case>_diff.png` when it fails.
+  - The `drive` folder is the DOS drive, with `VGAVIEW.COM`: put any dump there as `CASE.RAW` and `CASE.PAL` and run `VGAVIEW 1` (or `x`, `4`, `6`, `2`) in DOSBox to see it yourself.
+
+### Checking the check
+
+`VGA_DAMAGE=1` changes entry 1's red in the .pal the PC reads by 32 of 63 levels. In 12h that is DAC register 1, which the BIOS points entry 1 at. This was done when the check was written, and every case failed by exactly the pixels using entry 1:
+
+| Case | Pixels that failed |
+| --- | --- |
+| 13h_pattern | 245 |
+| mode_x_pattern | 293 |
+| tweaked_360_pattern | 668 |
+| 12h_pattern | 19,168 (the 19,200 that use entry 1, less those under the window's corners) |
+
+### What it proves and what it does not
+
+**It proves:**
+- **The dump layout** of every mode is what a DOS program copying it into video memory needs:
+  - 13h linear;
+  - Mode X, 320×400 and 360×480 unchained, a plane per x mod 4;
+  - 12h as four bitplanes.
+- **The .pal** loads into the DAC as it is, 12h included.
+- **The colours** come out as PixelForge's 6-bit palette.
+- **The tweaked modes' sizes** are right on an emulated VGA: 320×240, 320×400 and 360×480 each fill the screen.
+
+**It does not prove:**
+- **Anything about LBM or PCX files.** They are left to [Deluxe Paint by hand](#pc-vga-in-deluxe-paint-by-hand), and to the unit tests' byte checks.
+- **Real hardware timing.** DOSBox's VGA is an emulation, so a real monitor's sync for the tweaked modes isn't checked.
+
+## PC VGA in Deluxe Paint (by hand)
+
+Two Deluxe Paint versions for DOS were looked at (the disk images are not in the repository):
+- **Deluxe Paint II v1.0** (1988, one 720K disk).
+  - **It runs in DOSBox straight from the disk's files.** `dp f` starts it in MCGA 320×200 × 256 with no menu, and `dp k` in VGA 640×480 × 16.
+  - **It saves planar ILBM.** Its 24 sample pictures and brushes are planar ILBM, including the 256-colour ones (8 planes). Their colour maps are full 8-bit values (white 255), not 6-bit × 4. PixelForge reads all 24: 2 to 256 colours, the cycle ranges, aspect 5:6.
+  - **It most likely cannot open PBM.** The one-byte-per-pixel PBM that PixelForge writes for the 256-colour modes came with Deluxe Paint IIe (1989), so it is not the program for checking PixelForge's LBM.
+  - **It ignores a picture named on the command line.** Loading one needs its File menu and the mouse, so it can't be automated without input control of the Mac.
+- **Deluxe Paint Animation** (1990, four 360K disks). It works in 320×200 × 256 and reads and writes PBM, so it is the program for PixelForge's LBM, cycling included. Its files are packed in `.EA` archives that its `INSTALL.EXE` unpacks; installing needs the keyboard.
+
+By hand, in DOSBox:
+1. Mount a folder holding the exports (`mount c /path`) and the program.
+2. Install Deluxe Paint Animation once, or start Deluxe Paint II with `dp f`.
+3. Load the 13h `.lbm` with File > Load Picture.
+4. Compare it with PixelForge: the pixels, the palette, and the cycling (Tab). Record the result below.
+
 ## Adding a machine
 
-The VGA check (M7-26) follows the same steps:
+The checks above follow the same steps:
 
 1. **Cases:**
    - a converted many-coloured scene;
@@ -236,7 +336,7 @@ The VGA check (M7-26) follows the same steps:
    - one case per file format.
 2. **Show them:**
    - preferably in the machine's own paint program (Deluxe Paint);
-   - or in a minimal viewer under an emulator (WinUAE / FS-UAE, DOSBox).
+   - or in a minimal viewer under an emulator (MultiView on the Amiga, VGAVIEW in DOSBox).
    - Automate it when the emulator can run from the command line and save a screenshot (VICE: `-limitcycles` and `-exitscreenshot`; DOSBox: a batch file and its screenshot key, or a capture of the window).
 3. **Compare:** pixel by pixel with PixelForge's picture as exported, each screenshot pixel taken as the nearest palette colour. Report the first difference and leave a picture of the differences.
 4. **Check the check:** damage the file on purpose and see the case fail.
@@ -249,3 +349,4 @@ The VGA check (M7-26) follows the same steps:
 | 2026-12-17 | C64 (Koala, Art Studio, SpritePad, multicolour and hires sprites) | VICE 3.7.1 x64sc (arm64, GTK3, macOS), pepto-pal | All 6 cases match pixel for pixel; borders right; all 16 colours identical to PixelForge's "C64 (Pepto)". Damaged files fail where expected. Not yet checked in the original programs. |
 | 2026-12-17 | ZX Spectrum (.scr: scene, pattern with BRIGHT, both blacks, FLASH) | ZEsarUX 12.1 (macOS), 48K | Both cases match pixel for pixel. ZEsarUX draws normal colours at C0 where PixelForge's "ZX Spectrum" palette has D7 (bright ones agree); each still matches its own entry. Damaged files fail by exactly the damaged pixels. FLASH timing not yet checked by eye. |
 | 2026-12-18 | Amiga OCS and ECS (ILBM: LowRes, HiRes, Interlaced, Extra Half-Brite, HAM, Super-HiRes; PAL and NTSC) | Amiberry 5.6.1 (arm64, macOS), A500 OCS and A500+ ECS, Kickstart 3.1, Workbench 3.1 MultiView | All 10 cases match pixel for pixel (1,889,280 pixels). Damaged colour maps fail by exactly the damaged pixels (Extra Half-Brite also by the half-bright copies the chips make). Not opened in Deluxe Paint: driving it needs input control of the Mac, and Deluxe Paint III has no HAM or Super-HiRes. |
+| 2026-12-18 | PC VGA (raw dumps and .pal: 13h, Mode X, 320×400, 360×480, 12h) | DOSBox 0.74-3-3 (x86-64 under Rosetta, macOS), machine=vgaonly, OpenGL output; VGAVIEW.COM | All 10 cases match pixel for pixel: 1,431,168 of 1,433,600 compared, the 2,432 under the window's rounded corners left out. Pure colour bands: every channel's 64 levels as v × 4 (red and blue at 5 bits in DOSBox's window). Damaged palettes fail by exactly the pixels of entry 1. LBM and PCX not yet opened in Deluxe Paint. |

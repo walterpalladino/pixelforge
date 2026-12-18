@@ -7,9 +7,11 @@
 #   AMIBERRY_BIN Amiberry's binary (Amiga)     .../Amiberry.app/Contents/MacOS/Amiberry
 #                with AMIGA_KICKSTART (Kickstart 3.1), AMIGA_WORKBENCH and
 #                AMIGA_STORAGE (the Workbench 3.1 Workbench and Storage disks)
+#   DOSBOX_BIN   DOSBox's binary (PC VGA)      .../dosbox.app/Contents/MacOS/DOSBox
+#                (needs Homebrew's mingw-w64 to build the DOS viewer)
 # A VICE window may open briefly (minimized) for each C64 case; ZEsarUX runs
-# without one; Amiberry opens a window for each Amiga case (it is captured, so
-# leave it on screen).
+# without one; Amiberry and DOSBox open a window for each case (it is captured,
+# so leave it on screen).
 # Each check is stopped if it runs past its time limit (CHECK_TIMEOUT seconds
 # changes them all).
 # Usage: GODOT_BIN=/path/to/godot VICE_BIN=... ZESARUX_BIN=... tools/run_emulator_checks.sh
@@ -28,8 +30,9 @@ checks=()
 if [[ -n "${VICE_BIN:-}" ]]; then checks+=(check_c64_vice); fi
 if [[ -n "${ZESARUX_BIN:-}" ]]; then checks+=(check_zx_zesarux); fi
 if [[ -n "${AMIBERRY_BIN:-}" ]]; then checks+=(check_amiga_amiberry); fi
+if [[ -n "${DOSBOX_BIN:-}" ]]; then checks+=(check_vga_dosbox); fi
 if [[ ${#checks[@]} -eq 0 ]]; then
-	echo "Set VICE_BIN (C64), ZESARUX_BIN (ZX Spectrum) and/or AMIBERRY_BIN (Amiga)." >&2
+	echo "Set VICE_BIN (C64), ZESARUX_BIN (ZX Spectrum), AMIBERRY_BIN (Amiga) and/or DOSBOX_BIN (PC VGA)." >&2
 	exit 2
 fi
 
@@ -39,6 +42,7 @@ limit_of() {
 		check_c64_vice) echo "${CHECK_TIMEOUT:-300}" ;;
 		check_zx_zesarux) echo "${CHECK_TIMEOUT:-120}" ;;
 		check_amiga_amiberry) echo "${CHECK_TIMEOUT:-1200}" ;;   # ten cases, ~30 s each
+		check_vga_dosbox) echo "${CHECK_TIMEOUT:-600}" ;;   # ten cases, ~15 s each
 	esac
 }
 

@@ -1,0 +1,497 @@
+extends SceneTree
+## M7-26: PixelForge's raw VGA screen dumps (VgaRawFormat, with their .pal)
+## shown by an emulated PC (DOSBox) and compared pixel for pixel with what
+## PixelForge shows. See docs/EMULATOR_CHECKS.md.
+##
+## DOSBox (machine=vgaonly, an emulated VGA card) runs VGAVIEW.COM, a small DOS
+## program built here from tools/vga_view.s: it sets the case's mode (13h, the
+## tweaked modes through the VGA's registers, or 12h), writes the .pal to the DAC
+## and copies the dump into video memory plane by plane, as VgaRawFormat says a
+## program does. Nothing of PixelForge runs in the emulator. DOSBox has no
+## screenshot command a program can give, so the check captures its window
+## (macOS `screencapture`, which needs the Screen Recording permission) and finds
+## the picture under the title bar; each VGA pixel is sampled at its centre and
+## compared with the export's colour.
+##
+##   DOSBOX_BIN=.../dosbox.app/Contents/MacOS/DOSBox \
+##   "$GODOT_BIN" --headless --path . --script res://tools/check_vga_dosbox.gd
+##
+## Needs DOSBox 0.74 (other versions should do: the options are the classic
+## ones), mingw-w64's i686 assembler and objcopy (Homebrew `mingw-w64`, for the
+## viewer) and swiftc (Xcode's command line tools, for the window finder).
+## Optional: CHECK_OUT=/folder (default user://vga_dosbox_check), VGA_CASES
+## (comma-separated case names), VGA_DAMAGE=1 (changes entry 1's red in each
+## .pal the PC reads: the pixels using entry 1 must then fail). Exits 0 when every
+## case matches, 1 when one does not, 2 when something needed is missing.
+
+## Seconds after starting DOSBox at which the window is captured, until a
+## capture matches; the last one is reported.
+const ATTEMPTS: PackedInt32Array = [4, 7, 11, 16]
+## Capture pixels this close to the window's bottom corners (rounded by macOS)
+## are not compared: the picture reaches the window's edges.
+const CORNER: int = 32
+## Largest difference per channel (0-255) still taken as the same colour.
+const TOLERANCE: int = 24
+## The window's title bar is between these heights (points).
+const TITLE_MIN: int = 12
+const TITLE_MAX: int = 64
+## VGAVIEW's letter for each mode.
+const LETTERS: Dictionary[StringName, String] = {
+	VgaProfile.MODE_13H: "1", VgaProfile.MODE_X: "x", VgaProfile.TWEAKED_400: "4",
+	VgaProfile.TWEAKED_360: "6", VgaProfile.MODE_12H: "2",
+}
+## _at() for a pixel under a rounded corner.
+const HIDDEN: int = -2
+const ASSEMBLER: String = "i686-w64-mingw32-as"
+const OBJCOPY: String = "i686-w64-mingw32-objcopy"
+
+
+class Case:
+	extends RefCounted
+	var name: String
+	var mode_id: StringName
+	var pattern: bool
+
+	func _init(case_name: String, mode: StringName, is_pattern: bool) -> void:
+		name = case_name
+		mode_id = mode
+		pattern = is_pattern
+
+
+## Where the picture was found in a capture, and how it compared.
+class Found:
+	extends RefCounted
+	var origin: Vector2i = Vector2i.ZERO
+	var scale: Vector2i = Vector2i.ONE
+	var wrong: int = -1
+	var first_wrong: String = ""
+	## Pixels under the window's rounded corners, not compared.
+	var hidden: int = 0
+
+
+var _dosbox: String = ""
+var _out: String = ""
+var _drive: String = ""
+var _window_tool: String = ""
+## Colours seen (as 0xRRGGBB) for colours expected, for the report.
+var _colour_errors: Dictionary[int, int] = {}
+
+
+func _initialize() -> void:
+	_run.call_deferred()
+
+
+func _cases() -> Array[Case]:
+	var all: Array[Case] = [
+		Case.new("13h_bands", VgaProfile.MODE_13H, false),
+		Case.new("13h_scene", VgaProfile.MODE_13H, false),
+		Case.new("13h_pattern", VgaProfile.MODE_13H, true),
+		Case.new("mode_x_scene", VgaProfile.MODE_X, false),
+		Case.new("mode_x_pattern", VgaProfile.MODE_X, true),
+		Case.new("tweaked_400_pattern", VgaProfile.TWEAKED_400, true),
+		Case.new("tweaked_360_scene", VgaProfile.TWEAKED_360, false),
+		Case.new("tweaked_360_pattern", VgaProfile.TWEAKED_360, true),
+		Case.new("12h_scene", VgaProfile.MODE_12H, false),
+		Case.new("12h_pattern", VgaProfile.MODE_12H, true),
+	]
+	var wanted: String = OS.get_environment("VGA_CASES")
+	if wanted.is_empty():
+		return all
+	var chosen: Array[Case] = []
+	for case: Case in all:
+		if case.name in wanted.split(","):
+			chosen.append(case)
+	return chosen
+
+
+func _run() -> void:
+	_dosbox = OS.get_environment("DOSBOX_BIN")
+	if _dosbox.is_empty() or not FileAccess.file_exists(_dosbox):
+		printerr("Set DOSBOX_BIN to DOSBox's executable. Missing: '%s'" % _dosbox)
+		quit(2)
+		return
+	var out: String = OS.get_environment("CHECK_OUT")
+	_out = ProjectSettings.globalize_path(out if not out.is_empty() else "user://vga_dosbox_check")
+	DirAccess.make_dir_recursive_absolute(_out)
+	AppSettings.folder = _out.path_join("settings")
+	DirAccess.make_dir_recursive_absolute(AppSettings.folder)
+	var problem: String = _prepare()
+	if not problem.is_empty():
+		printerr(problem)
+		quit(2)
+		return
+	print("DOSBox: ", _dosbox)
+	print("Files: ", _out)
+	var failed: int = 0
+	for case: Case in _cases():
+		var result: String = _check(case)
+		if not result.begins_with("ok"):
+			failed += 1
+		print("%-22s %s" % [case.name, result])
+	if not _colour_errors.is_empty():
+		print("Colours shown differently (expected -> seen):")
+		for expected: int in _colour_errors:
+			print("  #%06X -> #%06X" % [expected, _colour_errors[expected]])
+	print("All cases match." if failed == 0 else "%d cases do not match." % failed)
+	quit(1 if failed > 0 else 0)
+
+
+# Setting up ------------------------------------------------------------------------------
+
+## The DOS drive (a folder), the viewer assembled into it, the window finder.
+func _prepare() -> String:
+	_drive = _out.path_join("drive")
+	DirAccess.make_dir_recursive_absolute(_drive)
+	var output: Array = []
+	var source: String = ProjectSettings.globalize_path("res://tools/vga_view.s")
+	var object: String = _out.path_join("vga_view.o")
+	if OS.execute(ASSEMBLER, PackedStringArray(["-o", object, source]), output, true) != 0:
+		return "%s could not assemble the viewer (Homebrew: brew install mingw-w64): %s" % [ASSEMBLER, str(output)]
+	if OS.execute(OBJCOPY, PackedStringArray(["-O", "binary", "-j", ".text", object, _drive.path_join("VGAVIEW.COM")]),
+			output, true) != 0:
+		return "%s could not make VGAVIEW.COM: %s" % [OBJCOPY, str(output)]
+	_window_tool = _out.path_join("emulator_window")
+	if not FileAccess.file_exists(_window_tool):
+		var finder: String = ProjectSettings.globalize_path("res://tools/amiga_window.swift")
+		if OS.execute("swiftc", PackedStringArray(["-O", "-o", _window_tool, finder]), output, true) != 0:
+			return "swiftc could not build the window finder: %s" % str(output)
+	return ""
+
+
+## DOSBox's settings for one case: a plain VGA card, the window at the mode's own
+## size with no scaler or aspect correction, VGAVIEW started at once.
+func _config(case: Case) -> String:
+	var lines: PackedStringArray = [
+		"[sdl]", "fullscreen=false", "output=opengl", "windowresolution=original", "autolock=false",
+		"[render]", "aspect=false", "scaler=none", "frameskip=0",
+		"[dosbox]", "machine=vgaonly",
+		"[cpu]", "cycles=max",
+		"[mixer]", "nosound=true",
+		"[speaker]", "pcspeaker=false",
+		"[autoexec]", "mount c \"%s\"" % _drive, "c:", "VGAVIEW %s" % LETTERS[case.mode_id],
+	]
+	var path: String = _out.path_join(case.name + ".conf")
+	var file: FileAccess = FileAccess.open(path, FileAccess.WRITE)
+	file.store_string("\n".join(lines) + "\n")
+	file.close()
+	return path
+
+
+# One case ------------------------------------------------------------------------------
+
+func _check(case: Case) -> String:
+	var session: EditorSession = _document_for(case)
+	if session == null:
+		return "ERROR: could not make the document"
+	var mode: TargetMode = session.target_choice().mode
+	if not TargetCheck.clashes(session.document, mode).is_empty():
+		return "ERROR: the document has clashes"
+	var file_path: String = _out.path_join(case.name + ".raw")
+	var problem: String = session.export_target(file_path)
+	if not problem.is_empty():
+		return "ERROR: export: " + problem
+	DirAccess.copy_absolute(file_path, _drive.path_join("CASE.RAW"))
+	DirAccess.copy_absolute(file_path.get_basename() + ".pal", _drive.path_join("CASE.PAL"))
+	var shown: AttributePicture = AttributePicture.of(session.document, mode)
+	if not OS.get_environment("VGA_DAMAGE").is_empty():
+		print("%-22s damaged: entry 1's red changed, %d pixels use entry 1" % [case.name, _uses(shown, 1)])
+		_damage(_drive.path_join("CASE.PAL"), mode)
+	var colors: PackedColorArray = VgaProfile.picture_of(shown, mode).colors
+	var expected: PackedColorArray = PackedColorArray()
+	expected.resize(shown.size.x * shown.size.y)
+	for y: int in shown.size.y:
+		for x: int in shown.size.x:
+			expected[y * shown.size.x + x] = colors[shown.index_at(x, y)]
+	return _show_and_compare(case, shown.size, expected)
+
+
+## Starts DOSBox on the case, captures its window at each attempt until the
+## picture matches, and stops it.
+func _show_and_compare(case: Case, size: Vector2i, expected: PackedColorArray) -> String:
+	var process: int = OS.create_process(_dosbox, PackedStringArray(["-conf", _config(case), "-noconsole"]))
+	if process <= 0:
+		return "ERROR: DOSBox did not start"
+	var started: int = Time.get_ticks_msec()
+	var found: Found = null
+	var shot_path: String = _out.path_join(case.name + "_dosbox.png")
+	for attempt: int in ATTEMPTS:
+		var wait: int = attempt * 1000 - (Time.get_ticks_msec() - started)
+		if wait > 0:
+			OS.delay_msec(wait)
+		if not OS.is_process_running(process):
+			return "ERROR: DOSBox stopped (VGAVIEW could not read the files?)"
+		var shot: Image = _capture(process, shot_path, size)
+		if shot == null:
+			continue
+		found = _compare(shot, size, expected, null)
+		if found != null and found.wrong == 0:
+			break
+	OS.kill(process)
+	if found == null:
+		return "ERROR: no picture found in DOSBox's window (%s)" % shot_path
+	if case.name.ends_with("_bands"):
+		var bands_shot: Image = Image.load_from_file(shot_path)
+		bands_shot.convert(Image.FORMAT_RGB8)
+		_report_bands(bands_shot, found, size)
+	if found.wrong == 0:
+		return "ok: %d pixels match, %d under the window's corners not compared (%d×%d capture pixels each)" % [
+			size.x * size.y - found.hidden, found.hidden, found.scale.x, found.scale.y]
+	var shot_again: Image = Image.load_from_file(shot_path)
+	shot_again.convert(Image.FORMAT_RGB8)
+	var diff: Image = Image.create_empty(size.x, size.y, false, Image.FORMAT_RGB8)
+	_compare(shot_again, size, expected, diff)
+	diff.save_png(_out.path_join(case.name + "_diff.png"))
+	return "FAILED: %d of %d pixels differ, first %s" % [found.wrong, size.x * size.y, found.first_wrong]
+
+
+## The window's capture below its title bar; null when there is no
+## window yet or its content does not have the picture's proportions.
+func _capture(process: int, path: String, size: Vector2i) -> Image:
+	var output: Array = []
+	if OS.execute(_window_tool, PackedStringArray([str(process)]), output) != 0 or output.is_empty():
+		return null
+	var window: PackedStringArray = str(output[0]).strip_edges().split(" ")
+	var points: Vector2i = Vector2i(window[3].to_int(), window[4].to_int())
+	var title: int = _title_of(points, size)
+	if title < 0:
+		return null
+	DirAccess.remove_absolute(path)
+	OS.execute("screencapture", PackedStringArray(["-x", "-o", "-l", window[0], path]))
+	if not FileAccess.file_exists(path):
+		return null
+	# DOSBox's OpenGL output is not colour-managed: the capture holds the DAC's
+	# colours as they are (tagged Display P3, which is not converted: that would
+	# move saturated colours; the "surface" output loses blue on recent macOS).
+	var shot: Image = Image.load_from_file(path)
+	if shot == null:
+		return null
+	shot.convert(Image.FORMAT_RGB8)
+	var top: int = roundi(float(title) * shot.get_height() / points.y)
+	shot = shot.get_region(Rect2i(0, top, shot.get_width(), shot.get_height() - top))
+	shot.save_png(path)
+	return shot
+
+
+## The title bar's height (points) of a window `points` big showing a picture of
+## `size`: DOSBox may draw it at its size, or with its width or height doubled
+## (it doubles 320-wide modes' pixels, and lines of double-scanned ones), so the
+## content's height is one of those, and the title bar the rest. -1 if none fits.
+static func _title_of(points: Vector2i, size: Vector2i) -> int:
+	for factor: float in [1.0, 2.0, 0.5, 4.0, 0.25]:
+		var content: int = roundi(points.x * factor * size.y / size.x)
+		var title: int = points.y - content
+		if title >= TITLE_MIN and title <= TITLE_MAX:
+			return title
+	return -1
+
+
+## Checking the check (VGA_DAMAGE=1): entry 1's red in the .pal the PC reads is
+## changed by 32 of 63 levels, so the pixels using entry 1 must fail.
+func _damage(path: String, mode: TargetMode) -> void:
+	var dac: PackedByteArray = FileAccess.get_file_as_bytes(path)
+	var register: int = VgaProfile.ATTRIBUTE_DAC[1] if mode.id == VgaProfile.MODE_12H else 1
+	dac[register * 3] = dac[register * 3] ^ 0x20
+	var file: FileAccess = FileAccess.open(path, FileAccess.WRITE)
+	file.store_buffer(dac)
+	file.close()
+
+
+func _uses(shown: AttributePicture, entry: int) -> int:
+	var count: int = 0
+	for y: int in shown.size.y:
+		for x: int in shown.size.x:
+			if shown.index_at(x, y) == entry:
+				count += 1
+	return count
+
+
+# Finding and comparing the picture ------------------------------------------------------
+
+## The picture fills the capture: the scale is its size over the picture's, and
+## the offset (a title bar rounded by a pixel) the one that matches best near the
+## top-left. Compares every pixel; draws `diff` when given (the expected colour
+## where it matches, red where not).
+func _compare(shot: Image, size: Vector2i, expected: PackedColorArray, diff: Image) -> Found:
+	var data: PackedByteArray = shot.get_data()
+	var width: int = shot.get_width()
+	var height: int = shot.get_height()
+	var scale: Vector2i = Vector2i(maxi(1, roundi(float(width) / size.x)), maxi(1, roundi(float(height) / size.y)))
+	if width < size.x or height < size.y:
+		return null
+	var best: Found = null
+	for dy: int in range(-scale.y, scale.y + 1):
+		for dx: int in range(-scale.x, scale.x + 1):
+			var origin: Vector2i = Vector2i(dx, dy)
+			var wrong: int = _sampled_wrong(data, width, height, origin, scale, size, expected)
+			if best == null or wrong < best.wrong:
+				best = Found.new()
+				best.origin = origin
+				best.scale = scale
+				best.wrong = wrong
+	best.wrong = 0
+	for y: int in size.y:
+		for x: int in size.x:
+			var want: Color = expected[y * size.x + x]
+			var seen: int = _at(data, width, height, best.origin, scale, Vector2i(x, y))
+			if seen == HIDDEN:
+				best.hidden += 1
+				if diff != null:
+					diff.set_pixel(x, y, want)
+				continue
+			var same: bool = seen >= 0 and _close(seen, _hex(want))
+			if not same:
+				if best.wrong == 0:
+					best.first_wrong = "at (%d, %d): #%06X instead of #%06X" % [x, y, maxi(seen, 0), _hex(want)]
+				best.wrong += 1
+				if diff == null and seen >= 0:
+					_colour_errors[_hex(want)] = seen
+			if diff != null:
+				diff.set_pixel(x, y, want if same else Color.RED)
+	return best
+
+
+## Wrong pixels among a fixed sample of the picture.
+func _sampled_wrong(data: PackedByteArray, width: int, height: int, origin: Vector2i, scale: Vector2i, size: Vector2i,
+		expected: PackedColorArray) -> int:
+	var wrong: int = 0
+	for step: int in 600:
+		var x: int = (step * 7919) % size.x
+		@warning_ignore("integer_division")
+		var y: int = (step * 104729 + step / 3) % size.y
+		var seen: int = _at(data, width, height, origin, scale, Vector2i(x, y))
+		if seen == HIDDEN:
+			continue
+		if seen < 0 or not _close(seen, _hex(expected[y * size.x + x])):
+			wrong += 1
+	return wrong
+
+
+## The colour at the centre of VGA pixel `pixel`, -1 outside the capture, or
+## HIDDEN in a rounded bottom corner of the window.
+func _at(data: PackedByteArray, width: int, height: int, origin: Vector2i, scale: Vector2i, pixel: Vector2i) -> int:
+	@warning_ignore("integer_division")
+	var at: Vector2i = origin + pixel * scale + scale / 2
+	if at.x < 0 or at.y < 0 or at.x >= width or at.y >= height:
+		return -1
+	if at.y >= height - CORNER and (at.x < CORNER or at.x >= width - CORNER):
+		return HIDDEN
+	return _rgb(data, width, at.x, at.y)
+
+
+static func _rgb(data: PackedByteArray, width: int, x: int, y: int) -> int:
+	var at: int = (y * width + x) * 3
+	return data[at] << 16 | data[at + 1] << 8 | data[at + 2]
+
+
+static func _hex(color: Color) -> int:
+	return color.to_rgba32() >> 8
+
+
+static func _close(a: int, b: int) -> bool:
+	return absi((a >> 16 & 0xFF) - (b >> 16 & 0xFF)) <= TOLERANCE \
+		and absi((a >> 8 & 0xFF) - (b >> 8 & 0xFF)) <= TOLERANCE \
+		and absi((a & 0xFF) - (b & 0xFF)) <= TOLERANCE
+
+
+# The documents ---------------------------------------------------------------------------
+
+## Scenes in the mode's starting palette (the BIOS's colours); patterns in a
+## palette of their own, every entry a distinct colour.
+func _document_for(case: Case) -> EditorSession:
+	var session: EditorSession = EditorSession.new(Document.create(Vector2i(8, 8)))
+	if not session.new_target_document(VgaProfile.ID, case.mode_id, VgaProfile.SCREEN).is_empty():
+		return null
+	var palette: Palette = session.document.get_palette()
+	if case.name.ends_with("_bands"):
+		_bands(session)
+		return session
+	if case.pattern:
+		var colors: PackedColorArray = PackedColorArray()
+		for index: int in palette.size():
+			# Hues around the wheel, three brightnesses, at the DAC's 6 bits.
+			var hue: float = fmod(index * 0.618034, 1.0)
+			colors.append(Palette.snap(Color.from_hsv(hue, 0.35 + 0.65 * float(index % 3) / 2.0,
+				1.0 - 0.6 * float(index % 5) / 4.0), 6))
+		colors[0] = Color.BLACK
+		palette.set_colors(colors)
+		_pattern(session, colors.size())
+	else:
+		_scene(session, palette.get_colors())
+	return session
+
+
+## Pure colour bands: red, green, blue and grey, top to bottom, each with all 64
+## DAC levels left to right (entries 0-63 red, 64-127 green, 128-191 blue,
+## 192-255 grey), so a capture shows what each level of each channel becomes.
+func _bands(session: EditorSession) -> void:
+	var colors: PackedColorArray = PackedColorArray()
+	for band: int in 4:
+		for level: int in 64:
+			var value: float = level / 63.0
+			var channels: Vector3 = Vector3(value, value, value) if band == 3 else Vector3(
+				value if band == 0 else 0.0, value if band == 1 else 0.0, value if band == 2 else 0.0)
+			colors.append(Palette.snap(Color(channels.x, channels.y, channels.z), 6))
+	session.document.get_palette().set_colors(colors)
+	var layer: Layer = session.get_active_layer()
+	var size: Vector2i = session.document.size
+	var image: Image = layer.get_image()
+	for y: int in size.y:
+		for x: int in size.x:
+			@warning_ignore("integer_division")
+			image.set_pixel(x, y, IndexImage.encode(mini(y * 4 / size.y, 3) * 64 + mini(x * 64 / size.x, 63),
+				IndexImage.OPAQUE))
+	layer.set_image(image)
+
+
+## What each band level shows as, from the capture of the bands case: one line
+## per band, the channel's 8-bit value seen for levels 0, 8, ... 56, 63.
+func _report_bands(shot: Image, found: Found, size: Vector2i) -> void:
+	var data: PackedByteArray = shot.get_data()
+	var names: PackedStringArray = ["red", "green", "blue", "grey"]
+	for band: int in 4:
+		var line: PackedStringArray = []
+		for level: int in [0, 8, 16, 24, 32, 40, 48, 56, 63]:
+			@warning_ignore("integer_division")
+			var pixel: Vector2i = Vector2i(level * size.x / 64 + 2, band * size.y / 4 + 25)
+			var seen: int = _at(data, shot.get_width(), shot.get_height(), found.origin, found.scale, pixel)
+			var want: int = roundi(level * 255.0 / 63.0)
+			line.append("%d:%d->#%06X" % [level, want, seen])
+		print("  %-5s %s" % [names[band], "  ".join(line)])
+
+
+## A sky, a sun, ground and a grid of white squares, each pixel the nearest of
+## `colors` (drawn in the mode's own palette: no conversion).
+func _scene(session: EditorSession, colors: PackedColorArray) -> void:
+	var layer: Layer = session.get_active_layer()
+	var size: Vector2i = session.document.size
+	var image: Image = layer.get_image()
+	for y: int in size.y:
+		for x: int in size.x:
+			var u: float = float(x) / size.x
+			var v: float = float(y) / size.y
+			var color: Color = Color.from_hsv(0.6 - v * 0.4, 0.7, 1.0 - v * 0.6)
+			var distance: float = Vector2(u - 0.5, (v - 0.55) * size.y / size.x).length()
+			if distance < 0.18:
+				color = Color.from_hsv(0.08 + distance, 0.9, 1.0)
+			if v > 0.75:
+				color = Color.from_hsv(0.3, 0.6, 0.3 + float((x * 7 + y * 3) % 40) / 100.0)
+			@warning_ignore("integer_division")
+			if (x * 40 / size.x + y * 32 / size.y) % 7 == 0:
+				color = Color.WHITE
+			image.set_pixel(x, y, IndexImage.encode(Oklab.nearest(color, colors), IndexImage.OPAQUE))
+	layer.set_image(image)
+
+
+## Every entry in every column and line (and so every plane, and every bit of a
+## 12h plane, in every place): single-pixel diagonals of all `count` entries,
+## shifted every 8 pixels.
+func _pattern(session: EditorSession, count: int) -> void:
+	var layer: Layer = session.get_active_layer()
+	var size: Vector2i = session.document.size
+	var image: Image = layer.get_image()
+	for y: int in size.y:
+		for x: int in size.x:
+			@warning_ignore("integer_division")
+			var index: int = (x + y * 3 + x / 8 + (y / 8) * 5) % count
+			image.set_pixel(x, y, IndexImage.encode(index, IndexImage.OPAQUE))
+	layer.set_image(image)
