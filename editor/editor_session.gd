@@ -827,11 +827,21 @@ func export_target(path: String) -> String:
 			for problem: String in cycles.problems:
 				_export_warnings.append(problem + " The cycle ranges were left out.")
 		shown.blended = PictureExport.blends(_document)
+	elif _document.cycle_ranges.count() > 0:
+		_export_warnings.append("%s keeps no colour cycling: the file has the active palette." % format.name)
 	var problems: PackedStringArray = format.problems(shown, mode)
 	if not problems.is_empty():
 		return "\n".join(problems)
 	_export_warnings.append_array(format.warnings(shown, mode))
-	return PictureFile.save_bytes(format.write(shown, mode), path)
+	var error: String = PictureFile.save_bytes(format.write(shown, mode), path)
+	if not error.is_empty():
+		return error
+	var companions: Dictionary[String, PackedByteArray] = format.companions(shown, mode)
+	for extension: String in companions:
+		error = PictureFile.save_bytes(companions[extension], path.get_basename() + "." + extension)
+		if not error.is_empty():
+			return error
+	return ""
 
 
 ## The frame at `t` as an RGBA PNG.

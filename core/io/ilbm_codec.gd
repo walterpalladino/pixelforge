@@ -15,7 +15,11 @@ extends RefCounted
 ## its real length, one `CRNG` per range, and the pixel aspect. WriteOptions
 ## (M7-18, an Amiga screen mode) fix the planes, the colour map's length and
 ## depth (4 bits per channel, stored as 0xNN), the `CAMG` display mode and
-## whether a mask plane may be written.
+## whether a mask plane may be written; or (M7-25, PC VGA) a "PBM " picture of one
+## byte per pixel, as Deluxe Paint IIe writes for 256-colour screens.
+## PBM colour maps (Deluxe Paint IIe's) hold the VGA DAC's 6-bit values times 4
+## (white is 252): when every byte has its low 2 bits clear and the header does
+## not say the map is 8-bit, they are widened back (v × 4 → v × 255 / 63).
 
 const MAX_SIDE: int = 16384
 const MAX_PLANES: int = 8
@@ -55,6 +59,9 @@ class WriteOptions:
 	## Whether transparent pixels may have a mask plane; otherwise they are
 	## written as their index.
 	var mask: bool = true
+	## Write "PBM " (one byte per pixel, 8 planes in the header, never a mask)
+	## instead of ILBM.
+	var chunky: bool = false
 
 
 static func is_iff(bytes: PackedByteArray) -> bool:
@@ -128,7 +135,7 @@ static func read(bytes: PackedByteArray) -> PictureContents:
 				coverage[at] = 0
 
 	var contents: PictureContents = PictureContents.new()
-	var colors: PackedColorArray = _read_colors(form.find("CMAP"), flags & CMAP_OK != 0)
+	var colors: PackedColorArray = _read_colors(form.find("CMAP"), flags & CMAP_OK != 0, chunky)
 	if mode & HAM:
 		colors = _decode_ham(size, indices, coverage, colors, contents)
 		if contents.truecolor != null:
@@ -148,6 +155,7 @@ static func read(bytes: PackedByteArray) -> PictureContents:
 	picture.ranges = _read_ranges(form, contents)
 	if has_mode:
 		picture.display_mode = mode
+	picture.chunky = chunky
 	contents.frames.append(picture)
 	contents.frame_count = 1
 	return contents
@@ -163,7 +171,9 @@ static func write(picture: IndexedPicture, options: WriteOptions = null) -> Pack
 		planes += 1
 	if options.planes > 0:
 		planes = options.planes
-	var has_mask: bool = options.mask and picture.has_transparency()
+	if options.chunky:
+		planes = 8
+	var has_mask: bool = options.mask and picture.has_transparency() and not options.chunky
 	var aspect: Vector2i = aspect_ratio(picture.pixel_aspect)
 	var body: ByteWriter = ByteWriter.new(true)
 
@@ -194,8 +204,16 @@ static func write(picture: IndexedPicture, options: WriteOptions = null) -> Pack
 		IffForm.add_chunk(body, "CRNG", crng.bytes)
 
 	var data: PackedByteArray = picture.pixels.get_data()
-	var row_size: int = _row_size(size.x, false)
+	var row_size: int = _row_size(size.x, options.chunky)
 	var packed: PackedByteArray = PackedByteArray()
+	if options.chunky:
+		var indices: PackedByteArray = picture.indices()
+		for y: int in size.y:
+			var line: PackedByteArray = indices.slice(y * size.x, (y + 1) * size.x)
+			line.resize(row_size)
+			packed.append_array(pack(line))
+		IffForm.add_chunk(body, "BODY", packed)
+		return IffForm.form("PBM ", body.bytes)
 	for y: int in size.y:
 		for plane: int in planes + (1 if has_mask else 0):
 			var row: PackedByteArray = PackedByteArray()
@@ -293,23 +311,25 @@ static func _join_planes(rows: PackedByteArray, size: Vector2i, row_size: int, p
 					indices[y * size.x + x] |= bit
 
 
-static func _read_colors(chunk: IffForm.Chunk, eight_bit: bool) -> PackedColorArray:
+static func _read_colors(chunk: IffForm.Chunk, eight_bit: bool, chunky: bool = false) -> PackedColorArray:
 	var colors: PackedColorArray = PackedColorArray()
 	if chunk == null:
 		return colors
 	@warning_ignore("integer_division")
 	var count: int = mini(chunk.size() / 3, Palette.MAX_SIZE)
 	var data: PackedByteArray = chunk.data.slice(0, count * 3)
-	var four_bit: bool = not eight_bit and count > 0
+	# Amiga 4-bit maps (0xN0) for ILBM; VGA 6-bit maps (v × 4) for PBM.
+	var low_bits: int = 0x03 if chunky else 0x0F
+	var narrow: bool = not eight_bit and count > 0
 	for byte: int in data:
-		if byte & 0x0F != 0:
-			four_bit = false
+		if byte & low_bits != 0:
+			narrow = false
 			break
 	for index: int in count:
 		var channels: PackedByteArray = data.slice(index * 3, index * 3 + 3)
-		if four_bit:
+		if narrow:
 			for at: int in 3:
-				channels[at] = (channels[at] >> 4) * 17
+				channels[at] = roundi((channels[at] >> 2) * 255.0 / 63.0) if chunky else (channels[at] >> 4) * 17
 		colors.append(Color8(channels[0], channels[1], channels[2]))
 	return colors
 

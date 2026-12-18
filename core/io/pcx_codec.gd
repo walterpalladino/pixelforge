@@ -9,7 +9,11 @@ extends RefCounted
 ## Writing: 8-bit, RLE, the 256-colour palette at the end. PCX always stores 256
 ## entries, so the palette's real length goes in the header's unused bytes
 ## ("PF" and a count at byte 74), which other programs ignore. PCX has no
-## transparency: the exporter fills transparent pixels.
+## transparency: the exporter fills transparent pixels. write_planar() (M7-25, VGA
+## mode 12h) writes 16 colours as EGA/VGA programs keep them: 1 bit in 4 planes,
+## the colours in the header.
+## Colours are stored at 8 bits. VGA programs load them into the DAC as value >> 2:
+## a colour at 6 bits per channel (v × 255 / 63, rounded) gives back exactly v.
 
 const HEADER_SIZE: int = 128
 const MANUFACTURER: int = 0x0A
@@ -138,6 +142,35 @@ static func write(picture: IndexedPicture) -> PackedByteArray:
 	for index: int in 256:
 		var color: Color = colors[index] if index < colors.size() else Color.BLACK
 		file.u8(color.r8).u8(color.g8).u8(color.b8)
+	return file.bytes
+
+
+## 16 colours in 4 planes of 1 bit, RLE, the colours in the header (version 5).
+static func write_planar(picture: IndexedPicture) -> PackedByteArray:
+	const PLANES: int = 4
+	var size: Vector2i = picture.size
+	var colors: PackedColorArray = picture.colors
+	@warning_ignore("integer_division")
+	var line_bytes: int = (size.x + 15) / 16 * 2
+	var file: ByteWriter = ByteWriter.new()
+	file.u8(MANUFACTURER).u8(5).u8(1).u8(1)
+	file.u16(0).u16(0).u16(size.x - 1).u16(size.y - 1).u16(72).u16(72)
+	for index: int in 16:
+		var color: Color = colors[index] if index < colors.size() else Color.BLACK
+		file.u8(color.r8).u8(color.g8).u8(color.b8)
+	file.u8(0).u8(PLANES).u16(line_bytes).u16(1).u16(0).u16(0)
+	file.text("PF").u16(mini(maxi(colors.size(), 1), 16))
+	file.zeros(HEADER_SIZE - file.size())
+	var indices: PackedByteArray = picture.indices()
+	for y: int in size.y:
+		for plane: int in PLANES:
+			var row: PackedByteArray = PackedByteArray()
+			row.resize(line_bytes)
+			for x: int in size.x:
+				if indices[y * size.x + x] & (1 << plane):
+					@warning_ignore("integer_division")
+					row[x / 8] |= 0x80 >> x % 8
+			file.put(pack(row))
 	return file.bytes
 
 

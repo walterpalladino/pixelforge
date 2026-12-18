@@ -23,6 +23,9 @@ var delay: int = 0
 ## The Amiga display mode an ILBM names (its CAMG chunk), or -1 when it names
 ## none; target profiles read it (M7-17: Extra Half-Brite opens as that mode).
 var display_mode: int = -1
+## Whether it was read from an IFF "PBM " (one byte per pixel: Deluxe Paint IIe on
+## the PC); PC VGA reads it (M7-25: a 320×200 PBM opens as mode 13h).
+var chunky: bool = false
 
 
 static func create(picture_size: Vector2i, palette: PackedColorArray) -> IndexedPicture:
@@ -119,4 +122,5 @@ func clone() -> IndexedPicture:
 	copy.pixel_aspect = pixel_aspect
 	copy.delay = delay
 	copy.display_mode = display_mode
+	copy.chunky = chunky
 	return copy

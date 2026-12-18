@@ -51,6 +51,13 @@ func write(_shown: AttributePicture, _mode: TargetMode) -> PackedByteArray:
 	return PackedByteArray()
 
 
+## Files written beside the main one, by extension without the dot: a raw VGA
+## dump's palette ("pal"). Each goes to the main file's path with its extension
+## changed. Call only when problems() is empty.
+func companions(_shown: AttributePicture, _mode: TargetMode) -> Dictionary[String, PackedByteArray]:
+	return {}
+
+
 ## Whether this format can be read.
 func can_read() -> bool:
 	return false

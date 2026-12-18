@@ -25,7 +25,9 @@ extends TargetProfile
 ## Every one fills a 4:3 display, so a pixel's aspect (width over height) is
 ## (4 / width) ÷ (3 / height): 0.83, 1.0, 1.67, 1.78 and 1.0.
 ##
-## Later (TODO): native files (M7-25: Deluxe Paint IIe PBM, raw dumps, PCX).
+## Files (M7-25): Deluxe Paint IIe's PBM for the 256-colour modes (VgaPbmFormat;
+## a PBM of one of their sizes opens as that mode), raw screen dumps with a .pal
+## of DAC values for every mode (VgaRawFormat), and PCX (VgaPcxFormat).
 
 const ID: StringName = &"vga"
 const PLATFORM: String = "PC"
@@ -36,6 +38,11 @@ const MODE_X: StringName = &"mode_x"
 const TWEAKED_400: StringName = &"tweaked_400"
 const TWEAKED_360: StringName = &"tweaked_360"
 const MODE_12H: StringName = &"12h"
+## The modes of 256 colours (one byte per pixel).
+const MODES_256: Array[StringName] = [MODE_13H, MODE_X, TWEAKED_400, TWEAKED_360]
+## The DAC registers the BIOS's default attribute registers point mode 12h's 16
+## colours at (the EGA's: 0-5, 20, 7, 56-63).
+const ATTRIBUTE_DAC: PackedInt32Array = [0, 1, 2, 3, 4, 5, 20, 7, 56, 57, 58, 59, 60, 61, 62, 63]
 ## Every mode has one screen, of this id.
 const SCREEN: StringName = &"screen"
 const SIZE_13H: Vector2i = Vector2i(320, 200)
@@ -50,12 +57,79 @@ func _init() -> void:
 	var mode_12h: TargetMode = make_mode(MODE_12H, "Mode 12h", Vector2i(640, 480), 16, &"ega")
 	mode_12h.rules.append(IndexLimitRule.new(mode_12h.colors, "16 colours (4 planes)"))
 	modes.append(mode_12h)
+	exporters.append(VgaPbmFormat.new())
+	exporters.append(VgaRawFormat.new())
+	exporters.append(VgaPcxFormat.new())
+
+
+## A PBM (Deluxe Paint IIe) of a 256-colour mode's size opens as that mode.
+func target_of(picture: IndexedPicture) -> PackedStringArray:
+	if not picture.chunky:
+		return PackedStringArray()
+	for mode_id: StringName in MODES_256:
+		if get_mode(mode_id).screens[0].size == picture.size:
+			return PackedStringArray([mode_id, SCREEN])
+	return PackedStringArray()
 
 
 ## The pixel aspect of `size` filling a 4:3 display, to two places as the canvas
 ## presets give it (320×200: 0.83).
 static func aspect_of(size: Vector2i) -> float:
 	return snappedf((4.0 / float(size.x)) / (3.0 / float(size.y)), 0.01)
+
+
+## The exact pixel aspect of `size` on a 4:3 display (320×200: 5 / 6), for the
+## files' aspect fields.
+static func exact_aspect(size: Vector2i) -> float:
+	return (4.0 * float(size.y)) / (3.0 * float(size.x))
+
+
+## A colour's DAC value for each channel, 0-63.
+static func dac_of(color: Color) -> PackedByteArray:
+	return PackedByteArray([roundi(color.r * 63.0), roundi(color.g * 63.0), roundi(color.b * 63.0)])
+
+
+## Why `shown` cannot be written for `mode`: not the screen's size, or entries
+## past the mode's colours (mode 12h). Empty when it can.
+static func picture_problems(shown: AttributePicture, mode: TargetMode) -> PackedStringArray:
+	var found: PackedStringArray = PackedStringArray()
+	var size: Vector2i = mode.screens[0].size
+	if shown.size != size:
+		found.append("The picture is %d×%d; %s is %d×%d." % [shown.size.x, shown.size.y, mode.name, size.x, size.y])
+		return found
+	var outside: int = 0
+	for y: int in shown.size.y:
+		for x: int in shown.size.x:
+			if shown.index_at(x, y) >= mode.colors:
+				outside += 1
+	if outside > 0:
+		found.append("%d pixels use entries past the first %d: Image > Fix Clashes mends them." % [outside, mode.colors])
+	return found
+
+
+## What every VGA file loses: colours finer than the DAC's 6 bits are rounded.
+static func picture_warnings(shown: AttributePicture, mode: TargetMode) -> PackedStringArray:
+	var found: PackedStringArray = PackedStringArray()
+	for color: Color in shown.colors.slice(0, mode.colors):
+		if Palette.snap(color, BIT_DEPTH) != color:
+			found.append("Colours were rounded to 6 bits per channel.")
+			break
+	return found
+
+
+## The picture as a file keeps it: `mode.colors` entries at 6 bits (black past
+## the palette), each pixel's index (clear pixels as the background), the
+## screen's exact aspect.
+static func picture_of(shown: AttributePicture, mode: TargetMode) -> IndexedPicture:
+	var colors: PackedColorArray = PackedColorArray()
+	for index: int in mode.colors:
+		colors.append(Palette.snap(shown.colors[index], BIT_DEPTH) if index < shown.colors.size() else Color.BLACK)
+	var picture: IndexedPicture = IndexedPicture.create(shown.size, colors)
+	for y: int in shown.size.y:
+		for x: int in shown.size.x:
+			IndexImage.put(picture.pixels, x, y, shown.index_at(x, y), IndexImage.OPAQUE)
+	picture.pixel_aspect = exact_aspect(shown.size)
+	return picture
 
 
 ## A mode of `colors` colours at 6 bits, one screen of `size`, new documents
