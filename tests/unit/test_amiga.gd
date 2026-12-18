@@ -233,7 +233,7 @@ func test_image_target_has_an_amiga_submenu_with_both_chip_sets() -> void:
 	assert_bool(amiga.is_item_separator(17)).is_true()
 	assert_str(str(amiga.get_item_metadata(6))).is_equal("amiga_ocs/hires/ntsc")
 	assert_str(str(amiga.get_item_metadata(20))).is_equal("amiga_ecs/superhires_laced/pal")
-	assert_array(Array(TargetProfiles.platforms())).contains_exactly(["ZX Spectrum", "C64", "Amiga"])
+	assert_array(Array(TargetProfiles.platforms())).contains_exactly(["ZX Spectrum", "C64", "Amiga", "PC"])
 	assert_int(TargetProfiles.of_platform("Amiga").size()).is_equal(2)
 
 

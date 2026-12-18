@@ -184,7 +184,7 @@ func test_the_target_menu_sets_and_clears_the_target() -> void:
 	var texts: Array[String] = []
 	for at: int in targets.item_count:
 		texts.append(targets.get_item_text(at))
-	assert_array(texts).contains_exactly(["None", "ZX Spectrum", "C64", "Amiga"])
+	assert_array(texts).contains_exactly(["None", "ZX Spectrum", "C64", "Amiga", "PC"])
 	var spectrum: PopupMenu = screen.target_submenu("ZX Spectrum")
 	assert_str(spectrum.get_item_text(0)).is_equal("Screen — 256×192")
 	# The canvas must have the screen's size.

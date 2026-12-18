@@ -604,7 +604,9 @@ VGA has no attribute cells either: the limits are the number of colours and the 
 
 Aspects are for a 4:3 display, (4 / width) ÷ (3 / height), as the existing presets have them (13h 0.83, VGA 640×480 1.0).
 
-- [ ] **M7-22** VGA profile, mode "13h": 320×200, 256 entries at 6 bits per channel, free palette starting from "VGA mode 13h default", no cell rules (the palette check flags colours that need more than 6 bits; fitted_palette() snaps them). The New dialog and Image > Target offer it; converting a full-colour picture is mapping and dithering to the 256 colours.
+- [x] **M7-22** VGA profile, mode "13h": 320×200, 256 entries at 6 bits per channel, free palette starting from "VGA mode 13h default", no cell rules (the palette check flags colours that need more than 6 bits; fitted_palette() snaps them). The New dialog and Image > Target offer it; converting a full-colour picture is mapping and dithering to the 256 colours.
+    - `VgaProfile` (core/targets/vga/), id "vga", named "PC VGA" on the platform "PC": its own submenu in Image > Target and heading in the New dialog. Mode id "13h" ("Mode 13h"), one screen "Screen" 320×200 at aspect 0.83; colors 256, bit_depth 6, start_palette "VGA mode 13h default". No rules or attribute views: clashes, Fix Clashes and strict mode simply find nothing; only palette_problems applies. Exporters wait for M7-25.
+    - tests/unit/test_vga.gd (10 tests); the platform and menu lists in test_amiga.gd and test_zx_spectrum.gd now end with "PC".
 - [ ] **M7-23** Tweaked 256-colour modes: Mode X 320×240, 320×400 and 360×480 (table above), same colours as 13h. Check each size and aspect against real hardware references before adding; a 360-wide canvas needs the zoom checked.
 - [ ] **M7-24** Mode 12h: 640×480 in 16 colours of the 262,144 (16 entries at 6 bits; on the hardware 16 attribute registers point into the DAC, which for a picture is 16 free colours), starting from the built-in "EGA default" palette. An IndexLimitRule (no index past 15) gives the clash overlay, strict mode and Fix Clashes.
 - [ ] **M7-25** Native formats for the profile (TargetExporters):

@@ -90,6 +90,7 @@ static func built_in() -> Array[TargetProfile]:
 		C64Profile.new(),
 		AmigaProfile.new(),
 		AmigaEcsProfile.new(),
+		VgaProfile.new(),
 	]
 	return profiles
 
