@@ -167,7 +167,7 @@ func test_image_target_has_a_pc_submenu() -> void:
 	for at: int in pc.item_count:
 		texts.append(pc.get_item_text(at))
 	assert_array(texts).contains_exactly(["Mode 13h — 320×200", "Mode X — 320×240",
-		"Tweaked 400 — 320×400", "Tweaked 360 — 360×480"])
+		"Tweaked 400 — 320×400", "Tweaked 360 — 360×480", "Mode 12h — 640×480"])
 	assert_str(str(pc.get_item_metadata(0))).is_equal("vga/13h/screen")
 	assert_str(str(pc.get_item_metadata(3))).is_equal("vga/tweaked_360/screen")
 
@@ -180,7 +180,7 @@ func test_the_tweaked_modes_have_their_sizes_and_aspects() -> void:
 	for mode: TargetMode in profile.modes:
 		ids.append(mode.id)
 	assert_array(ids).contains_exactly([VgaProfile.MODE_13H, VgaProfile.MODE_X, VgaProfile.TWEAKED_400,
-		VgaProfile.TWEAKED_360])
+		VgaProfile.TWEAKED_360, VgaProfile.MODE_12H])
 	_check_tweaked(VgaProfile.MODE_X, "Mode X", Vector2i(320, 240), 1.0)
 	_check_tweaked(VgaProfile.TWEAKED_400, "Tweaked 400", Vector2i(320, 400), 1.67)
 	_check_tweaked(VgaProfile.TWEAKED_360, "Tweaked 360", Vector2i(360, 480), 1.78)
@@ -235,3 +235,113 @@ func test_a_picture_converts_to_the_tweaked_360_mode() -> void:
 	assert_int(document.get_palette().bit_depth).is_equal(6)
 	assert_array(Array(TargetCheck.problems(document))).is_empty()
 	assert_str(TargetCheck.target_text(document)).is_equal("vga / tweaked_360 / screen")
+
+
+# Mode 12h (M7-24) -----------------------------------------------------------------------
+
+func _mode_12h() -> TargetMode:
+	return TargetProfiles.find(VgaProfile.ID).get_mode(VgaProfile.MODE_12H)
+
+
+func _session_12h() -> EditorSession:
+	var session: EditorSession = EditorSession.new(Document.create(Vector2i(8, 8)))
+	assert_str(session.new_target_document(VgaProfile.ID, VgaProfile.MODE_12H, VgaProfile.SCREEN)).is_empty()
+	return session
+
+
+func test_mode_12h_is_640_by_480_in_16_colours_at_6_bits() -> void:
+	var mode: TargetMode = _mode_12h()
+	assert_str(mode.name).is_equal("Mode 12h")
+	assert_object(mode.screens[0].size).is_equal(Vector2i(640, 480))
+	assert_float(mode.screens[0].pixel_aspect).is_equal_approx(1.0, 0.0001)
+	assert_int(mode.colors).is_equal(16)
+	assert_int(mode.bit_depth).is_equal(6)
+	assert_object(mode.fixed_palette).is_null()
+	assert_int(mode.rules.size()).is_equal(1)
+	assert_int((mode.rules[0] as IndexLimitRule).count).is_equal(16)
+	assert_str(mode.start_palette.name).is_equal("EGA default")
+
+
+func test_a_12h_document_starts_with_the_ega_colours_unlocked() -> void:
+	var session: EditorSession = _session_12h()
+	var document: Document = session.document
+	assert_object(document.size).is_equal(Vector2i(640, 480))
+	var palette: Palette = document.get_palette()
+	var ega: Palette = BuiltinPalettes.make(&"ega")
+	assert_int(palette.size()).is_equal(16)
+	assert_int(palette.bit_depth).is_equal(6)
+	assert_bool(palette.locked).is_false()
+	for at: int in 16:
+		assert_object(palette.get_color(at)).is_equal(ega.get_color(at))
+	assert_object(palette.get_color(6)).is_equal(Color8(0xAA, 0x55, 0x00))
+	assert_array(Array(TargetCheck.problems(document))).is_empty()
+	assert_array(TargetCheck.clashes(document, _mode_12h())).is_empty()
+
+
+func test_12h_palettes_have_16_entries_at_6_bits() -> void:
+	var mode: TargetMode = _mode_12h()
+	var problems: PackedStringArray = mode.palette_problems(_fine_palette())
+	assert_str(problems[0]).is_equal("The palette has 256 entries; Mode 12h shows 16.")
+	assert_str(problems[1]).contains("more than 6 bits")
+	var fitted: Palette = mode.fitted_palette(_fine_palette())
+	assert_int(fitted.size()).is_equal(16)
+	assert_int(fitted.bit_depth).is_equal(6)
+	assert_array(Array(mode.palette_problems(fitted))).is_empty()
+
+
+func test_entries_past_15_clash_and_are_fixed() -> void:
+	var session: EditorSession = _session_12h()
+	var mode: TargetMode = _mode_12h()
+	# 32 entries again (the EGA 16 twice), then entry 20 painted in a run of 4.
+	var colors: PackedColorArray = session.document.get_palette().get_colors()
+	colors.append_array(colors.duplicate())
+	session.document.get_palette().set_colors(colors)
+	var layer: Layer = session.get_active_layer()
+	for x: int in range(100, 104):
+		layer.set_pixel(x, 50, 20)
+	layer.mark_changed(Rect2i(100, 50, 4, 1))
+	var clashes: Array[TargetClash] = TargetCheck.clashes(session.document, mode)
+	assert_int(clashes.size()).is_equal(1)
+	assert_object(clashes[0].rect).is_equal(Rect2i(100, 50, 4, 1))
+	assert_str(clashes[0].message).is_equal("Uses entries past the first 16.")
+	assert_str(session.fix_clashes()).is_empty()
+	assert_array(TargetCheck.clashes(session.document, mode)).is_empty()
+	# Entry 20 is entry 4's colour: the fix uses entry 4.
+	assert_int(layer.get_index(101, 50)).is_equal(4)
+
+
+func test_strict_mode_refuses_entries_past_15() -> void:
+	var session: EditorSession = _session_12h()
+	var guard: StrictGuard = StrictGuard.new(session.document, session.get_active_layer(), _mode_12h())
+	var told: Array[String] = []
+	guard.refused.connect(func(message: String) -> void: told.append(message))
+	assert_bool(guard.allows(Vector2i(4, 4), 15, IndexImage.OPAQUE)).is_true()
+	assert_bool(guard.allows(Vector2i(4, 5), 16, IndexImage.OPAQUE)).is_false()
+	assert_array(told).contains_exactly(["Uses entries past the first 16."])
+
+
+func test_a_picture_converts_to_12h_with_16_colours_of_its_own() -> void:
+	var session: EditorSession = _many_colours()
+	assert_str(session.convert_to_target(VgaProfile.ID, VgaProfile.MODE_12H, VgaProfile.SCREEN,
+		TargetConvert.Fit.STRETCH, true, ColorMapper.Dithering.ORDERED)).is_empty()
+	var document: Document = session.document
+	assert_object(document.size).is_equal(Vector2i(640, 480))
+	assert_int(document.get_palette().size()).is_less_equal(16)
+	assert_int(document.get_palette().bit_depth).is_equal(6)
+	assert_array(Array(TargetCheck.problems(document))).is_empty()
+	assert_array(TargetCheck.clashes(document, _mode_12h())).is_empty()
+
+
+func test_an_ega_palette_is_kept_when_converting_to_12h() -> void:
+	var session: EditorSession = EditorSession.new(Document.create(Vector2i(64, 48), BuiltinPalettes.make(&"ega")))
+	var layer: Layer = session.get_active_layer()
+	for x: int in 64:
+		layer.set_pixel(x, 0, x % 16)
+	layer.mark_changed(Rect2i(0, 0, 64, 1))
+	assert_str(session.convert_to_target(VgaProfile.ID, VgaProfile.MODE_12H, VgaProfile.SCREEN,
+		TargetConvert.Fit.STRETCH, false)).is_empty()
+	var palette: Palette = session.document.get_palette()
+	assert_str(palette.name).is_equal("EGA default")
+	assert_bool(palette.locked).is_false()
+	assert_int(palette.size()).is_equal(16)
+	assert_int(session.get_active_layer().get_index(50, 0)).is_equal(5)
