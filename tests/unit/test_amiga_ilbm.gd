@@ -61,7 +61,11 @@ func test_display_modes_of_each_mode_and_screen() -> void:
 	assert_str(String(AmigaProfile.mode_of_camg(0x84))).is_equal("ehb_laced")
 	assert_str(String(AmigaProfile.mode_of_camg(0x21080))).is_equal("ehb")
 	assert_str(String(AmigaProfile.mode_of_camg(0x8020))).is_equal("superhires")
-	assert_str(String(AmigaProfile.mode_of_camg(0x800))).is_empty()
+	assert_str(String(AmigaProfile.mode_of_camg(0x800))).is_equal("ham")
+	assert_str(String(AmigaProfile.mode_of_camg(0x21804))).is_equal("ham_laced")
+	assert_int(AmigaProfile.camg_of(&"ham", &"pal")).is_equal(0x21800)
+	# HiRes HAM is not an OCS mode.
+	assert_str(String(AmigaProfile.mode_of_camg(0x8800))).is_empty()
 
 
 # Writing --------------------------------------------------------------------------------
@@ -103,10 +107,14 @@ func test_every_mode_comes_back_as_it_was() -> void:
 func _round_trip(profile_id: StringName, mode: TargetMode, screen_id: StringName, seed_value: int) -> void:
 	var what: String = "%s %s" % [mode.id, screen_id]
 	var session: EditorSession = _session(profile_id, mode.id, screen_id)
-	_fill(session, mode.colors, seed_value)
+	_fill(session, mini(mode.colors, session.document.get_palette().size()), seed_value)
 	if mode.free_colors() > 8:
 		assert_str(session.set_palette_color(5, Color8(0xEE, 0x44, 0x11))).is_empty()
 		session.document.cycle_ranges.add(CycleRange.create(2, 6, 12.0))
+	var ham: bool = mode is HamMode
+	if ham:
+		# Random pixels break HAM: mended first (the colours then come back, not the entries).
+		assert_str(session.fix_clashes()).is_empty()
 	var path: String = _path("%s_%s.iff" % [mode.id, screen_id])
 	assert_str(session.export_target(path)).override_failure_message(what).is_empty()
 	assert_array(Array(session.export_warnings)).override_failure_message(what).is_empty()
@@ -116,13 +124,28 @@ func _round_trip(profile_id: StringName, mode: TargetMode, screen_id: StringName
 	assert_str(TargetCheck.target_text(document)).override_failure_message(what) \
 		.is_equal("%s / %s / %s" % [profile_id, mode.id, screen_id])
 	assert_float(document.pixel_aspect).is_equal_approx(session.document.pixel_aspect, 0.001)
-	assert_object(document.get_palette().get_colors()).override_failure_message(what) \
-		.is_equal(session.document.get_palette().get_colors())
 	assert_int(document.get_palette().bit_depth).is_equal(mode.bit_depth)
-	assert_bool(IndexImage.same(document.get_layer(0).get_image(), session.get_active_layer().get_image())) \
-		.override_failure_message(what).is_true()
+	if ham:
+		assert_bool(_same_colours(document, session.document)).override_failure_message(what).is_true()
+	else:
+		assert_object(document.get_palette().get_colors()).override_failure_message(what) \
+			.is_equal(session.document.get_palette().get_colors())
+		assert_bool(IndexImage.same(document.get_layer(0).get_image(), session.get_active_layer().get_image())) \
+			.override_failure_message(what).is_true()
 	assert_int(document.cycle_ranges.count()).is_equal(session.document.cycle_ranges.count())
 	assert_array(Array(TargetCheck.problems(document))).override_failure_message(what).is_empty()
+
+
+## Whether two documents show the same colour at every pixel (first layer).
+func _same_colours(a: Document, b: Document) -> bool:
+	var first: Image = a.get_layer(0).get_image()
+	var second: Image = b.get_layer(0).get_image()
+	for y: int in a.size.y:
+		for x: int in a.size.x:
+			if a.get_palette().get_color(IndexImage.get_index(first, x, y)) \
+					!= b.get_palette().get_color(IndexImage.get_index(second, x, y)):
+				return false
+	return true
 
 
 func test_clear_pixels_are_the_background_and_no_mask_is_written() -> void:

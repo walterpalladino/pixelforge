@@ -13,19 +13,23 @@ var _rule: TargetRule
 var _shown: Callable
 var _size: Vector2i
 var _background: int
+## The palette's colours, for rules that use them.
+var _colors: PackedColorArray
 
 
-func _init(rule: TargetRule, shown: Callable, picture_size: Vector2i, background: int) -> void:
+func _init(rule: TargetRule, shown: Callable, picture_size: Vector2i, background: int,
+		colors: PackedColorArray = PackedColorArray()) -> void:
 	_rule = rule
 	_shown = shown
 	_size = picture_size
 	_background = background
+	_colors = colors
 
 
 ## Why making `pixel` show `index` is refused, or an empty string (see
 ## TargetRule.refusal()).
 func refusal(pixel: Vector2i, index: int) -> String:
-	return _rule.refusal(_shown, _size, _background, pixel, index)
+	return _rule.refusal(_shown, _size, _background, pixel, index, _colors)
 
 
 ## `pixel` now shows `index` instead of `old`.

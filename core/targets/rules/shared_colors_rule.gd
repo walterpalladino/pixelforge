@@ -34,7 +34,8 @@ func places(area: Rect2i, picture_size: Vector2i) -> Rect2i:
 	return whole if area.intersects(whole) else Rect2i()
 
 
-func check(picture: Image, background: int, area: Rect2i) -> Array[TargetClash]:
+func check(picture: Image, background: int, area: Rect2i,
+		_colors: PackedColorArray = PackedColorArray()) -> Array[TargetClash]:
 	var clashes: Array[TargetClash] = []
 	var counted: Census = census(picture, background, cell, background_free)
 	var shared: int = best_shared(counted, shared_colors, own_colors)
@@ -91,11 +92,13 @@ func fix(picture: Image, colors: PackedColorArray, background: int, area: Rect2i
 	return fixed
 
 
-func refusal(shown: Callable, picture_size: Vector2i, background: int, pixel: Vector2i, index: int) -> String:
+func refusal(shown: Callable, picture_size: Vector2i, background: int, pixel: Vector2i, index: int,
+		_colors: PackedColorArray = PackedColorArray()) -> String:
 	return judge(shown, picture_size, background).refusal(pixel, index)
 
 
-func judge(shown: Callable, picture_size: Vector2i, background: int) -> RuleJudge:
+func judge(shown: Callable, picture_size: Vector2i, background: int,
+		_colors: PackedColorArray = PackedColorArray()) -> RuleJudge:
 	return SharedJudge.new(self, shown, picture_size, background)
 
 

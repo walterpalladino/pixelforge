@@ -29,6 +29,7 @@ const BYTE_RUN: int = 1
 const CMAP_OK: int = 0x80
 ## CAMG screen modes.
 const HAM: int = 0x800
+const HAM_PLANES: int = 6
 const HALF_BRITE: int = 0x80
 ## CRNG: 16384 is 60 steps per second.
 const RATE_ONE: float = 16384.0
@@ -86,8 +87,8 @@ static func read(bytes: PackedByteArray) -> PictureContents:
 	var has_mode: bool = camg != null and camg.size() >= 4
 	if has_mode:
 		mode = camg.reader().u32()
-	if mode & HAM:
-		return PictureContents.failure("HAM pictures are not supported: save the picture with 256 colours or fewer.")
+	if mode & HAM and planes != HAM_PLANES:
+		return PictureContents.failure("Only HAM6 pictures are supported (HAM8 needs the AGA chip set).")
 	if planes < 1 or planes > MAX_PLANES or (chunky and planes != 8):
 		return PictureContents.failure("Only pictures of 2 to 256 colours are supported.")
 	if size.x < 1 or size.y < 1 or size.x > MAX_SIDE or size.y > MAX_SIDE:
@@ -128,6 +129,11 @@ static func read(bytes: PackedByteArray) -> PictureContents:
 
 	var contents: PictureContents = PictureContents.new()
 	var colors: PackedColorArray = _read_colors(form.find("CMAP"), flags & CMAP_OK != 0)
+	if mode & HAM:
+		colors = _decode_ham(size, indices, coverage, colors, contents)
+		if contents.truecolor != null:
+			contents.frame_count = 1
+			return contents
 	if mode & HALF_BRITE and planes == 6:
 		colors.resize(32)
 		for index: int in 32:
@@ -346,6 +352,65 @@ static func _read_ranges(form: IffForm, contents: PictureContents) -> Array[Cycl
 		cycle.active = active
 		ranges.append(cycle)
 	return ranges
+
+
+## HAM6 (M7-20): turns the codes in `indices` into the colours they show, from
+## the 16 base colours `colors` (each row starting from the first). When they are
+## 256 colours or fewer, `indices` becomes indices into the returned palette (the
+## 16 base colours first, then the others as met); otherwise `contents` gets the
+## picture in full colour (truecolor) and a warning, and the palette is empty.
+static func _decode_ham(size: Vector2i, indices: PackedByteArray, coverage: PackedByteArray,
+		colors: PackedColorArray, contents: PictureContents) -> PackedColorArray:
+	var bases: PackedInt32Array = PackedInt32Array()
+	var palette: PackedColorArray = PackedColorArray()
+	var index_of: Dictionary[int, int] = {}
+	for base: int in 16:
+		var color: Color = colors[base] if base < colors.size() else Color.BLACK
+		var key: int = roundi(color.r * 15.0) << 8 | roundi(color.g * 15.0) << 4 | roundi(color.b * 15.0)
+		bases.append(key)
+		palette.append(_key_color(key))
+		if not index_of.has(key):
+			index_of[key] = base
+	var shown: PackedInt32Array = PackedInt32Array()
+	shown.resize(size.x * size.y)
+	for y: int in size.y:
+		var current: int = bases[0]
+		for x: int in size.x:
+			var code: int = indices[y * size.x + x]
+			var value: int = code & 15
+			match code >> 4:
+				0:
+					current = bases[value]
+				1:
+					current = (current & 0xFF0) | value
+				2:
+					current = (current & 0x0FF) | value << 8
+				_:
+					current = (current & 0xF0F) | value << 4
+			shown[y * size.x + x] = current
+			if code >= 16 and not index_of.has(current) and palette.size() <= Palette.MAX_SIZE:
+				index_of[current] = palette.size()
+				palette.append(_key_color(current))
+	if palette.size() <= Palette.MAX_SIZE:
+		for at: int in shown.size():
+			var code: int = indices[at]
+			indices[at] = code if code < 16 else index_of[shown[at]]
+		return palette
+	var rgba: PackedByteArray = PackedByteArray()
+	rgba.resize(size.x * size.y * 4)
+	for at: int in shown.size():
+		var color: Color = _key_color(shown[at])
+		rgba[at * 4] = color.r8
+		rgba[at * 4 + 1] = color.g8
+		rgba[at * 4 + 2] = color.b8
+		rgba[at * 4 + 3] = coverage[at]
+	contents.truecolor = Image.create_from_data(size.x, size.y, false, Image.FORMAT_RGBA8, rgba)
+	contents.warn("The HAM picture shows more than 256 colours: it is reduced to 256, so it no longer keeps to HAM.")
+	return PackedColorArray()
+
+
+static func _key_color(key: int) -> Color:
+	return Color8((key >> 8 & 15) * 17, (key >> 4 & 15) * 17, (key & 15) * 17)
 
 
 static func _greys(count: int) -> PackedColorArray:

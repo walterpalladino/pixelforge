@@ -36,12 +36,14 @@ func set_document(document: Document) -> void:
 		_document.layer_properties_changed.disconnect(_on_layer_properties_changed)
 		_document.properties_changed.disconnect(_on_properties_changed)
 		_document.size_changed.disconnect(_on_size_changed)
+		_document.palette_changed.disconnect(_on_palette_changed)
 	_document = document
 	_document.layer_pixels_changed.connect(_on_pixels_changed)
 	_document.layers_changed.connect(check_all)
 	_document.layer_properties_changed.connect(_on_layer_properties_changed)
 	_document.properties_changed.connect(_on_properties_changed)
 	_document.size_changed.connect(_on_size_changed)
+	_document.palette_changed.connect(_on_palette_changed)
 	check_all()
 
 
@@ -94,7 +96,8 @@ func check_all() -> void:
 		for rule: TargetRule in _mode.rules:
 			var found: Found = Found.new()
 			found.rule = rule
-			found.clashes = rule.check(picture, _document.background_index, rule.places(whole, _document.size))
+			found.clashes = rule.check(picture, _document.background_index, rule.places(whole, _document.size),
+				_document.get_palette().get_colors())
 			_found.append(found)
 	changed.emit()
 
@@ -133,7 +136,8 @@ func _recheck(found: Found, picture: Image, area: Rect2i) -> void:
 				outside.append(clash)
 		kept = outside
 		checked = found.rule.places(checked, size)
-	kept.append_array(found.rule.check(picture, _document.background_index, checked))
+	kept.append_array(found.rule.check(picture, _document.background_index, checked,
+		_document.get_palette().get_colors()))
 	found.clashes = kept
 
 
@@ -158,3 +162,13 @@ func _on_properties_changed() -> void:
 
 func _on_size_changed(_size: Vector2i) -> void:
 	check_all()
+
+
+## Rules that look at colours (HAM, M7-20) are checked again.
+func _on_palette_changed() -> void:
+	if _mode == null:
+		return
+	for rule: TargetRule in _mode.rules:
+		if rule.uses_colors:
+			check_all()
+			return

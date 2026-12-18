@@ -22,8 +22,11 @@ extends TargetProfile
 ## Attribute views (M7-19): Bitplanes (each pixel's index as a grey), then each
 ## plane alone (BitplaneView).
 ##
+## - "HAM" and "HAM Interlaced" (M7-20): LowRes hold-and-modify (HamMode,
+##   HamRule), up to 256 of HAM's 4,096 colours; view HAM Codes.
+##
 ## Not here (yet): overscan sizes (they depend on the monitor and the Overscan
-## preferences, so there is no one size to offer) and HAM (M7-20).
+## preferences, so there is no one size to offer).
 
 const ID: StringName = &"amiga_ocs"
 const PLATFORM: String = "Amiga"
@@ -36,6 +39,8 @@ const HIRES: StringName = &"hires"
 const HIRES_LACED: StringName = &"hires_laced"
 const EHB: StringName = &"ehb"
 const EHB_LACED: StringName = &"ehb_laced"
+const HAM: StringName = &"ham"
+const HAM_LACED: StringName = &"ham_laced"
 ## Width over height of a lowres, non-interlaced pixel.
 const PAL_ASPECT: float = 1.07
 const NTSC_ASPECT: float = 0.83
@@ -49,6 +54,8 @@ func _init() -> void:
 	modes.append(make_mode(HIRES_LACED, "HiRes Interlaced", 640, 2, 4, BIT_DEPTH, &"db16"))
 	modes.append(ExtraHalfBriteMode.new(EHB, "Extra Half-Brite", 1))
 	modes.append(ExtraHalfBriteMode.new(EHB_LACED, "Extra Half-Brite Interlaced", 2))
+	modes.append(HamMode.new(HAM, "HAM", 1))
+	modes.append(HamMode.new(HAM_LACED, "HAM Interlaced", 2))
 	exporters.append(AmigaIlbmFormat.new())
 
 
@@ -67,6 +74,7 @@ const CAMG_MODES: Dictionary[StringName, int] = {
 	&"lowres": 0x0, &"lowres_laced": 0x4,
 	&"hires": 0x8000, &"hires_laced": 0x8004,
 	&"ehb": 0x80, &"ehb_laced": 0x84,
+	&"ham": 0x800, &"ham_laced": 0x804,
 	&"superhires": 0x8020, &"superhires_laced": 0x8024,
 }
 
@@ -84,12 +92,16 @@ static func camg_of(mode_id: StringName, screen_id: StringName) -> int:
 
 
 ## The mode a CAMG display mode names (by its bits: the monitor is left to the
-## size, as older files have none); empty for HAM.
+## size, as older files have none); empty for HiRes HAM (not on OCS).
 static func mode_of_camg(camg: int) -> StringName:
+	var bits: int = camg & CAMG_LACE
 	if camg & CAMG_HAM:
-		return &""
-	var bits: int = camg & (CAMG_LACE | CAMG_EHB)
-	if camg & CAMG_EHB == 0 and camg & CAMG_HIRES:
+		if camg & CAMG_HIRES:
+			return &""
+		bits = camg & (CAMG_LACE | CAMG_HAM)
+	elif camg & CAMG_EHB:
+		bits = camg & (CAMG_LACE | CAMG_EHB)
+	elif camg & CAMG_HIRES:
 		bits = camg & (CAMG_LACE | CAMG_HIRES | CAMG_SUPERHIRES)
 	for mode_id: StringName in CAMG_MODES:
 		if CAMG_MODES[mode_id] == bits:

@@ -38,7 +38,8 @@ func places(area: Rect2i, picture_size: Vector2i) -> Rect2i:
 	return Rect2i(start, end - start).intersection(Rect2i(Vector2i.ZERO, picture_size))
 
 
-func check(picture: Image, background: int, area: Rect2i) -> Array[TargetClash]:
+func check(picture: Image, background: int, area: Rect2i,
+		_colors: PackedColorArray = PackedColorArray()) -> Array[TargetClash]:
 	var clashes: Array[TargetClash] = []
 	var whole: Rect2i = places(area, picture.get_size())
 	var data: PackedByteArray = picture.get_data()
@@ -362,7 +363,8 @@ func kept_colors(counts: PackedInt32Array, background: int) -> PackedByteArray:
 
 
 ## Keeps each cell's colours counted through the stroke (see CellJudge).
-func judge(shown: Callable, picture_size: Vector2i, background: int) -> RuleJudge:
+func judge(shown: Callable, picture_size: Vector2i, background: int,
+		_colors: PackedColorArray = PackedColorArray()) -> RuleJudge:
 	return CellJudge.new(self, shown, picture_size, background)
 
 

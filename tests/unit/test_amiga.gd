@@ -37,7 +37,7 @@ func test_the_amiga_is_built_in() -> void:
 	var ids: Array[String] = []
 	for mode: TargetMode in profile.modes:
 		ids.append(String(mode.id))
-	assert_array(ids).contains_exactly(["lowres", "lowres_laced", "hires", "hires_laced", "ehb", "ehb_laced"])
+	assert_array(ids).contains_exactly(["lowres", "lowres_laced", "hires", "hires_laced", "ehb", "ehb_laced", "ham", "ham_laced"])
 	assert_str(String(profile.exporters[0].id)).is_equal("amiga_ilbm")
 
 
@@ -224,13 +224,15 @@ func test_image_target_has_an_amiga_submenu_with_both_chip_sets() -> void:
 		"HiRes Interlaced (PAL) — 640×512", "HiRes Interlaced (NTSC) — 640×400",
 		"Extra Half-Brite (PAL) — 320×256", "Extra Half-Brite (NTSC) — 320×200",
 		"Extra Half-Brite Interlaced (PAL) — 320×512", "Extra Half-Brite Interlaced (NTSC) — 320×400",
+		"HAM (PAL) — 320×256", "HAM (NTSC) — 320×200",
+		"HAM Interlaced (PAL) — 320×512", "HAM Interlaced (NTSC) — 320×400",
 		"Amiga ECS",
 		"Super-HiRes (PAL) — 1280×256", "Super-HiRes (NTSC) — 1280×200",
 		"Super-HiRes Interlaced (PAL) — 1280×512", "Super-HiRes Interlaced (NTSC) — 1280×400"])
 	assert_bool(amiga.is_item_separator(0)).is_true()
-	assert_bool(amiga.is_item_separator(13)).is_true()
+	assert_bool(amiga.is_item_separator(17)).is_true()
 	assert_str(str(amiga.get_item_metadata(6))).is_equal("amiga_ocs/hires/ntsc")
-	assert_str(str(amiga.get_item_metadata(16))).is_equal("amiga_ecs/superhires_laced/pal")
+	assert_str(str(amiga.get_item_metadata(20))).is_equal("amiga_ecs/superhires_laced/pal")
 	assert_array(Array(TargetProfiles.platforms())).contains_exactly(["ZX Spectrum", "C64", "Amiga"])
 	assert_int(TargetProfiles.of_platform("Amiga").size()).is_equal(2)
 

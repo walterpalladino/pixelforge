@@ -12,7 +12,8 @@ func _init(entries: int, rule_name: String = "Palette entries") -> void:
 	name = rule_name
 
 
-func refusal(shown: Callable, _picture_size: Vector2i, _background: int, pixel: Vector2i, index: int) -> String:
+func refusal(shown: Callable, _picture_size: Vector2i, _background: int, pixel: Vector2i, index: int,
+		_colors: PackedColorArray = PackedColorArray()) -> String:
 	var old: int = shown.call(pixel.x, pixel.y)
 	return "Uses entries past the first %d." % count if index >= count and old < count else ""
 
@@ -48,7 +49,8 @@ func fix(picture: Image, colors: PackedColorArray, background: int, area: Rect2i
 	return rows
 
 
-func check(picture: Image, background: int, area: Rect2i) -> Array[TargetClash]:
+func check(picture: Image, background: int, area: Rect2i,
+		_colors: PackedColorArray = PackedColorArray()) -> Array[TargetClash]:
 	var clashes: Array[TargetClash] = []
 	var whole: Rect2i = places(area, picture.get_size())
 	var data: PackedByteArray = picture.get_data()

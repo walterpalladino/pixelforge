@@ -7,6 +7,8 @@ extends TargetExporter
 ##   2 Super-HiRes), whatever the palette's size;
 ## - the colour map of the mode's colour registers at 4 bits per channel (Extra
 ##   Half-Brite: entries 0-31 only, the machine makes 32-63), padded with black;
+## - HAM (M7-20): 6 planes of HAM6 codes (HamRule.encode_row()) and the 16 base
+##   colours; a picture breaking HAM is refused;
 ## - the cycle ranges as `CRNG`, and the screen's pixel aspect;
 ## - no mask plane: clear pixels are written as the background colour.
 ## Opening such a file needs no reader of its own: IlbmCodec reads it and
@@ -34,6 +36,13 @@ func problems(shown: AttributePicture, mode: TargetMode) -> PackedStringArray:
 				outside += 1
 	if outside > 0:
 		found.append("%d pixels use entries past the first %d: Image > Fix Clashes mends them." % [outside, mode.colors])
+	if mode is HamMode and found.is_empty():
+		var broken: int = 0
+		for clash: TargetClash in HamRule.new().check(shown.picture, shown.background,
+				Rect2i(Vector2i.ZERO, shown.size), shown.colors):
+			broken += clash.rect.get_area()
+		if broken > 0:
+			found.append("%d pixels break HAM: Image > Fix Clashes mends them." % broken)
 	return found
 
 
@@ -57,24 +66,34 @@ func warnings(shown: AttributePicture, mode: TargetMode) -> PackedStringArray:
 
 func write(shown: AttributePicture, mode: TargetMode) -> PackedByteArray:
 	var screen: TargetScreen = _screen_of(shown, mode)
+	var ham: bool = mode is HamMode
+	var registers: int = HamRule.BASES if ham else mode.free_colors()
 	var picture: IndexedPicture = IndexedPicture.create(shown.size, shown.colors.slice(0, mode.colors))
+	var lookup: HamRule.Lookup = HamRule.Lookup.new(shown.colors) if ham else null
 	for y: int in shown.size.y:
+		var row: PackedInt32Array = PackedInt32Array()
 		for x: int in shown.size.x:
-			IndexImage.put(picture.pixels, x, y, shown.index_at(x, y), IndexImage.OPAQUE)
+			row.append(shown.index_at(x, y))
+		if ham:
+			row = HamRule.encode_row(row, lookup)
+		for x: int in shown.size.x:
+			IndexImage.put(picture.pixels, x, y, row[x], IndexImage.OPAQUE)
 	for cycle: CycleRange in shown.ranges:
 		picture.ranges.append(cycle.clone())
 	picture.pixel_aspect = screen.pixel_aspect
 	var options: IlbmCodec.WriteOptions = IlbmCodec.WriteOptions.new()
 	options.planes = planes_of(mode)
-	options.colors = mode.free_colors()
+	options.colors = registers
 	options.four_bit = true
 	options.display_mode = AmigaProfile.camg_of(mode.id, screen.id)
 	options.mask = false
 	return IlbmCodec.write(picture, options)
 
 
-## Bitplanes for the mode's colours (64: 6).
+## Bitplanes for the mode's colours (64: 6; HAM: 6).
 static func planes_of(mode: TargetMode) -> int:
+	if mode is HamMode:
+		return HamMode.PLANES
 	var planes: int = 1
 	while 1 << planes < mode.colors:
 		planes += 1

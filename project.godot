@@ -34,6 +34,10 @@ window/size/viewport_height=720
 
 enabled=PackedStringArray("res://addons/gdUnit4/plugin.cfg")
 
+[gdunit4]
+
+settings/test/test_timeout_seconds=30
+
 [gui]
 
 common/auto_focus_strategy=1

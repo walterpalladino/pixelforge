@@ -456,10 +456,12 @@ func test_ilbm_reads_pbm_transparent_colour_and_ccrt() -> void:
 	assert_float(cycle.speed).is_equal(4.0)
 
 
-func test_ilbm_refuses_ham_and_true_colour() -> void:
+func test_ilbm_refuses_ham8_and_true_colour() -> void:
+	# HAM6 is read since M7-20 (test_amiga_ham); HAM8 (8 planes, AGA) is not.
 	var ham: Dictionary[String, PackedByteArray] = {"CAMG": PackedByteArray([0, 0, 0x08, 0])}
-	assert_str(IlbmCodec.read(_form("ILBM", Vector2i(1, 1), 6, 0, 0, ham, PackedByteArray([0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]))).error) \
-		.contains("HAM")
+	var body: PackedByteArray = PackedByteArray()
+	body.resize(16)
+	assert_str(IlbmCodec.read(_form("ILBM", Vector2i(1, 1), 8, 0, 0, ham, body)).error).contains("HAM8")
 	var none: Dictionary[String, PackedByteArray] = {}
 	assert_str(IlbmCodec.read(_form("ILBM", Vector2i(1, 1), 24, 0, 0, none, PackedByteArray())).error).is_not_empty()
 

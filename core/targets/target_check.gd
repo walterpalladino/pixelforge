@@ -47,7 +47,8 @@ static func clashes(document: Document, mode: TargetMode, area: Rect2i = Rect2i(
 		return found
 	var picture: Image = picture_of(document)
 	for rule: TargetRule in mode.rules:
-		found.append_array(rule.check(picture, document.background_index, rule.places(checked, document.size)))
+		found.append_array(rule.check(picture, document.background_index, rule.places(checked, document.size),
+			document.get_palette().get_colors()))
 	return found
 
 

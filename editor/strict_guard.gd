@@ -49,7 +49,7 @@ func _init(document: Document, layer: Layer, mode: TargetMode) -> void:
 	_above = _stacked(above)
 	_below = _stacked(below)
 	for rule: TargetRule in mode.rules:
-		_judges.append(rule.judge(_shown, _size, _background))
+		_judges.append(rule.judge(_shown, _size, _background, document.get_palette().get_colors()))
 
 
 ## Whether the stroke may write `index` (with `coverage`) at `pixel` of the layer.
