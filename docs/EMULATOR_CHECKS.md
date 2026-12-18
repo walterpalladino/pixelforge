@@ -7,7 +7,8 @@ PixelForge's target exports (Retro targets in the manual) are tested byte by byt
 - [C64 in the original programs (by hand)](#c64-in-the-original-programs-by-hand)
 - [ZX Spectrum (automated, ZEsarUX)](#zx-spectrum-automated-zesarux)
 - [ZX Spectrum by eye](#zx-spectrum-by-eye)
-- [Adding a machine](#adding-a-machine) (Amiga M7-21, VGA M7-26)
+- [Amiga (automated, Amiberry)](#amiga-automated-amiberry)
+- [Adding a machine](#adding-a-machine) (VGA M7-26)
 - [Results](#results)
 
 ## Running the checks
@@ -15,9 +16,10 @@ PixelForge's target exports (Retro targets in the manual) are tested byte by byt
 What you need:
 
 - Godot 4.8 (`GODOT_BIN`), as for the unit tests.
-- One or both emulators. Each check runs when its emulator is given:
+- One or more emulators. Each check runs when its emulator is given:
   - **C64:** [VICE](https://vice-emu.sourceforge.io/) 3.x with `x64sc` (`VICE_BIN`). On macOS, use the `bin/x64sc` launcher of the VICE folder, not the `.app`.
   - **ZX Spectrum:** [ZEsarUX](https://github.com/chernandezba/zesarux) (`ZESARUX_BIN`). On macOS, use the binary inside the app: `zesarux.app/Contents/MacOS/zesarux`.
+  - **Amiga:** [Amiberry](https://amiberry.com/) (`AMIBERRY_BIN`), with Kickstart 3.1 and the Workbench 3.1 disks. See [the Amiga check](#amiga-automated-amiberry) for what else it needs.
 
 ```sh
 GODOT_BIN=/path/to/Godot \
@@ -28,7 +30,9 @@ tools/run_emulator_checks.sh
 
 Both together take about a minute and a half. A VICE window may appear briefly (minimized) for each C64 case; ZEsarUX runs without one.
 
-Set `CHECK_OUT=/some/folder` to keep the files somewhere easy to find. Otherwise they go to the project's `user://` folder, under `c64_vice_check` and `zx_zesarux_check`.
+Set `CHECK_OUT=/some/folder` to keep the files somewhere easy to find. Otherwise they go to the project's `user://` folder, under `c64_vice_check`, `zx_zesarux_check` and `amiga_amiberry_check`.
+
+Each check is stopped if it runs past its time limit, reported as TIMED OUT. The limits are 300 s for the C64, 120 s for the Spectrum and 1200 s for the Amiga. `CHECK_TIMEOUT` (seconds) changes them all.
 
 The exit code is 0 when every case matches, 1 when one does not, and 2 when Godot or no emulator is given. Neither emulator's own settings are used or changed: VICE runs with `-default` and a configuration file of its own, ZEsarUX with `--noconfigfile`.
 
@@ -137,9 +141,94 @@ What this proves: the bitmap's thirds and line order, the attribute bits (ink, p
 
 FLASH *timing* (16 frames each way) is not compared. Check it once by eye: open `scr_pattern.scr` in an emulator with a window (Fuse, or ZEsarUX's Smart Load), and set PixelForge's view of the same document beside it with colour cycling on. The same cells should swap at the same rate, 0.32 s each way.
 
+## Amiga (automated, Amiberry)
+
+### What it does
+
+`tools/check_amiga_amiberry.gd` exports one case per Amiga mode. Each case is shown by the Amiga's own ILBM reader and compared pixel by pixel. The reader is MultiView on Workbench 3.1, which reads the file through `ilbm.datatype`: BMHD, CMAP, CAMG and BODY. No PixelForge code runs on the Amiga.
+
+| Case | Mode, screen | Machine | Picture |
+| --- | --- | --- | --- |
+| lowres_scene | LowRes, PAL | A500 (OCS) | a scene drawn in the start palette |
+| lowres_laced_pattern | LowRes Interlaced, NTSC | A500 (OCS) | every entry in every column and line |
+| hires_pattern | HiRes, PAL | A500 (OCS) | every entry in every column and line |
+| hires_laced_scene | HiRes Interlaced, NTSC | A500 (OCS) | scene |
+| ehb_pattern | Extra Half-Brite, PAL | A500 (OCS) | all 64 entries, the 32 half-bright ones included |
+| ehb_laced_scene | Extra Half-Brite Interlaced, NTSC | A500 (OCS) | scene |
+| ham_scene | HAM, PAL | A500 (OCS) | a scene converted to HAM |
+| ham_laced_pattern | HAM Interlaced, NTSC | A500 (OCS) | random entries mended by Fix Clashes (many single-channel changes) |
+| superhires_pattern | Super-HiRes, PAL | A500+ (ECS) | single-pixel diagonals of the 4 colours |
+| superhires_laced_scene | Super-HiRes Interlaced, NTSC | A500+ (ECS) | scene |
+
+**Machines.** Each mode runs on a machine that has it. The OCS modes run on an A500 with the original chip set, the ECS modes on an A500+. Both use Kickstart 3.1, because MultiView and the datatypes need AmigaOS 3.0 or later. The A500+'s own Kickstart 2.04 has no ILBM reader. Kickstart 3.1 on these machines was a common upgrade, and the chips decide which modes can be shown.
+
+For each case it:
+
+1. Makes the document and exports it with File > Export for Target's format.
+2. Boots Amiberry from a folder unpacked from the Workbench 3.1 disk (once, with `tools/adf_extract.py`). The folder's own startup-sequence:
+   - sets up the assigns;
+   - loads the PAL and NTSC monitor drivers from the Storage disk, so NTSC screens open on a PAL machine;
+   - runs IPrefs with pointer preferences whose image is clear, so the mouse pointer is invisible and covers nothing;
+   - runs `MultiView SYS:case.iff SCREEN BACKDROP`, which shows the picture on a screen of the file's own display mode, with no title bar or borders.
+3. Captures Amiberry's window with macOS `screencapture`, at 14 s and then every few seconds until a capture matches (up to 44 s). Amiberry has no screenshot command. The window is found by Amiberry's process with `tools/amiga_window.swift`, built once with `swiftc`. Captures come tagged with the display's colour space (Display P3) and are converted back to sRGB with `sips`.
+4. Finds the picture in the capture: the area that is not the border colour. From that it gets the scale (whole capture pixels per Amiga pixel) and the offset that matches best. Then it compares the centre of every Amiga pixel with the export's colour, within 24 per channel.
+
+Amiberry settings that matter, all set by the check:
+- **`--model` before `-r`:** the model is a preset that otherwise puts its own Kickstart back.
+- **Nearest-neighbour scaling:** without it the pixels are smoothed.
+- **Interlaced modes, `gfx_linemode=double2` (double, frames):** both fields are woven. By default Amiberry shows one field with its lines doubled, so every other line of an interlaced picture is never seen.
+- **ECS modes, Super-HiRes output (`gfx_resolution=superhires`, a 1440-wide window):** otherwise pairs of Super-HiRes pixels are merged.
+
+### Running it
+
+What it needs:
+- **Amiberry** (`AMIBERRY_BIN`): the binary inside the app, `Amiberry.app/Contents/MacOS/Amiberry`. Tested with 5.6.1.
+- **Kickstart 3.1** (`AMIGA_KICKSTART`): version 40.63, A500/A600/A2000. Some TOSEC "40.63" files are relocated dumps that show a green screen; use a ROM whose first bytes are `11 14 4E F9 00 F8 00 D2`.
+- **The Workbench 3.1 Workbench and Storage disks** (`AMIGA_WORKBENCH`, `AMIGA_STORAGE`, `.adf`).
+- **python3, and swiftc** from Xcode's command line tools.
+- **The Screen Recording permission** for the app that runs the check, such as VS Code or Terminal. No input permission is needed: nothing is typed or clicked.
+
+```sh
+GODOT_BIN=/path/to/Godot \
+AMIBERRY_BIN=/path/to/Amiberry.app/Contents/MacOS/Amiberry \
+AMIGA_KICKSTART=/path/to/kick31.rom \
+AMIGA_WORKBENCH=/path/to/amiga-os-310-workbench.adf \
+AMIGA_STORAGE=/path/to/amiga-os-310-storage.adf \
+tools/run_emulator_checks.sh
+```
+
+- **Time and windows:** the ten cases take about three and a half minutes. Each opens an Amiberry window for about 30 s; leave it on screen and don't cover it with a full-screen app.
+- **Choosing cases:** `AMIGA_CASES=ham_scene,ehb_pattern` runs only those.
+- **Files kept:** the output folder (`CHECK_OUT`, or `user://amiga_amiberry_check`) keeps, for each case:
+  - the `.iff`;
+  - `<case>_amiberry.png`, the capture compared, with the title bar removed;
+  - `<case>_diff.png` when it fails.
+  - It also keeps the unpacked boot folder: drop any ILBM in as `boot/case.iff` to see it on the Amiga yourself.
+
+### Checking the check
+
+`AMIGA_DAMAGE=1` changes colour entry 1's red in the CMAP of the file the Amiga reads, and prints how many pixels use entry 1. This was done when the check was written, and every case failed by exactly the damaged pixels:
+
+- **HiRes pattern:** 10,240 pixels, every pixel of entry 1.
+- **HAM scene:** 2,161 pixels.
+- **Super-HiRes Interlaced scene:** 95,168 pixels.
+- **Extra Half-Brite pattern:** 2,560, entry 1 and also entry 33, the half-bright copy the chips make from entry 1.
+- **LowRes scene:** passed, since it never uses entry 1.
+
+### What it proves and what it does not
+
+**It proves** that the Amiga's own ILBM reader shows each export, in its own display mode, exactly as PixelForge shows it. That covers:
+- **The file:** bitplanes and their order, ByteRun1 compression, the colour registers at 4 bits per channel, CAMG (LowRes, HiRes, Interlaced, Extra Half-Brite, HAM, Super-HiRes, and PAL or NTSC).
+- **What the chips make:** HAM codes, and Extra Half-Brite's half-bright colours.
+- **NTSC heights.**
+
+**It does not prove** that Deluxe Paint opens the files. Driving Deluxe Paint needs mouse clicks in its requesters, which would need input control of the Mac. On macOS 27 that comes only with "System & App Protection Override", which grants full control of the computer and is not worth it here. Deluxe Paint III can also not open HAM or Super-HiRes pictures. Opening the exports in Deluxe Paint by hand is left as a check of its own.
+
+**Not covered:** colour cycling ranges (CRNG) are kept in the files, but MultiView doesn't cycle them.
+
 ## Adding a machine
 
-The Amiga (M7-21) and VGA (M7-26) checks follow the same steps:
+The VGA check (M7-26) follows the same steps:
 
 1. **Cases:**
    - a converted many-coloured scene;
@@ -159,3 +248,4 @@ The Amiga (M7-21) and VGA (M7-26) checks follow the same steps:
 | --- | --- | --- | --- |
 | 2026-12-17 | C64 (Koala, Art Studio, SpritePad, multicolour and hires sprites) | VICE 3.7.1 x64sc (arm64, GTK3, macOS), pepto-pal | All 6 cases match pixel for pixel; borders right; all 16 colours identical to PixelForge's "C64 (Pepto)". Damaged files fail where expected. Not yet checked in the original programs. |
 | 2026-12-17 | ZX Spectrum (.scr: scene, pattern with BRIGHT, both blacks, FLASH) | ZEsarUX 12.1 (macOS), 48K | Both cases match pixel for pixel. ZEsarUX draws normal colours at C0 where PixelForge's "ZX Spectrum" palette has D7 (bright ones agree); each still matches its own entry. Damaged files fail by exactly the damaged pixels. FLASH timing not yet checked by eye. |
+| 2026-12-18 | Amiga OCS and ECS (ILBM: LowRes, HiRes, Interlaced, Extra Half-Brite, HAM, Super-HiRes; PAL and NTSC) | Amiberry 5.6.1 (arm64, macOS), A500 OCS and A500+ ECS, Kickstart 3.1, Workbench 3.1 MultiView | All 10 cases match pixel for pixel (1,889,280 pixels). Damaged colour maps fail by exactly the damaged pixels (Extra Half-Brite also by the half-bright copies the chips make). Not opened in Deluxe Paint: driving it needs input control of the Mac, and Deluxe Paint III has no HAM or Super-HiRes. |

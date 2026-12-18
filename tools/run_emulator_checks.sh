@@ -4,8 +4,14 @@
 # its emulator is given; at least one must be.
 #   VICE_BIN     VICE's x64sc (C64)            .../vice/bin/x64sc
 #   ZESARUX_BIN  ZEsarUX's binary (ZX Spectrum) .../zesarux.app/Contents/MacOS/zesarux
+#   AMIBERRY_BIN Amiberry's binary (Amiga)     .../Amiberry.app/Contents/MacOS/Amiberry
+#                with AMIGA_KICKSTART (Kickstart 3.1), AMIGA_WORKBENCH and
+#                AMIGA_STORAGE (the Workbench 3.1 Workbench and Storage disks)
 # A VICE window may open briefly (minimized) for each C64 case; ZEsarUX runs
-# without one.
+# without one; Amiberry opens a window for each Amiga case (it is captured, so
+# leave it on screen).
+# Each check is stopped if it runs past its time limit (CHECK_TIMEOUT seconds
+# changes them all).
 # Usage: GODOT_BIN=/path/to/godot VICE_BIN=... ZESARUX_BIN=... tools/run_emulator_checks.sh
 # CHECK_OUT=/folder keeps the files, programs and screenshots somewhere else
 # (default: the project's user:// folder).
@@ -21,18 +27,32 @@ fi
 checks=()
 if [[ -n "${VICE_BIN:-}" ]]; then checks+=(check_c64_vice); fi
 if [[ -n "${ZESARUX_BIN:-}" ]]; then checks+=(check_zx_zesarux); fi
+if [[ -n "${AMIBERRY_BIN:-}" ]]; then checks+=(check_amiga_amiberry); fi
 if [[ ${#checks[@]} -eq 0 ]]; then
-	echo "Set VICE_BIN (C64) and/or ZESARUX_BIN (ZX Spectrum)." >&2
+	echo "Set VICE_BIN (C64), ZESARUX_BIN (ZX Spectrum) and/or AMIBERRY_BIN (Amiga)." >&2
 	exit 2
 fi
+
+# Seconds each check may take: about 4x what it needs.
+limit_of() {
+	case "$1" in
+		check_c64_vice) echo "${CHECK_TIMEOUT:-300}" ;;
+		check_zx_zesarux) echo "${CHECK_TIMEOUT:-120}" ;;
+		check_amiga_amiberry) echo "${CHECK_TIMEOUT:-1200}" ;;   # ten cases, ~30 s each
+	esac
+}
 
 failed=0
 for check in "${checks[@]}"; do
 	echo "== ${check}"
 	status=0
-	output="$("$GODOT_BIN" --headless --path . --script "res://tools/${check}.gd" 2>&1)" || status=$?
+	limit="$(limit_of "$check")"
+	output="$(timeout -k 10 "$limit" "$GODOT_BIN" --headless --path . --script "res://tools/${check}.gd" 2>&1)" || status=$?
 	echo "$output" | grep -vE "Case mismatch|open_internal|^ +at: |^Godot Engine|^OpenGL API|^$" || true
-	if [[ $status -ne 0 ]]; then
+	if [[ $status -eq 124 ]]; then
+		echo "${check} TIMED OUT: stopped after ${limit} s"
+		failed=1
+	elif [[ $status -ne 0 ]]; then
 		echo "${check} FAILED (exit ${status})"
 		failed=1
 	fi
