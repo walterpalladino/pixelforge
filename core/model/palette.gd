@@ -10,7 +10,9 @@ extends Resource
 
 const MIN_SIZE: int = 2
 const MAX_SIZE: int = 256
-const BIT_DEPTHS: Array[int] = [3, 4, 6, 8]
+## 2 bits: Amiga ECS Super-HiRes (64 colours); 3: 512-colour machines; 4: Amiga
+## OCS; 6: VGA; 8: full.
+const BIT_DEPTHS: Array[int] = [2, 3, 4, 6, 8]
 const DEFAULT_BIT_DEPTH: int = 8
 
 var name: String = "Palette":

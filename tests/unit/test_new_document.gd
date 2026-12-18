@@ -58,7 +58,7 @@ func test_dialog_presets_fill_the_size_and_editing_makes_it_custom() -> void:
 func test_dialog_sizes_stay_within_limits() -> void:
 	var dialog: NewDocumentDialog = auto_free(NewDocumentDialog.new())
 	dialog.set_custom_size(Vector2i(2, 5000))
-	assert_that(dialog.get_size_choice()).is_equal(Vector2i(8, 1024))
+	assert_that(dialog.get_size_choice()).is_equal(Vector2i(8, 1280))
 
 
 func test_dialog_reports_the_choice() -> void:

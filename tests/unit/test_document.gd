@@ -1,8 +1,9 @@
 extends GdUnitTestSuite
 
 
-func test_size_is_clamped_to_8_and_1024() -> void:
-	assert_that(Document.new(Vector2i(2, 2000)).size).is_equal(Vector2i(8, 1024))
+func test_size_is_clamped_to_8_and_1280() -> void:
+	assert_that(Document.new(Vector2i(2, 2000)).size).is_equal(Vector2i(8, 1280))
+	assert_bool(Document.is_valid_size(Vector2i(1280, 512))).is_true()
 	assert_bool(Document.is_valid_size(Vector2i(1024, 768))).is_true()
 	assert_bool(Document.is_valid_size(Vector2i(7, 100))).is_false()
 

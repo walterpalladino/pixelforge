@@ -35,6 +35,8 @@ func test_snap_to_bit_depths() -> void:
 	assert_that(Palette.snap(color, 6)).is_equal(Color8(130, 8, 251))
 	# 3 bits: 130 -> 4 -> 146.
 	assert_int(Palette.snap(color, 3).r8).is_equal(146)
+	# 2 bits (Amiga ECS Super-HiRes): 130 -> 2 -> 170, 7 -> 0, 250 -> 3 -> 255.
+	assert_that(Palette.snap(color, 2)).is_equal(Color8(170, 0, 255))
 
 
 func test_edits_snap_to_the_palette_bit_depth() -> void:

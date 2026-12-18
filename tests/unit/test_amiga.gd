@@ -206,7 +206,7 @@ func test_the_new_dialog_offers_every_amiga_screen() -> void:
 	assert_that(dialog.get_size_choice()).is_equal(Vector2i(640, 512))
 
 
-func test_image_target_has_an_amiga_submenu() -> void:
+func test_image_target_has_an_amiga_submenu_with_both_chip_sets() -> void:
 	var screen: MainScreen = auto_free(MainScreen.new())
 	add_child(screen)
 	(screen.find_child("Image", true, false) as PopupMenu).about_to_popup.emit()
@@ -214,31 +214,109 @@ func test_image_target_has_an_amiga_submenu() -> void:
 	var texts: Array[String] = []
 	for at: int in amiga.item_count:
 		texts.append(amiga.get_item_text(at))
-	# One profile so far: no heading, just its eight screens.
+	# Two profiles: each under a heading of its name.
 	assert_array(texts).contains_exactly([
+		"Amiga OCS",
 		"LowRes (PAL) — 320×256", "LowRes (NTSC) — 320×200",
 		"LowRes Interlaced (PAL) — 320×512", "LowRes Interlaced (NTSC) — 320×400",
 		"HiRes (PAL) — 640×256", "HiRes (NTSC) — 640×200",
-		"HiRes Interlaced (PAL) — 640×512", "HiRes Interlaced (NTSC) — 640×400"])
-	assert_str(str(amiga.get_item_metadata(5))).is_equal("amiga_ocs/hires/ntsc")
-
-
-func test_profiles_of_a_platform_are_grouped() -> void:
-	var ecs: TargetProfile = TargetProfile.new(&"amiga_ecs", "Amiga ECS", AmigaProfile.PLATFORM)
-	var mode: TargetMode = TargetMode.new(&"superhires", "Super-HiRes",
-		[TargetScreen.new(&"pal", "PAL", Vector2i(1280, 256), 0.27)] as Array[TargetScreen])
-	ecs.modes.append(mode)
-	TargetProfiles.register(ecs)
+		"HiRes Interlaced (PAL) — 640×512", "HiRes Interlaced (NTSC) — 640×400",
+		"Amiga ECS",
+		"Super-HiRes (PAL) — 1280×256", "Super-HiRes (NTSC) — 1280×200",
+		"Super-HiRes Interlaced (PAL) — 1280×512", "Super-HiRes Interlaced (NTSC) — 1280×400"])
+	assert_bool(amiga.is_item_separator(0)).is_true()
+	assert_bool(amiga.is_item_separator(9)).is_true()
+	assert_str(str(amiga.get_item_metadata(6))).is_equal("amiga_ocs/hires/ntsc")
+	assert_str(str(amiga.get_item_metadata(12))).is_equal("amiga_ecs/superhires_laced/pal")
 	assert_array(Array(TargetProfiles.platforms())).contains_exactly(["ZX Spectrum", "C64", "Amiga"])
 	assert_int(TargetProfiles.of_platform("Amiga").size()).is_equal(2)
-	var screen: MainScreen = auto_free(MainScreen.new())
-	add_child(screen)
-	(screen.find_child("Image", true, false) as PopupMenu).about_to_popup.emit()
-	var amiga: PopupMenu = screen.target_submenu("Amiga")
-	# Two profiles: each under a heading of its name.
-	assert_bool(amiga.is_item_separator(0)).is_true()
-	assert_str(amiga.get_item_text(0)).is_equal("Amiga OCS")
-	assert_bool(amiga.is_item_separator(9)).is_true()
-	assert_str(amiga.get_item_text(9)).is_equal("Amiga ECS")
-	assert_str(amiga.get_item_text(10)).is_equal("Super-HiRes — 1280×256")
-	TargetProfiles.unregister(&"amiga_ecs")
+
+
+# ECS (M7-16) ------------------------------------------------------------------------
+
+func _ecs_mode(mode_id: StringName) -> TargetMode:
+	return TargetProfiles.find(AmigaEcsProfile.ID).get_mode(mode_id)
+
+
+func test_ecs_has_super_hires_in_4_of_64_colours() -> void:
+	var ecs: TargetProfile = TargetProfiles.find(AmigaEcsProfile.ID)
+	assert_str(ecs.name).is_equal("Amiga ECS")
+	assert_str(ecs.platform).is_equal("Amiga")
+	var ids: Array[String] = []
+	for mode: TargetMode in ecs.modes:
+		ids.append(String(mode.id))
+	assert_array(ids).contains_exactly(["superhires", "superhires_laced"])
+	for mode: TargetMode in ecs.modes:
+		assert_int(mode.colors).is_equal(4)
+		assert_int(mode.bit_depth).is_equal(2)
+		assert_object(mode.fixed_palette).is_null()
+		assert_int((mode.rules[0] as IndexLimitRule).count).is_equal(4)
+	var shires: TargetMode = _ecs_mode(&"superhires")
+	assert_object(shires.screens[0].size).is_equal(Vector2i(1280, 256))
+	assert_float(shires.screens[0].pixel_aspect).is_equal_approx(0.27, 0.001)
+	assert_object(shires.screens[1].size).is_equal(Vector2i(1280, 200))
+	assert_float(shires.screens[1].pixel_aspect).is_equal_approx(0.21, 0.001)
+	var laced: TargetMode = _ecs_mode(&"superhires_laced")
+	assert_object(laced.screens[0].size).is_equal(Vector2i(1280, 512))
+	assert_float(laced.screens[0].pixel_aspect).is_equal_approx(0.54, 0.001)
+	assert_object(laced.screens[1].size).is_equal(Vector2i(1280, 400))
+	assert_float(laced.screens[1].pixel_aspect).is_equal_approx(0.42, 0.001)
+	assert_str(ecs.describe(laced, laced.screens[1])).is_equal("Amiga ECS, Super-HiRes Interlaced (NTSC)")
+
+
+func test_an_ecs_document_starts_with_4_greys_at_2_bits() -> void:
+	var session: EditorSession = EditorSession.new(Document.create(Vector2i(8, 8)))
+	assert_str(session.new_target_document(AmigaEcsProfile.ID, &"superhires", &"pal")).is_empty()
+	var document: Document = session.document
+	assert_object(document.size).is_equal(Vector2i(1280, 256))
+	var palette: Palette = document.get_palette()
+	assert_int(palette.bit_depth).is_equal(2)
+	assert_object(palette.get_colors()).is_equal(PackedColorArray([Color8(0, 0, 0), Color8(85, 85, 85),
+		Color8(170, 170, 170), Color8(255, 255, 255)]))
+	assert_array(Array(TargetCheck.problems(document))).is_empty()
+	# A colour needing more than 2 bits, or a fifth entry, does not suit.
+	var mode: TargetMode = _ecs_mode(&"superhires")
+	var finer: Palette = Palette.new(PackedColorArray([Color.BLACK, Color8(0x88, 0x44, 0x22)]))
+	assert_str(mode.palette_problems(finer)[0]).contains("more than 2 bits")
+	assert_object(mode.fitted_palette(finer).get_color(1)).is_equal(Color8(170, 85, 0))
+	assert_str(mode.palette_problems(Palette.grayscale(5))[0]).is_equal("The palette has 5 entries; Super-HiRes shows 4.")
+
+
+func test_a_2_bit_palette_is_saved_and_read() -> void:
+	var session: EditorSession = EditorSession.new(Document.create(Vector2i(8, 8)))
+	assert_str(session.new_target_document(AmigaEcsProfile.ID, &"superhires_laced", &"ntsc")).is_empty()
+	var path: String = ProjectSettings.globalize_path(create_temp_dir("amiga_ecs").path_join("shires.pforge"))
+	assert_str(DocumentFile.write(session.document, path)).is_empty()
+	var back: LoadResult = DocumentFile.read(path)
+	assert_object(back.document).is_not_null()
+	assert_int(back.document.get_palette().bit_depth).is_equal(2)
+	assert_str(TargetCheck.target_text(back.document)).is_equal("amiga_ecs / superhires_laced / ntsc")
+
+
+func test_a_picture_converts_to_super_hires() -> void:
+	var session: EditorSession = EditorSession.new(Document.create(Vector2i(320, 200), BuiltinPalettes.make(&"db16")))
+	var layer: Layer = session.get_active_layer()
+	for y: int in 200:
+		for x: int in 320:
+			layer.set_pixel(x, y, (x / 20 + y / 25) % 16)
+	layer.mark_changed(Rect2i(0, 0, 320, 200))
+	assert_str(session.convert_to_target(AmigaEcsProfile.ID, &"superhires", &"pal", TargetConvert.Fit.STRETCH,
+		true, ColorMapper.Dithering.ORDERED)).is_empty()
+	var document: Document = session.document
+	assert_object(document.size).is_equal(Vector2i(1280, 256))
+	assert_int(document.get_palette().size()).is_less_equal(4)
+	assert_int(document.get_palette().bit_depth).is_equal(2)
+	assert_array(Array(TargetCheck.problems(document))).is_empty()
+	assert_array(TargetCheck.clashes(document, _ecs_mode(&"superhires"))).is_empty()
+
+
+func test_a_super_hires_canvas_shows_at_zoom_1() -> void:
+	# 1280 wide with pixels about a quarter as wide as tall: at zoom 1 the canvas
+	# is 1280 × 948 screen pixels, so a smaller area pans, as XGA does.
+	var layout: CanvasLayout = CanvasLayout.new()
+	layout.document_size = Vector2i(1280, 256)
+	layout.pixel_aspect = 0.27
+	assert_int(layout.fit_zoom(Vector2(1000, 700))).is_equal(1)
+	assert_float(layout.pixel_size().y).is_equal_approx(1.0 / 0.27, 0.001)
+	layout.aspect_correction = false
+	assert_int(layout.fit_zoom(Vector2(2600, 600))).is_equal(2)

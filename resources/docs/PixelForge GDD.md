@@ -35,7 +35,7 @@ Drawing on the CPU keeps every operation exact and testable. Uploading a 640×48
 
 ## Canvas & resolutions
 
-A document is a fixed-size indexed image from 8×8 up to 1024×1024, created from a preset or a custom size. Pixel aspect ratio (PAR) is a display setting only: the data is always a square grid.
+A document is a fixed-size indexed image from 8×8 up to 1280×1280 (raised from 1024 for Amiga ECS Super-HiRes, M7-16), created from a preset or a custom size. Pixel aspect ratio (PAR) is a display setting only: the data is always a square grid.
 
 | Preset | Size | PAR (w:h) | Group |
 | --- | --- | --- | --- |
@@ -321,7 +321,7 @@ A **target profile** adds hard limits to a document: resolution, a locked palett
 | C64 | Sprites | 24×21 hires / 12×21 multicolour | 1 colour, or 1 own + 2 shared multicolours | 64-byte sprite blocks |
 | Amiga OCS | LowRes / LowRes Interlaced | 320×256 / 320×512 PAL, 320×200 / 320×400 NTSC | No cells: 32 colours (5 planes) of 4,096; Extra Half-Brite 64 (32 derived); HAM6 as a stretch goal | ILBM with `CAMG` and `CRNG` |
 | Amiga OCS | HiRes / HiRes Interlaced | 640×256 / 640×512 PAL, 640×200 / 640×400 NTSC | No cells: 16 colours (4 planes) of 4,096 | ILBM with `CAMG` and `CRNG` |
-| Amiga ECS | Super-HiRes / Super-HiRes Interlaced | 1280×256 / 1280×512 PAL, 1280×200 / 1280×400 NTSC | No cells: 4 colours (2 planes) | ILBM with `CAMG` and `CRNG` |
+| Amiga ECS | Super-HiRes / Super-HiRes Interlaced | 1280×256 / 1280×512 PAL, 1280×200 / 1280×400 NTSC | No cells: 4 colours (2 planes) of 64 (2 bits per channel) | ILBM with `CAMG` and `CRNG` |
 
 **Profile features**
 
@@ -383,7 +383,7 @@ Eight milestones in order, then a later list; each ends with a gate that must pa
 | Transparency | Per-pixel coverage in RG8, all 256 entries usable. Exports without transparency warn and ask for a fill index |
 | Cycle ranges | Up to 8 per layer, plus a document-level set of 8 that matches Deluxe Paint and ILBM |
 | Layer opacity | None: every pixel is fully opaque or fully transparent (Reference layers excepted, display only) |
-| Maximum size | 1024×1024, which covers 1024×768 |
+| Maximum size | 1280×1280, which covers 1024×768 and Amiga Super-HiRes 1280×512 |
 | Text | Both: rasterize on commit, or an editable Text layer |
 | C64 palette | Pepto and Colodore both included, chosen per document |
 | Aspect correction | On by default for presets with non-square pixels |

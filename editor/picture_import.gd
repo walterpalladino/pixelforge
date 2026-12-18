@@ -17,7 +17,7 @@ extends RefCounted
 ## Pixels under half opacity become transparent. read() without options takes
 ## GENERATE, 256 colours, nothing kept, no dithering.
 ##
-## Canvases are 8 to 1024 pixels a side: bigger pictures are refused, smaller ones
+## Canvases are 8 to 1280 pixels a side (Document.MAX_SIDE): bigger pictures are refused, smaller ones
 ## sit in the top-left corner of an 8 × 8 canvas.
 
 const OPAQUE_FROM: int = 128

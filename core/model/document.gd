@@ -23,9 +23,11 @@ signal dirty_changed(dirty: bool)
 signal size_changed(size: Vector2i)
 
 const MIN_SIDE: int = 8
-const MAX_SIDE: int = 1024
+## 1280: Amiga ECS Super-HiRes is 1280 wide (M7-16; the GDD had 1024).
+const MAX_SIDE: int = 1280
 const MAX_LAYERS: int = 32
-const MIN_PIXEL_ASPECT: float = 0.25
+## 0.2: Amiga ECS Super-HiRes NTSC pixels are 0.21 (M7-16; the GDD had 0.25).
+const MIN_PIXEL_ASPECT: float = 0.2
 const MAX_PIXEL_ASPECT: float = 4.0
 const DEFAULT_SIZE: Vector2i = Vector2i(320, 200)
 const MAX_PALETTES: int = 64

@@ -271,8 +271,8 @@ func test_import_canvas_sizes() -> void:
 	assert_that(outcome.document.size).is_equal(Vector2i(8, 8))
 	assert_int(outcome.document.get_layer(0).get_index(2, 1)).is_equal(3)
 	assert_int(outcome.warnings.size()).is_equal(1)
-	var big: IndexedPicture = IndexedPicture.create(Vector2i(1025, 4), _colors(4))
-	assert_str(PictureImport.from_contents(PictureContents.of_picture(big), "Big").error).contains("1024")
+	var big: IndexedPicture = IndexedPicture.create(Vector2i(1281, 4), _colors(4))
+	assert_str(PictureImport.from_contents(PictureContents.of_picture(big), "Big").error).contains("1280")
 
 
 func test_import_pads_the_palette_to_the_indices_used() -> void:

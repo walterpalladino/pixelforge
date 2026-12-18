@@ -12,7 +12,7 @@ extends AcceptDialog
 ## The user wants to build a ramp starting at an entry.
 signal ramp_requested(first: int)
 
-const BIT_DEPTH_NAMES: PackedStringArray = ["3 bits", "4 bits", "6 bits", "8 bits"]
+const BIT_DEPTH_NAMES: PackedStringArray = ["2 bits", "3 bits", "4 bits", "6 bits", "8 bits"]
 
 var grid: PaletteGrid:
 	get:

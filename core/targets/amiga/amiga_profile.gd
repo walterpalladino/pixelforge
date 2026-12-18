@@ -32,10 +32,10 @@ const NTSC_ASPECT: float = 0.83
 
 func _init() -> void:
 	super(ID, "Amiga OCS", PLATFORM)
-	modes.append(_mode(LOWRES, "LowRes", 320, 1, 5))
-	modes.append(_mode(LOWRES_LACED, "LowRes Interlaced", 320, 2, 5))
-	modes.append(_mode(HIRES, "HiRes", 640, 1, 4))
-	modes.append(_mode(HIRES_LACED, "HiRes Interlaced", 640, 2, 4))
+	modes.append(make_mode(LOWRES, "LowRes", 320, 1, 5, BIT_DEPTH, &"db32"))
+	modes.append(make_mode(LOWRES_LACED, "LowRes Interlaced", 320, 2, 5, BIT_DEPTH, &"db32"))
+	modes.append(make_mode(HIRES, "HiRes", 640, 1, 4, BIT_DEPTH, &"db16"))
+	modes.append(make_mode(HIRES_LACED, "HiRes Interlaced", 640, 2, 4, BIT_DEPTH, &"db16"))
 
 
 ## The number of colours `planes` bitplanes give.
@@ -43,17 +43,20 @@ static func colors_of(planes: int) -> int:
 	return 1 << planes
 
 
-## A mode `width` pixels wide (320 lowres, 640 hires), `lace` times the lines
-## (1, or 2 interlaced), with `planes` bitplanes.
-static func _mode(mode_id: StringName, mode_name: String, width: int, lace: int, planes: int) -> TargetMode:
+## A mode `width` pixels wide (320 lowres, 640 hires, 1280 super-hires), `lace`
+## times the lines (1, or 2 interlaced), with `planes` bitplanes and `bits` per
+## channel; new documents start from the built-in palette `start` (greys when
+## empty).
+static func make_mode(mode_id: StringName, mode_name: String, width: int, lace: int, planes: int,
+		bits: int, start: StringName) -> TargetMode:
 	var across: float = float(lace) * 320.0 / float(width)
 	var screens: Array[TargetScreen] = [
-		TargetScreen.new(PAL, "PAL", Vector2i(width, 256 * lace), snappedf(PAL_ASPECT * across, 0.01)),
-		TargetScreen.new(NTSC, "NTSC", Vector2i(width, 200 * lace), snappedf(NTSC_ASPECT * across, 0.01)),
+		TargetScreen.new(PAL, "PAL", Vector2i(width, 256 * lace), snappedf(PAL_ASPECT * across + 0.0001, 0.01)),
+		TargetScreen.new(NTSC, "NTSC", Vector2i(width, 200 * lace), snappedf(NTSC_ASPECT * across + 0.0001, 0.01)),
 	]
 	var mode: TargetMode = TargetMode.new(mode_id, mode_name, screens)
 	mode.colors = colors_of(planes)
-	mode.bit_depth = BIT_DEPTH
-	mode.start_palette = BuiltinPalettes.make(&"db32" if mode.colors >= 32 else &"db16")
+	mode.bit_depth = bits
+	mode.start_palette = BuiltinPalettes.make(start) if not start.is_empty() else null
 	mode.rules.append(IndexLimitRule.new(mode.colors, "%d colours (%d bitplanes)" % [mode.colors, planes]))
 	return mode

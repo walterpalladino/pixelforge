@@ -89,6 +89,7 @@ static func built_in() -> Array[TargetProfile]:
 		ZxSpectrumProfile.new(),
 		C64Profile.new(),
 		AmigaProfile.new(),
+		AmigaEcsProfile.new(),
 	]
 	return profiles
 
