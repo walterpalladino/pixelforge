@@ -63,7 +63,9 @@ func check(picture: Image, background: int, area: Rect2i,
 ##   pixel's Bayer 4×4 rank, so mixes of ink and paper stand for the colours
 ##   between them;
 ## - FLOYD_STEINBERG: OKLab error spread over the whole picture (as ColorMapper),
-##   each pixel the nearest of its own cell's entries.
+##   each pixel the nearest of its own cell's entries;
+## - CHECKERBOARD: ColorMapper's selective checkerboard over the cell's entries
+##   (edges found in the whole picture stay solid).
 ## With dithering, entries are chosen for the colours their mixes make too: a
 ## colour costs its distance to the nearest mix of two entries, plus MIX_NOISE
 ## times how far apart they are (a grey from black and white is noisier than from
@@ -81,6 +83,8 @@ func convert(rgb: Image, colors: PackedColorArray, usable: int, background: int,
 	var lab_of: Dictionary[int, Vector3] = {}
 	var mixing: bool = dithering != ColorMapper.Dithering.NONE
 	var mappers: Dictionary[String, ColorMapper] = {}
+	var checker: bool = dithering == ColorMapper.Dithering.CHECKERBOARD
+	var edges: PackedByteArray = ColorMapper.new(colors, usable).edge_mask(data, size) if checker else PackedByteArray()
 	var columns: int = ceili(float(size.x) / cell.x)
 	var allowed: Array[PackedByteArray] = []
 	allowed.resize(columns * ceili(float(size.y) / cell.y))
@@ -118,7 +122,7 @@ func convert(rgb: Image, colors: PackedColorArray, usable: int, background: int,
 			if dithering == ColorMapper.Dithering.FLOYD_STEINBERG:
 				continue
 			var mapper: ColorMapper = null
-			if dithering == ColorMapper.Dithering.ORDERED:
+			if dithering == ColorMapper.Dithering.ORDERED or checker:
 				var name_of: String = chosen.hex_encode()
 				if not mappers.has(name_of):
 					var chosen_colors: PackedColorArray = PackedColorArray()
@@ -138,7 +142,9 @@ func convert(rgb: Image, colors: PackedColorArray, usable: int, background: int,
 					var at: int = (y * size.x + x) * 4
 					var key: int = (data[at] << 16) | (data[at + 1] << 8) | data[at + 2]
 					var index: int = picked[key]
-					if mapper != null:
+					if checker:
+						index = chosen[mapper.checker_index(key, x, y, edges[y * size.x + x] != 0)]
+					elif mapper != null:
 						index = chosen[mapper.plan(key)[Dither.BAYER_4[(y & 3) * 4 + (x & 3)]]]
 					out[(y * size.x + x) * 2] = index
 					out[(y * size.x + x) * 2 + 1] = IndexImage.OPAQUE

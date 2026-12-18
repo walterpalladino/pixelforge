@@ -23,10 +23,30 @@ extends RefCounted
 ##   the colour it carries stays within OKLab's range, so error cannot pile up
 ##   on colours the palette cannot reach. Transparent pixels neither take nor pass
 ##   on error.
+## - CHECKERBOARD: selective checkerboard, as pixel artists dither by hand. A
+##   checkerboard of two entries reads as their 50 % mix, so between two entries
+##   there are three looks: one, the mix, the other. Each colour takes its
+##   nearest entry a, or a checkerboard of a and b (b the entry nearest to the
+##   colour that averaged with a gives it) when: the colour is not already close
+##   to a (SOLID_RANGE: flat areas stay flat), a and b are near each other
+##   (MAX_SPAN: a mix of similar colours, not black and white), and their mix
+##   is clearly closer than a (MIX_GAIN). Edges stay crisp: a pixel next to a
+##   sharp change (EDGE_STEP) or a see-through pixel takes its nearest entry, so
+##   silhouettes, outlines and text are not dithered. The darker entry goes where
+##   x + y is even.
 
-enum Dithering { NONE, ORDERED, FLOYD_STEINBERG }
+enum Dithering { NONE, ORDERED, FLOYD_STEINBERG, CHECKERBOARD }
 
-const DITHERING_NAMES: PackedStringArray = ["None", "Ordered (Bayer 4×4)", "Floyd-Steinberg"]
+const DITHERING_NAMES: PackedStringArray = ["None", "Ordered (Bayer 4×4)", "Floyd-Steinberg",
+	"Checkerboard (selective)"]
+## CHECKERBOARD: OKLab distance under which a colour is its nearest entry.
+const SOLID_RANGE: float = 0.02
+## CHECKERBOARD: the farthest apart (OKLab) two entries are mixed.
+const MAX_SPAN: float = 0.25
+## CHECKERBOARD: the mix must be this much closer than the nearest entry.
+const MIX_GAIN: float = 0.7
+## CHECKERBOARD: an OKLab step to a neighbour this big is an edge.
+const EDGE_STEP: float = 0.12
 const OPAQUE_FROM: int = 128
 ## Picks per colour in an ordered-dither plan: one per Bayer 4 × 4 rank.
 const PLAN_SIZE: int = 16
@@ -45,6 +65,8 @@ var _cache: Dictionary[int, int] = {}
 var _lab_cache: Dictionary[int, Vector3] = {}
 ## Knoll plans by colour: 16 indices, sorted by lightness.
 var _plans: Dictionary[int, PackedByteArray] = {}
+## Checkerboard picks by colour: (nearest, darker, lighter).
+var _checks: Dictionary[int, Vector3i] = {}
 
 
 ## Maps to the first `count` entries of `colors` (all when -1).
@@ -133,6 +155,16 @@ func map(picture: Image, dithering: Dithering = Dithering.NONE) -> Image:
 	match dithering:
 		Dithering.FLOYD_STEINBERG:
 			_diffuse(data, size, out)
+		Dithering.CHECKERBOARD:
+			var edges: PackedByteArray = edge_mask(data, size)
+			for y: int in size.y:
+				for x: int in size.x:
+					var at: int = y * size.x + x
+					if data[at * 4 + 3] < OPAQUE_FROM:
+						continue
+					var key: int = data[at * 4] << 16 | data[at * 4 + 1] << 8 | data[at * 4 + 2]
+					out[at * 2] = checker_index(key, x, y, edges[at] != 0)
+					out[at * 2 + 1] = IndexImage.OPAQUE
 		Dithering.ORDERED:
 			for y: int in size.y:
 				for x: int in size.x:
@@ -149,6 +181,63 @@ func map(picture: Image, dithering: Dithering = Dithering.NONE) -> Image:
 				out[at * 2] = nearest_rgb(data[at * 4], data[at * 4 + 1], data[at * 4 + 2])
 				out[at * 2 + 1] = IndexImage.OPAQUE
 	return Image.create_from_data(size.x, size.y, false, IndexImage.FORMAT, out)
+
+
+## CHECKERBOARD: the entry for colour 0xRRGGBB at (x, y); `edge` (from
+## edge_mask()) keeps the nearest.
+func checker_index(key: int, x: int, y: int, edge: bool) -> int:
+	var pick: Vector3i = checker_pair(key)
+	if edge:
+		return pick.x
+	return pick.y if (x + y) % 2 == 0 else pick.z
+
+
+## CHECKERBOARD: for colour 0xRRGGBB, (nearest entry, darker, lighter); the
+## same entry three times when the colour stays solid.
+func checker_pair(key: int) -> Vector3i:
+	if _checks.has(key):
+		return _checks[key]
+	var lab: Vector3 = _lab_of(key)
+	var a: int = nearest_lab(lab)
+	var result: Vector3i = Vector3i(a, a, a)
+	if _by_index.size() > 1:
+		var lab_a: Vector3 = _by_index[a]
+		var off: float = lab.distance_to(lab_a)
+		if off > SOLID_RANGE:
+			var b: int = nearest_lab((lab * 2.0 - lab_a).clamp(LAB_LOW, LAB_HIGH))
+			var lab_b: Vector3 = _by_index[b]
+			if b != a and lab_a.distance_to(lab_b) <= MAX_SPAN \
+					and lab.distance_to((lab_a + lab_b) * 0.5) < off * MIX_GAIN:
+				var a_darker: bool = lab_a.x < lab_b.x or (lab_a.x == lab_b.x and a < b)
+				result = Vector3i(a, a if a_darker else b, b if a_darker else a)
+	_checks[key] = result
+	return result
+
+
+## CHECKERBOARD: 1 for each pixel of `data` (RGBA8, `size`) at an edge: a
+## see-through pixel next to it, or a neighbour (4 around) at least EDGE_STEP
+## away in OKLab. Clear pixels are not edges themselves.
+func edge_mask(data: PackedByteArray, size: Vector2i) -> PackedByteArray:
+	var mask: PackedByteArray = PackedByteArray()
+	mask.resize(size.x * size.y)
+	var limit: float = EDGE_STEP * EDGE_STEP
+	for y: int in size.y:
+		for x: int in size.x:
+			var at: int = y * size.x + x
+			if data[at * 4 + 3] < OPAQUE_FROM:
+				continue
+			var lab: Vector3 = _lab_of(data[at * 4] << 16 | data[at * 4 + 1] << 8 | data[at * 4 + 2])
+			for step: Vector2i in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
+				var nx: int = x + step.x
+				var ny: int = y + step.y
+				if nx < 0 or ny < 0 or nx >= size.x or ny >= size.y:
+					continue
+				var near: int = ny * size.x + nx
+				if data[near * 4 + 3] < OPAQUE_FROM or lab.distance_squared_to(
+						_lab_of(data[near * 4] << 16 | data[near * 4 + 1] << 8 | data[near * 4 + 2])) >= limit:
+					mask[at] = 1
+					break
+	return mask
 
 
 ## The 16 entries that mix to the colour 0xRRGGBB, darkest first.
