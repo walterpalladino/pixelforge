@@ -14,6 +14,9 @@ var id: StringName
 var name: String
 ## The size of one cell; Vector2i.ONE for views per pixel.
 var cell: Vector2i = Vector2i.ONE
+## Whether the editor tells, beside the values, how many palette entries the
+## active layer uses compared with the mode's (M7-19: the Amiga's bitplanes).
+var reports_usage: bool = false
 
 
 func _init(view_id: StringName, view_name: String, cell_size: Vector2i = Vector2i.ONE) -> void:

@@ -19,9 +19,11 @@ extends TargetProfile
 ## display mode; an ILBM whose CAMG and size name one of the modes opens as it
 ## (target_of()).
 ##
+## Attribute views (M7-19): Bitplanes (each pixel's index as a grey), then each
+## plane alone (BitplaneView).
+##
 ## Not here (yet): overscan sizes (they depend on the monitor and the Overscan
-## preferences, so there is no one size to offer), the bitplane view (M7-19) and
-## HAM (M7-20).
+## preferences, so there is no one size to offer) and HAM (M7-20).
 
 const ID: StringName = &"amiga_ocs"
 const PLATFORM: String = "Amiga"
@@ -142,3 +144,4 @@ static func set_up(mode: TargetMode, planes: int, bits: int, start: StringName) 
 	mode.bit_depth = bits
 	mode.start_palette = BuiltinPalettes.make(start) if not start.is_empty() else null
 	mode.rules.append(IndexLimitRule.new(mode.colors, "%d colours (%d bitplanes)" % [mode.colors, planes]))
+	mode.attribute_views = BitplaneView.all_of(planes)

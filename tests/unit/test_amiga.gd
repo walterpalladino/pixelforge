@@ -63,7 +63,8 @@ func _check_mode(mode_id: StringName, pal_size: Vector2i, pal_aspect: float, nts
 	assert_int(mode.colors).is_equal(colors)
 	assert_int(mode.bit_depth).is_equal(4)
 	assert_object(mode.fixed_palette).is_null()
-	assert_array(mode.attribute_views).is_empty()
+	# Bitplanes, then each plane (M7-19).
+	assert_int(mode.attribute_views.size()).is_equal(AmigaIlbmFormat.planes_of(mode) + 1)
 	assert_int((mode.rules[0] as IndexLimitRule).count).is_equal(colors)
 
 

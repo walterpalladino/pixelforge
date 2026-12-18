@@ -113,6 +113,8 @@ var _text: TextEditing = null
 var _text_tool: TextTool = TextTool.new()
 var _open_warnings: PackedStringArray = PackedStringArray()
 var _export_warnings: PackedStringArray = PackedStringArray()
+## Per layer, the entries its pixels use (entry_usage()).
+var _usage: Dictionary[Layer, PackedByteArray] = {}
 ## The palette's colours before the colour edit being shown live, or empty.
 var _palette_edit_before: PackedColorArray = PackedColorArray()
 ## The edited range set and a copy from before a live range edit (dragging a
@@ -150,11 +152,18 @@ func set_document(edited: Document) -> void:
 	if _document != null:
 		_document.layers_changed.disconnect(_on_layers_changed)
 		_document.size_changed.disconnect(_on_size_changed)
+		_document.layers_changed.disconnect(_forget_usage)
+		_document.size_changed.disconnect(_forget_usage_of_size)
+		_document.layer_pixels_changed.disconnect(_forget_layer_usage)
+	_usage.clear()
 	_document = edited
 	_undo_stack = UndoStack.new(edited)
 	_undo_stack.budget = undo_budget
 	_document.layers_changed.connect(_on_layers_changed)
 	_document.size_changed.connect(_on_size_changed)
+	_document.layers_changed.connect(_forget_usage)
+	_document.size_changed.connect(_forget_usage_of_size)
+	_document.layer_pixels_changed.connect(_forget_layer_usage)
 	_active_layer = null
 	_on_layers_changed()
 	_clashes.set_document(edited)
@@ -563,13 +572,67 @@ func cancel_attributes() -> void:
 ## view shown, else, with the Attribute tool chosen, in paint_view(); empty
 ## otherwise.
 func describe_attributes(pixel: Vector2i) -> String:
-	if _attributes.get_view() != null:
-		return _attributes.describe(pixel)
+	var view_shown: AttributeView = _attributes.get_view()
+	if view_shown != null:
+		var text: String = _attributes.describe(pixel)
+		if view_shown.reports_usage and _active_layer != null:
+			text += " · " + describe_entry_usage(_active_layer)
+		return text
 	var view: AttributeView = paint_view()
 	if _tools.active_tool.id != &"attribute" or view == null \
 			or not Rect2i(Vector2i.ZERO, _document.size).has_point(pixel):
 		return ""
 	return view.describe(AttributePicture.of(_document, target_choice().mode), pixel)
+
+
+## Which palette entries `layer`'s opaque pixels use: 256 flags (1 = used).
+## Kept until the layer's pixels change.
+func entry_usage(layer: Layer) -> PackedByteArray:
+	if not _usage.has(layer):
+		_usage[layer] = PaletteOps.used_indices([layer.get_image()] as Array[Image])
+	return _usage[layer]
+
+
+## How many entries `layer` uses compared with the target mode's colours
+## (M7-19), short for the status bar: "Sky: 23 of 32 entries, highest 30
+## (5 planes)", or "Sky: 35 entries, 3 past the first 32". Without a target, the
+## entries and the highest.
+func describe_entry_usage(layer: Layer) -> String:
+	var used: PackedByteArray = entry_usage(layer)
+	var count: int = 0
+	var highest: int = -1
+	var choice: TargetProfiles.Choice = target_choice()
+	var limit: int = choice.mode.colors if choice != null else Palette.MAX_SIZE
+	var past: int = 0
+	for index: int in used.size():
+		if used[index] != 0:
+			count += 1
+			highest = index
+			if index >= limit:
+				past += 1
+	if count == 0:
+		return "%s: no pixels" % layer.name
+	if past > 0:
+		return "%s: %d entries, %d past the first %d" % [layer.name, count, past, limit]
+	var planes: int = 1
+	while 1 << planes <= highest:
+		planes += 1
+	if choice == null:
+		return "%s: %d entries, highest %d" % [layer.name, count, highest]
+	return "%s: %d of %d entries, highest %d (%d %s)" % [layer.name, count, limit, highest, planes,
+		"plane" if planes == 1 else "planes"]
+
+
+func _forget_usage() -> void:
+	_usage.clear()
+
+
+func _forget_usage_of_size(_size: Vector2i) -> void:
+	_usage.clear()
+
+
+func _forget_layer_usage(layer: Layer, _rect: Rect2i) -> void:
+	_usage.erase(layer)
 
 
 ## The values of the cell holding `pixel` in paint_view() (empty without one).
