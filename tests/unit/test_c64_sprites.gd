@@ -373,9 +373,9 @@ func test_the_menus_offer_sprites() -> void:
 	assert_str(screen.session.new_target_document(C64Profile.ID, C64Profile.SPRITE_HIRES, &"sprites_8")).is_empty()
 	assert_array(Array(screen.target_filters())).contains_exactly(["*.spd ; SpritePad", "*.bin ; Sprite blocks (raw)"])
 	(screen.find_child("Image", true, false) as PopupMenu).about_to_popup.emit()
-	var target: PopupMenu = screen.find_child("Target", true, false) as PopupMenu
+	var target: PopupMenu = screen.target_submenu("C64")
 	var texts: Array[String] = []
 	for at: int in target.item_count:
 		texts.append(target.get_item_text(at))
-	assert_array(texts).contains(["C64, Hires Sprites (8 sprites) — 192×21",
-		"C64, Multicolour Sprites (64 sprites) — 96×168"])
+	assert_array(texts).contains(["Hires Sprites (8 sprites) — 192×21",
+		"Multicolour Sprites (64 sprites) — 96×168"])

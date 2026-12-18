@@ -141,7 +141,7 @@ var _clashes_shown: bool = true
 ## View when the target has it.
 var _attribute_choice: StringName = &""
 var _attribute_menu: PopupMenu = PopupMenu.new()
-## Image > Target: None, then every screen of every machine.
+## Image > Target: None, then a submenu of screens per platform.
 var _target_menu: PopupMenu = PopupMenu.new()
 var _manual_window: ManualWindow = null
 var _licenses_dialog: LicensesDialog = null
@@ -885,20 +885,42 @@ func _on_target_only_requested() -> void:
 	_report(problem)
 
 
+## Image > Target: None, then a submenu per platform (TargetProfiles.platforms()).
+## A platform with several profiles (Amiga OCS, Amiga ECS) shows each under a
+## heading of its name; items are the mode and screen with the size.
 func _fill_target_menu() -> void:
-	_target_menu.clear()
+	_target_menu.clear(true)
 	var document: Document = _session.document
 	_target_menu.add_radio_check_item("None")
 	_target_menu.set_item_metadata(0, "//")
 	_target_menu.set_item_checked(0, not document.has_target())
-	for profile: TargetProfile in TargetProfiles.all():
-		for mode: TargetMode in profile.modes:
-			for screen: TargetScreen in mode.screens:
-				_target_menu.add_radio_check_item("%s — %d×%d" % [profile.describe(mode, screen), screen.size.x, screen.size.y])
-				var at: int = _target_menu.item_count - 1
-				_target_menu.set_item_metadata(at, "%s/%s/%s" % [profile.id, mode.id, screen.id])
-				_target_menu.set_item_checked(at, document.target_profile == profile.id
-					and document.target_mode == mode.id and document.target_screen == screen.id)
+	for platform: String in TargetProfiles.platforms():
+		var submenu: PopupMenu = PopupMenu.new()
+		submenu.name = platform.validate_node_name()
+		var profiles: Array[TargetProfile] = TargetProfiles.of_platform(platform)
+		var chosen: bool = false
+		for profile: TargetProfile in profiles:
+			if profiles.size() > 1:
+				submenu.add_separator(profile.name)
+			for mode: TargetMode in profile.modes:
+				for screen: TargetScreen in mode.screens:
+					submenu.add_radio_check_item("%s — %d×%d" % [profile.describe_mode(mode, screen), screen.size.x, screen.size.y])
+					var at: int = submenu.item_count - 1
+					submenu.set_item_metadata(at, "%s/%s/%s" % [profile.id, mode.id, screen.id])
+					var checked: bool = document.target_profile == profile.id \
+						and document.target_mode == mode.id and document.target_screen == screen.id
+					submenu.set_item_checked(at, checked)
+					chosen = chosen or checked
+		submenu.index_pressed.connect(func(at: int) -> void:
+			var ids: PackedStringArray = str(submenu.get_item_metadata(at)).split("/")
+			choose_target(StringName(ids[0]), StringName(ids[1]), StringName(ids[2])))
+		# The platform of the document's target is marked, as its items are hidden.
+		_target_menu.add_submenu_node_item(("• %s" if chosen else "%s") % platform, submenu)
+
+
+## The Image > Target submenu of a platform ("Amiga"), or null.
+func target_submenu(platform: String) -> PopupMenu:
+	return _target_menu.get_node_or_null(NodePath(platform.validate_node_name())) as PopupMenu
 
 
 ## Shows the attribute view (M7-05) chosen last, or the target's first; hides it
@@ -1557,8 +1579,8 @@ func _build_image_menu() -> void:
 	_image_menu.add_separator()
 	_target_menu.name = "Target"
 	_target_menu.index_pressed.connect(func(at: int) -> void:
-		var ids: PackedStringArray = str(_target_menu.get_item_metadata(at)).split("/")
-		choose_target(StringName(ids[0]), StringName(ids[1]), StringName(ids[2])))
+		if at == 0:
+			choose_target(&"", &"", &""))
 	_image_menu.add_submenu_node_item("Target", _target_menu, ImageItem.TARGET)
 	_menu_item(_image_menu, "Strict Mode", ImageItem.STRICT, &"strict_mode", [], run_image_item.bind(ImageItem.STRICT), false, true)
 	_menu_item(_image_menu, "Fix Clashes", ImageItem.FIX_CLASHES, &"fix_clashes", [], run_image_item.bind(ImageItem.FIX_CLASHES))

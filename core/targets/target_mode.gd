@@ -24,6 +24,9 @@ var fixed_palette: Palette = null
 ## Other measurements of the same fixed colours that documents may keep instead
 ## (the C64: Colodore beside Pepto). Same size and order as `fixed_palette`.
 var other_palettes: Array[Palette] = []
+## The palette a new document starts with when the palette is free (fitted to
+## the mode); null for `colors` greys.
+var start_palette: Palette = null
 var rules: Array[TargetRule] = []
 ## The cells the machine keeps attributes for besides the pixels (M7-07, M7-08:
 ## the ZX Spectrum's 8×8 ink, paper, BRIGHT and FLASH), stored in the document as
@@ -55,12 +58,27 @@ func get_screen(screen_id: StringName) -> TargetScreen:
 
 
 ## The palette a new document in this mode starts with: the machine's own colours,
-## or `colors` greys.
+## `start_palette`, or greys (16 at most).
 func starting_palette() -> Palette:
 	if fixed_palette != null:
 		return fitted_palette(fixed_palette)
+	if start_palette != null:
+		return fitted_palette(start_palette)
 	var greys: Palette = Palette.grayscale(mini(colors, 16))
 	return fitted_palette(greys)
+
+
+## The palette converting the full-colour picture `rgb` to this mode uses, when the
+## document has `palette`: the machine's own colours for a fixed palette; for a
+## free one, `palette` fitted when it has no more entries than the mode shows
+## (the user's colours, at the mode's bit depth), else `colors` new ones chosen
+## for the picture (Quantizer), fitted.
+func palette_for(rgb: Image, palette: Palette) -> Palette:
+	if fixed_palette != null or palette.size() <= colors:
+		return fitted_palette(palette)
+	var chosen: Palette = palette.clone()
+	chosen.set_colors(Quantizer.palette_for(rgb, colors))
+	return fitted_palette(chosen)
 
 
 ## `palette` changed as little as possible to suit the mode: the machine's own

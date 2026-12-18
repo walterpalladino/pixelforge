@@ -235,8 +235,8 @@ func test_the_menus_offer_the_c64() -> void:
 	assert_str(screen.session.new_target_document(C64Profile.ID, &"hires", &"screen")).is_empty()
 	assert_array(Array(screen.target_filters())).contains_exactly(["*.art ; Art Studio hires"])
 	(screen.find_child("Image", true, false) as PopupMenu).about_to_popup.emit()
-	var target: PopupMenu = screen.find_child("Target", true, false) as PopupMenu
+	var target: PopupMenu = screen.target_submenu("C64")
 	var texts: Array[String] = []
 	for at: int in target.item_count:
 		texts.append(target.get_item_text(at))
-	assert_array(texts).contains(["C64, Hires Bitmap — 320×200"])
+	assert_array(texts).contains(["Hires Bitmap — 320×200"])

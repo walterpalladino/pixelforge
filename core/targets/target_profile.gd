@@ -6,18 +6,26 @@ extends RefCounted
 ##
 ## A document made for a target keeps the profile, mode and screen ids
 ## (Document.target_*); the profile says what that means.
+##
+## Profiles belong to a platform: the machine family menus group them by (Image >
+## Target has a submenu per platform). A platform with several profiles (the
+## Amiga's chip sets: OCS, ECS) gives each an id starting with the platform's
+## ("amiga_ocs") and a name starting with the platform's name ("Amiga OCS").
 
 var id: StringName
-## As the New dialog shows it ("ZX Spectrum").
+## As the New dialog shows it ("ZX Spectrum", "Amiga OCS").
 var name: String
+## The machine family ("Amiga"); the name when the platform has one profile.
+var platform: String
 ## The first is the default.
 var modes: Array[TargetMode] = []
 var exporters: Array[TargetExporter] = []
 
 
-func _init(profile_id: StringName, profile_name: String) -> void:
+func _init(profile_id: StringName, profile_name: String, profile_platform: String = "") -> void:
 	id = profile_id
 	name = profile_name
+	platform = profile_platform if not profile_platform.is_empty() else profile_name
 
 
 ## The mode with this id, or null.
@@ -39,7 +47,12 @@ func exporters_for(mode_id: StringName) -> Array[TargetExporter]:
 
 ## "ZX Spectrum, Screen" or "Amiga OCS, LowRes (PAL)".
 func describe(mode: TargetMode, screen: TargetScreen) -> String:
-	var text: String = "%s, %s" % [name, mode.name]
+	return "%s, %s" % [name, describe_mode(mode, screen)]
+
+
+## The mode and screen alone: "LowRes (PAL)".
+func describe_mode(mode: TargetMode, screen: TargetScreen) -> String:
+	var text: String = mode.name
 	if mode.screens.size() > 1 and screen != null:
 		text += " (%s)" % screen.name
 	return text

@@ -237,7 +237,8 @@ func set_target(profile_id: StringName, mode_id: StringName, screen_id: StringNa
 ## step: the picture as shown goes to full colour, is fitted to the screen as
 ## `fit` says, and the mode turns it into its palette under its rules (a ZX
 ## Spectrum cell takes the ink and paper that match its pixels best). The palette
-## becomes the mode's. `flatten` makes one "Converted" layer of what shows (and
+## becomes the mode's (TargetMode.palette_for(): a free palette with more entries
+## than the mode shows is chosen again for the picture). `flatten` makes one "Converted" layer of what shows (and
 ## keeps Reference layers); otherwise each converted pixel goes to the layer that
 ## shows it, pixels that do not show take the nearest colour, and pixels showing
 ## the background go to the lowest shown layer when they change. `dithering` lets
@@ -263,14 +264,14 @@ func convert_to_target(profile_id: StringName, mode_id: StringName, screen_id: S
 	var what: String = "Convert to %s" % profile.describe(mode, screen)
 	var size: Vector2i = screen.size
 	var old_colors: PackedColorArray = _document.get_palette().get_colors()
-	var palette: Palette = mode.fitted_palette(_document.get_palette())
+	var background_color: Color = old_colors[_document.background_index] if _document.background_index < old_colors.size() else Color.BLACK
+	background_color.a = 1.0
+	var rgb: Image = TargetConvert.fitted(TargetConvert.shown_rgb(_document), size, fit, background_color)
+	var palette: Palette = mode.palette_for(rgb, _document.get_palette())
 	var new_colors: PackedColorArray = palette.get_colors()
 	var usable: int = mini(new_colors.size(), mode.colors)
 	var table: PackedByteArray = TargetConvert.nearest_table(old_colors, new_colors, usable)
 	var background: int = table[_document.background_index]
-	var background_color: Color = old_colors[_document.background_index] if _document.background_index < old_colors.size() else Color.BLACK
-	background_color.a = 1.0
-	var rgb: Image = TargetConvert.fitted(TargetConvert.shown_rgb(_document), size, fit, background_color)
 	var converted: PackedByteArray = mode.convert(rgb, palette, background, dithering).get_data()
 	# Every layer fitted the same way, its pixels the nearest new entries.
 	var clear: Color = IndexImage.encode(0, IndexImage.TRANSPARENT)

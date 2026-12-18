@@ -180,19 +180,23 @@ func test_the_target_menu_sets_and_clears_the_target() -> void:
 	image.about_to_popup.emit()
 	assert_str(targets.get_item_text(0)).is_equal("None")
 	assert_bool(targets.is_item_checked(0)).is_true()
+	# A submenu per platform, in the order of the profiles.
 	var texts: Array[String] = []
 	for at: int in targets.item_count:
 		texts.append(targets.get_item_text(at))
-	assert_array(texts).contains(["ZX Spectrum, Screen — 256×192"])
-	var spectrum: int = texts.find("ZX Spectrum, Screen — 256×192")
+	assert_array(texts).contains_exactly(["None", "ZX Spectrum", "C64", "Amiga"])
+	var spectrum: PopupMenu = screen.target_submenu("ZX Spectrum")
+	assert_str(spectrum.get_item_text(0)).is_equal("Screen — 256×192")
 	# The canvas must have the screen's size.
-	targets.index_pressed.emit(spectrum)
+	spectrum.index_pressed.emit(0)
 	assert_bool(session.document.has_target()).is_false()
 	session.new_document(Vector2i(256, 192), null, BuiltinPalettes.make(&"zx_spectrum"))
-	targets.index_pressed.emit(spectrum)
+	spectrum.index_pressed.emit(0)
 	assert_str(TargetCheck.target_text(session.document)).is_equal("zx_spectrum / screen / screen")
 	image.about_to_popup.emit()
-	assert_bool(targets.is_item_checked(spectrum)).is_true()
+	assert_bool(screen.target_submenu("ZX Spectrum").is_item_checked(0)).is_true()
+	assert_str(targets.get_item_text(1)).is_equal("• ZX Spectrum")
+	assert_bool(targets.is_item_checked(0)).is_false()
 	assert_bool(image.is_item_disabled(image.get_item_index(MainScreen.ImageItem.STRICT))).is_false()
 	targets.index_pressed.emit(0)
 	assert_bool(session.document.has_target()).is_false()

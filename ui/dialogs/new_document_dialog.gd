@@ -90,18 +90,20 @@ func refresh_targets() -> void:
 	_targets.clear()
 	_target_choice.clear()
 	_target_choice.add_item("None", NO_TARGET)
-	for profile: TargetProfile in TargetProfiles.all():
-		_target_choice.add_separator(profile.name)
-		for mode: TargetMode in profile.modes:
-			for screen: TargetScreen in mode.screens:
-				var entry: TargetEntry = TargetEntry.new()
-				entry.profile = profile
-				entry.mode = mode
-				entry.screen = screen
-				# The machine too: the closed button shows only the item.
-				_target_choice.add_item("%s — %d×%d" % [profile.describe(mode, screen), screen.size.x, screen.size.y],
-					_targets.size())
-				_targets.append(entry)
+	# A heading per platform (an OptionButton has no submenus), its profiles under it.
+	for platform: String in TargetProfiles.platforms():
+		_target_choice.add_separator(platform)
+		for profile: TargetProfile in TargetProfiles.of_platform(platform):
+			for mode: TargetMode in profile.modes:
+				for screen: TargetScreen in mode.screens:
+					var entry: TargetEntry = TargetEntry.new()
+					entry.profile = profile
+					entry.mode = mode
+					entry.screen = screen
+					# The machine too: the closed button shows only the item.
+					_target_choice.add_item("%s — %d×%d" % [profile.describe(mode, screen), screen.size.x, screen.size.y],
+						_targets.size())
+					_targets.append(entry)
 	var visible_row: bool = not _targets.is_empty()
 	_target_label.visible = visible_row
 	_target_choice.visible = visible_row

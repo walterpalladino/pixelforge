@@ -5,6 +5,24 @@ extends RefCounted
 ## app runs, as tests do.
 
 
+## The platforms of the profiles, in the order their first profile comes.
+static func platforms() -> PackedStringArray:
+	var found: PackedStringArray = PackedStringArray()
+	for profile: TargetProfile in all():
+		if not found.has(profile.platform):
+			found.append(profile.platform)
+	return found
+
+
+## The profiles of one platform, in their order.
+static func of_platform(platform: String) -> Array[TargetProfile]:
+	var found: Array[TargetProfile] = []
+	for profile: TargetProfile in all():
+		if profile.platform == platform:
+			found.append(profile)
+	return found
+
+
 ## A document's target, looked up.
 class Choice:
 	extends RefCounted
@@ -70,6 +88,7 @@ static func built_in() -> Array[TargetProfile]:
 	var profiles: Array[TargetProfile] = [
 		ZxSpectrumProfile.new(),
 		C64Profile.new(),
+		AmigaProfile.new(),
 	]
 	return profiles
 

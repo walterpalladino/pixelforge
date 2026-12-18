@@ -1,0 +1,59 @@
+class_name AmigaProfile
+extends TargetProfile
+## The Amiga's original chip set, OCS (M7-15), on the "Amiga" platform. ECS
+## (M7-16) comes as a profile of its own beside it ("amiga_ecs", "Amiga ECS").
+## No attribute cells: a mode's limits are its number of bitplanes (2^planes
+## palette entries) and 12-bit colour (4 bits per channel, 4,096 colours). The
+## palette is free.
+## - "LowRes" and "LowRes Interlaced": 5 planes, 32 colours.
+## - "HiRes" and "HiRes Interlaced": 4 planes, 16 colours.
+## Each has a PAL screen (256 or 512 lines) and an NTSC one (200 or 400 lines).
+## Pixel aspects follow the canvas presets (PAL lowres 1.07, NTSC lowres 0.83):
+## hires halves them, interlace doubles them. New documents start from the
+## DawnBringer palette of the mode's size, at 4 bits per channel.
+##
+## Not here (yet): overscan sizes (they depend on the monitor and the Overscan
+## preferences, so there is no one size to offer), Extra Half-Brite (M7-17), the
+## ILBM format with CAMG (M7-18), the bitplane view (M7-19) and HAM (M7-20).
+
+const ID: StringName = &"amiga_ocs"
+const PLATFORM: String = "Amiga"
+const BIT_DEPTH: int = 4
+const PAL: StringName = &"pal"
+const NTSC: StringName = &"ntsc"
+const LOWRES: StringName = &"lowres"
+const LOWRES_LACED: StringName = &"lowres_laced"
+const HIRES: StringName = &"hires"
+const HIRES_LACED: StringName = &"hires_laced"
+## Width over height of a lowres, non-interlaced pixel.
+const PAL_ASPECT: float = 1.07
+const NTSC_ASPECT: float = 0.83
+
+
+func _init() -> void:
+	super(ID, "Amiga OCS", PLATFORM)
+	modes.append(_mode(LOWRES, "LowRes", 320, 1, 5))
+	modes.append(_mode(LOWRES_LACED, "LowRes Interlaced", 320, 2, 5))
+	modes.append(_mode(HIRES, "HiRes", 640, 1, 4))
+	modes.append(_mode(HIRES_LACED, "HiRes Interlaced", 640, 2, 4))
+
+
+## The number of colours `planes` bitplanes give.
+static func colors_of(planes: int) -> int:
+	return 1 << planes
+
+
+## A mode `width` pixels wide (320 lowres, 640 hires), `lace` times the lines
+## (1, or 2 interlaced), with `planes` bitplanes.
+static func _mode(mode_id: StringName, mode_name: String, width: int, lace: int, planes: int) -> TargetMode:
+	var across: float = float(lace) * 320.0 / float(width)
+	var screens: Array[TargetScreen] = [
+		TargetScreen.new(PAL, "PAL", Vector2i(width, 256 * lace), snappedf(PAL_ASPECT * across, 0.01)),
+		TargetScreen.new(NTSC, "NTSC", Vector2i(width, 200 * lace), snappedf(NTSC_ASPECT * across, 0.01)),
+	]
+	var mode: TargetMode = TargetMode.new(mode_id, mode_name, screens)
+	mode.colors = colors_of(planes)
+	mode.bit_depth = BIT_DEPTH
+	mode.start_palette = BuiltinPalettes.make(&"db32" if mode.colors >= 32 else &"db16")
+	mode.rules.append(IndexLimitRule.new(mode.colors, "%d colours (%d bitplanes)" % [mode.colors, planes]))
+	return mode
