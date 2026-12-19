@@ -30,7 +30,11 @@ Task IDs (`M1-07`) are for cross-referencing in commits and issues.
   | `tools/` | `run_tests.sh`, `check_scripts.gd`, build scripts | |
   | `resources/docs/` | GDD (add a `.gdignore`) | |
 
-- [ ] **D-03 `.pforge` `document.json` schema: kept open for the whole project.** It starts in M0 with a `format_version` field and a `MigrationChain` (port from TweenVision). Rule for every format change: raise the version, add a migration step, and add a file saved in the old version to `tests/data`. Each milestone that adds data (cycle ranges, palette blending, Text layers, target profiles) updates the schema under that rule.
+- [x] **D-03 `.pforge` `document.json` schema: kept open for the whole project.** It starts in M0 with a `format_version` field and a `MigrationChain` (port from TweenVision). Rule for every format change: raise the version, add a migration step, and add a file saved in the old version to `tests/data`. Each milestone that adds data (cycle ranges, palette blending, Text layers, target profiles) updates the schema under that rule.
+  - Closed for 0.1.0 (2026-12-19): **format 6** is frozen with this release. Every saved field was checked against the model (document, palettes, blend, cycle ranges, layers, Text styles, embedded fonts, Reference pictures, target and its per-cell flags and colours). Selections, brushes and view settings belong to the session and preferences, not the file.
+  - `docs/FILE_FORMAT.md` describes the archive, every field of `document.json`, the pixel bytes, the version history and the rule for changing the format.
+  - `tests/data/v6_release.pforge` uses every feature of format 6, made once by `tools/make_format_fixture.gd` (which never replaces a file). test_document_file.gd opens it and checks every field, and checks that saving it again writes the same document.json and pixels while the format is 6.
+  - The rule still holds for the next format: raise the version, add a migration step, update docs/FILE_FORMAT.md, keep every frozen file opening, and freeze a file of the new format with its release.
 - [x] **D-04 Pixel UI font: reuse TweenVision's `tweenvision8.png`** (8×8 image-grid font, imported with Godot's `font_data_image` importer, 16×13 grid, Latin-1 plus some UI symbols). It is based on font8x8 (Daniel Hepper / Marcel Sondaar, IBM VGA fonts), which is **public domain**; ship `font8x8-LICENSE.txt` alongside it and list it in the licences dialog. It is also the first built-in bitmap font for the Text tool.
 - [x] **D-05 Fonts in `.pforge`:** a Text layer stores a **font reference plus a fallback**:
   - Built-in fonts (the pixel font and Godot's default Sans) are stored by id.
@@ -669,7 +673,7 @@ Aspects are for a 4:3 display, (4 / width) ÷ (3 / height), as the existing pres
     - reference layers do not count as use.
   - Refused: locked or busy palette; fixed machine palette; derived entries (EHB); fewer than 2 left; more than the entries outside ranges.
   - Tests: tests/unit/test_reduce_colors.gd (11). Manual: Colours and palettes.
-- [ ] **L-08** Research better dithering when converting to a target (M7-06 Convert with Dithering) and when importing a picture with more than 256 colours. Wanted, not urgent.
+- [x] **L-08** Research better dithering when converting to a target (M7-06 Convert with Dithering) and when importing a picture with more than 256 colours. Done 2026-12-19; the ideas not tried yet moved to N-01 (next release).
   - **Today:**
     - Methods (`ColorMapper.Dithering`):
       - **None**: nearest colour;
@@ -712,12 +716,18 @@ Aspects are for a 4:3 display, (4 / width) ÷ (3 / height), as the existing pres
       - headless runs (tests, tools) do jobs at once.
       - Tests: tests/unit/test_work_dialog.gd.
     - **Tests:** test_convert_target.gd (cells mix in linear light; best choices in order); test_truecolor_import.gd checks mixes in linear light.
-  - **To look into:**
-    - Speed: Knoll plans for 2- or 3-colour cells could be worked out directly instead of 16 nearest-colour searches; or cache plans across cells by colour pair.
-    - `MIX_NOISE` (0.25) still steers the first guess: a grey cell's best first guess was white + red (pink) over black + white. The tries now catch it, but tuning it (or measuring noise perceptually) could make the first guess right more often, so fewer tries are needed.
-    - Other error diffusion kernels (Atkinson, Sierra, Jarvis-Judice-Ninke), compared on the bench. Atkinson drops 1/4 of the error, which may suit cells.
-    - Colours shared across cells chosen for the whole picture rather than cell by cell: the best C64 multicolour background (try all 16 and keep the least error; today it is the document's background, black), and Spectrum BRIGHT per region.
-    - Other ordered patterns (Bayer 8×8, clustered dots, line patterns) anchored per cell, so patterns line up at cell edges.
-    - Checkerboard barely changed: it only mixes near colours (MAX_SPAN), and on the Spectrum few are near. Look at what it should do there.
-    - HAM: dithering that respects the one-channel change, e.g. error diffusion along the row.
-    - Comparing against known converters on the same pictures, to see what reads best at 1× (and at the machine's aspect).
+
+---
+
+## Next release
+
+- [ ] **N-01** Dithering, round 2 (after L-08). Measure each change with `tools/check_dithering.gd` against the L-08 results, and keep it only if it also looks better on the sheets.
+  - Speed: Knoll plans for 2- or 3-colour cells could be worked out directly instead of 16 nearest-colour searches; or cache plans across cells by colour pair.
+  - `MIX_NOISE` (0.25) still steers the first guess: a grey cell's best first guess was white + red (pink) over black + white. The tries now catch it, but tuning it (or measuring noise perceptually) could make the first guess right more often, so fewer tries are needed.
+  - Other error diffusion kernels (Atkinson, Sierra, Jarvis-Judice-Ninke), compared on the bench. Atkinson drops 1/4 of the error, which may suit cells.
+  - Colours shared across cells chosen for the whole picture rather than cell by cell: the best C64 multicolour background (try all 16 and keep the least error; today it is the document's background, black), and Spectrum BRIGHT per region.
+  - Other ordered patterns (Bayer 8×8, clustered dots, line patterns) anchored per cell, so patterns line up at cell edges.
+  - Checkerboard barely changed: it only mixes near colours (MAX_SPAN), and on the Spectrum few are near. Look at what it should do there.
+  - HAM: dithering that respects the one-channel change, e.g. error diffusion along the row.
+  - Comparing against known converters on the same pictures, to see what reads best at 1× (and at the machine's aspect).
+- [ ] **N-02** Import preview off the main thread: the truecolour import dialog still works out its After preview on the main thread whenever an option changes. It works on a reduced copy, so it is shorter than the final import (which runs on a worker thread since L-08), but Floyd-Steinberg on a big picture can still stall for a moment. Compute it in the background and show it when it is ready, dropping results for options that have changed since.

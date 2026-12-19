@@ -54,7 +54,7 @@ Builds for Windows, macOS (Apple silicon and Intel) and Linux are made by the [B
 - **Windows:** SmartScreen asks once: **More info**, then **Run anyway**.
 - **Linux:** an `install.sh` adds the desktop entry, icon and file type.
 
-The [manual](docs/MANUAL.md) covers everything, and is also in the app under Help.
+The [manual](docs/MANUAL.md) covers everything, and is also in the app under Help. The `.pforge` file format is described in [docs/FILE_FORMAT.md](docs/FILE_FORMAT.md).
 
 ## Running from source
 

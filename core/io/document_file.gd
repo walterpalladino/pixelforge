@@ -12,7 +12,7 @@ extends RefCounted
 ##   they look right even when no font can be loaded;
 ## - thumbnail.png: a small picture to recognise the file by.
 ##
-## The format will change as features arrive: see MigrationChain.
+## docs/FILE_FORMAT.md describes every field; MigrationChain upgrades older formats.
 
 const EXTENSION: String = "pforge"
 const DOCUMENT_ENTRY: String = "document.json"

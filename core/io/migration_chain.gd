@@ -4,8 +4,9 @@ extends RefCounted
 ## at a time, before they are read (decision D-03 in TODO.md).
 ##
 ## To change the .pforge format: raise LATEST, add a step below that rewrites the
-## old document.json into the new shape, and add a file saved in the old version to
-## tests/data with a test that opens it.
+## old document.json into the new shape, describe it in docs/FILE_FORMAT.md, and
+## keep the files in tests/data opening (see that page). Format 6 is PixelForge
+## 0.1.0's, frozen in tests/data/v6_release.pforge.
 
 ## 1: the first format.
 ## 2: adds "palette_blend" (palette blending over time, M3-08).

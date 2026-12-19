@@ -236,3 +236,108 @@ func _write_zip(path: String, entries: Dictionary) -> void:
 			zip.write_file(text.to_utf8_buffer())
 		zip.close_file()
 	zip.close()
+
+
+# Frozen formats ------------------------------------------------------------------
+
+## Format 6, frozen with PixelForge 0.1.0 (docs/FILE_FORMAT.md): a file using every
+## feature, made once by tools/make_format_fixture.gd and never replaced.
+const V6_FILE: String = "res://tests/data/v6_release.pforge"
+
+
+func test_the_0_1_0_format_opens_with_everything() -> void:
+	var result: LoadResult = DocumentFile.read(ProjectSettings.globalize_path(V6_FILE))
+	assert_bool(result.is_ok()).override_failure_message(result.error).is_true()
+	assert_array(result.warnings).is_empty()
+	var document: Document = result.document
+	assert_that(document.size).is_equal(Vector2i(256, 192))
+	assert_str(document.preset_id).is_equal("zx_spectrum")
+	assert_str(TargetCheck.target_text(document)).is_equal("zx_spectrum / screen / screen")
+	assert_int(document.background_index).is_equal(1)
+	assert_int(document.primary_index).is_equal(10)
+	assert_int(document.secondary_index).is_equal(7)
+	# Palettes and their blend.
+	assert_int(document.palette_count()).is_equal(2)
+	assert_int(document.active_palette).is_equal(1)
+	var day: Palette = document.get_palette_at(0)
+	var night: Palette = document.get_palette_at(1)
+	assert_str(day.name).is_equal("Day")
+	assert_int(day.size()).is_equal(16)
+	assert_that(day.get_color(2)).is_equal(Color8(0xd7, 0, 0))
+	assert_str(night.name).is_equal("Night")
+	assert_bool(night.locked).is_true()
+	assert_int(night.bit_depth).is_equal(4)
+	assert_bool(document.palette_blend.enabled).is_true()
+	var stops: Array[PaletteBlend.Stop] = document.palette_blend.get_stops()
+	assert_int(stops.size()).is_equal(2)
+	assert_object(stops[1].palette).is_same(night)
+	assert_float(stops[0].hold).is_equal(2.0)
+	assert_float(stops[0].fade).is_equal(1.5)
+	# Cycle ranges.
+	var shared: CycleRange = document.cycle_ranges.get_range(0)
+	assert_int(shared.start_index).is_equal(2)
+	assert_int(shared.end_index).is_equal(6)
+	assert_float(shared.speed).is_equal(4.0)
+	assert_int(shared.direction).is_equal(CycleRange.Direction.PING_PONG)
+	assert_int(shared.mode).is_equal(CycleRange.Mode.SMOOTH)
+	# Layers.
+	assert_int(document.layer_count()).is_equal(4)
+	var sky: Layer = document.get_layer(0)
+	assert_str(sky.name).is_equal("Sky")
+	assert_int(sky.get_index(40, 10)).is_equal(2)
+	var hills: Layer = document.get_layer(1)
+	assert_bool(hills.visible).is_false()
+	assert_bool(hills.locked).is_true()
+	assert_bool(hills.alpha_lock).is_true()
+	assert_bool(hills.cycling_enabled).is_false()
+	assert_int(hills.get_index(0, 150)).is_equal(4)
+	var own: CycleRange = hills.cycle_ranges.get_range(0)
+	assert_int(own.start_index).is_equal(12)
+	assert_int(own.direction).is_equal(CycleRange.Direction.REVERSE)
+	assert_bool(own.active).is_false()
+	var title: Layer = document.get_layer(2)
+	assert_int(title.kind).is_equal(Layer.Kind.TEXT)
+	assert_str(title.text_style.text).is_equal("AA\nA")
+	assert_int(title.text_style.source).is_equal(TextStyle.Source.EMBEDDED)
+	assert_int(title.text_style.size).is_equal(4)
+	assert_bool(title.text_style.outline).is_true()
+	assert_that(title.text_style.position).is_equal(Vector2i(16, 24))
+	assert_int(title.text_style.index).is_equal(14)
+	assert_int(document.get_fonts().size()).is_equal(1)
+	var font: EmbeddedFont = document.get_fonts()[0]
+	assert_str(font.id).is_equal(title.text_style.font_id)
+	assert_int(font.format).is_equal(EmbeddedFont.Format.BMFONT)
+	assert_array(font.files.keys()).contains_exactly_in_any_order(["tiny.fnt", "tiny_0.png"])
+	var trace: Layer = document.get_layer(3)
+	assert_int(trace.kind).is_equal(Layer.Kind.REFERENCE)
+	assert_float(trace.reference_opacity).is_equal_approx(0.25, 0.0001)
+	assert_that(trace.reference_image.get_pixel(1, 1)).is_equal(Color8(51, 102, 153))
+	# What the target keeps per cell.
+	var cells: TargetCells = document.target_cells
+	assert_that(cells.cell).is_equal(Vector2i(8, 8))
+	assert_int(cells.flags[0]).is_equal(1)
+	assert_int(cells.flags[33]).is_equal(1)
+	assert_int(cells.flags[1]).is_equal(0)
+	assert_int(cells.colors[0]).is_equal(2)
+	assert_int(cells.colors[1]).is_equal(6)
+	assert_int(cells.colors[66]).is_equal(9)
+
+
+func test_the_0_1_0_format_saves_back_the_same() -> void:
+	var source: String = ProjectSettings.globalize_path(V6_FILE)
+	var document: Document = DocumentFile.read(source).document
+	assert_str(DocumentFile.write(document, _path("again.pforge"))).is_empty()
+	var frozen: ZIPReader = ZIPReader.new()
+	frozen.open(source)
+	var again: ZIPReader = ZIPReader.new()
+	again.open(_path("again.pforge"))
+	assert_int(MigrationChain.LATEST).override_failure_message(
+		"A new format: add its own frozen file and keep this one opening.").is_greater_equal(6)
+	if MigrationChain.LATEST == 6:
+		assert_str(again.read_file("document.json").get_string_from_utf8()) \
+			.is_equal(frozen.read_file("document.json").get_string_from_utf8())
+	for at: int in 4:
+		var entry: String = "layers/%03d.rg8" % at
+		assert_bool(again.read_file(entry) == frozen.read_file(entry)).override_failure_message(entry).is_true()
+	frozen.close()
+	again.close()
