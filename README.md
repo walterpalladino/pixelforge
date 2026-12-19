@@ -100,7 +100,7 @@ Two more sets of checks need more than a headless Godot:
 GODOT_BIN=/path/to/godot tools/build_all.sh
 ```
 
-This writes one archive per platform to `build/release`, with the notes from `packaging/`. It needs Godot's export templates. Pushing a tag `v<version>` (matching `config/version` in `project.godot`) builds the three archives on GitHub and makes a draft release.
+This writes one archive per platform to `build/release`, with the notes from `packaging/`. It needs Godot's export templates. Pushing a tag `v<version>` (matching `config/version` in `project.godot`) runs the tests, builds the three archives on GitHub and makes a draft release whose notes are that version's section of [CHANGELOG.md](CHANGELOG.md).
 
 ## Project layout
 

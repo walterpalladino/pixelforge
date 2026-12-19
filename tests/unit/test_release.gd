@@ -47,6 +47,22 @@ func test_versions_follow_the_project() -> void:
 	assert_str(str(file.get_value(mac, "application/version"))).is_equal(version)
 
 
+## The Build workflow takes a tag's release notes from its CHANGELOG.md section.
+func test_the_changelog_has_notes_for_this_version() -> void:
+	var version: String = ProjectSettings.get_setting("application/config/version")
+	var text: String = FileAccess.get_file_as_string("res://CHANGELOG.md")
+	var lines: PackedStringArray = text.split("\n")
+	var at: int = lines.find("## " + version)
+	assert_int(at).override_failure_message("CHANGELOG.md has no \"## %s\" section" % version).is_greater_equal(0)
+	var notes: int = 0
+	for line: String in lines.slice(at + 1):
+		if line.begins_with("## "):
+			break
+		if not line.strip_edges().is_empty():
+			notes += 1
+	assert_int(notes).is_greater(0)
+
+
 func test_files_read_at_run_time_are_exported_and_dev_files_are_not() -> void:
 	var file: ConfigFile = _presets()
 	for section: String in _sections(file).values():

@@ -41,3 +41,6 @@ mono_crash.*.json
 
 # Claude Code personal settings (machine-specific paths such as GODOT_BIN)
 .claude/
+
+# Resources folder for internal use
+/resources/
