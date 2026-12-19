@@ -83,6 +83,22 @@ func reorder_others(order: PackedInt32Array) -> void:
 			_others_after.append(after)
 
 
+## Keeps only the entries `kept` (in order) of the document's other palettes of
+## `size` entries too, locked ones included (Reduce Colours: the pixels move, so
+## palettes blended with this one must lose the same entries).
+func reduce_others(kept: PackedInt32Array, size: int) -> void:
+	for palette: Palette in _document.get_palettes():
+		if palette == _palette or palette.size() != size:
+			continue
+		var before: PackedColorArray = palette.get_colors()
+		var after: PackedColorArray = PackedColorArray()
+		for at: int in kept:
+			after.append(before[at])
+		_others.append(palette)
+		_others_before.append(before)
+		_others_after.append(after)
+
+
 ## The primary, secondary and background indices after the change.
 func set_indices(after: Vector3i) -> void:
 	_indices_after = after

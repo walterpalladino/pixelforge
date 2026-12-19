@@ -2,7 +2,7 @@ class_name PaletteEditor
 extends AcceptDialog
 ## Edits the active palette: one entry's colour (RGB, HSV or hex), moving and
 ## swapping entries with or without remapping pixels, gradients, sorting, merging
-## duplicates, finding unused entries, size, bit depth and lock. Every change is
+## duplicates, finding unused entries, size, reducing colours, bit depth and lock. Every change is
 ## an undo step; colour edits become one step when another entry is picked, an
 ## operation runs or the editor closes.
 ##
@@ -34,6 +34,7 @@ var _status: Label = Label.new()
 var _remap: CheckBox = CheckBox.new()
 var _blend: OptionButton = OptionButton.new()
 var _size: SpinBox = SpinBox.new()
+var _reduce_by: SpinBox = SpinBox.new()
 var _bit_depth: OptionButton = OptionButton.new()
 var _snap_existing: CheckBox = CheckBox.new()
 var _locked: CheckBox = CheckBox.new()
@@ -103,6 +104,19 @@ func _init() -> void:
 	_snap_existing.tooltip_text = "Also snap the colours already in the palette"
 	setup.add_child(_snap_existing)
 
+	var reduce: HBoxContainer = _row(left)
+	reduce.add_child(_label("Reduce by"))
+	_reduce_by.name = "ReduceBy"
+	_reduce_by.min_value = 1
+	_reduce_by.max_value = Palette.MAX_SIZE - Palette.MIN_SIZE
+	_reduce_by.rounded = true
+	_reduce_by.value = 1
+	reduce.add_child(_reduce_by)
+	_add_button(reduce, &"reduce", "Reduce",
+		"Remove this many entries: those whose loss changes the picture least.\n"
+			+ "Their pixels take the closest kept colour; entries in cycle ranges stay.",
+		func() -> void: reduce_colors(roundi(_reduce_by.value)))
+
 	_locked.text = "Locked"
 	_locked.tooltip_text = "A locked palette refuses every colour edit"
 	_locked.toggled.connect(func(on: bool) -> void: _session.set_palette_locked(on))
@@ -142,6 +156,14 @@ func select_entry(index: int, extend: bool = false) -> void:
 		_grid.selected = clampi(index, 0, palette.size() - 1)
 		_grid.range_end = -1
 	_sync()
+
+
+## Reduce Colours (L-04): removes `count` entries (EditorSession.reduce_palette()).
+func reduce_colors(count: int) -> bool:
+	var before: int = _document.get_palette().size()
+	var problem: String = _session.reduce_palette(count)
+	var after: int = _document.get_palette().size()
+	return _show(problem, "Removed %d entries: %d left." % [before - after, after])
 
 
 func find_unused() -> void:
@@ -191,6 +213,7 @@ func _sync() -> void:
 	if source >= 0:
 		_entry_label.text += "   Made from entry %d" % source
 	_size.set_value_no_signal(palette.size())
+	_reduce_by.max_value = maxi(1, palette.size() - Palette.MIN_SIZE)
 	_bit_depth.select(Palette.BIT_DEPTHS.find(palette.bit_depth))
 	_locked.set_pressed_no_signal(palette.locked)
 	var locked: bool = palette.locked

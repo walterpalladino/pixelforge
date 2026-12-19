@@ -78,7 +78,23 @@ Palette > **Edit Palette...** changes entries in RGB, HSV or hex, and can:
 - move entries, either keeping the picture's colours (the pixels follow) or keeping its indices;
 - spread a gradient between two entries;
 - find unused entries, merge duplicates, sort by hue or brightness;
-- change the palette's size and bit depth (2, 3, 4, 6 or 8 bits per channel, as old machines had).
+- change the palette's size and bit depth (2, 3, 4, 6 or 8 bits per channel, as old machines had);
+- **reduce** the palette: type how many entries to remove in **Reduce by** and press **Reduce**.
+
+**Reduce** keeps the entries that matter most. Changing the size always drops the last entries. Reduce instead removes the ones whose loss changes the picture least, chosen one at a time:
+
+- unused entries and exact repeats go first;
+- then colours that are both close to another entry and used by few pixels;
+- a rare but distinct colour stays (a few red pixels in a grey picture).
+
+Each removed entry's pixels take the closest kept colour, and the palette closes up. The primary, secondary and background colours follow their pixels. So do cycle ranges (the document's and each layer's own) and blended palettes of the same size. Entries inside a cycle range are never removed. Reference layers do not count as use. Reduce is refused:
+
+- on a locked palette;
+- on a machine's fixed palette (Spectrum, C64);
+- where the machine makes some entries itself (Amiga Extra Half-Brite);
+- when it would leave fewer than 2 entries, or would need entries inside cycle ranges.
+
+One undo step.
 
 Palette > **Ramp Editor...** makes a run of shades from one colour, with a hue shift per step (warmer highlights, cooler shadows).
 

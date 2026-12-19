@@ -654,17 +654,35 @@ Aspects are for a 4:3 display, (4 / width) ÷ (3 / height), as the existing pres
 
 ## Later (deferred in GDD)
 
-- [ ] **L-01** Frame animation with onion skin.
-- [ ] **L-02** CRT preview shader (preview window only).
-- [ ] **L-03** Deluxe Paint keymap preset.
-- [ ] **L-04** Reduce colours (remove N entries, remap to nearest kept).
-- [ ] **L-05** Headless batch export (`.pforge` → PNG/GIF from command line).
-- [ ] **L-06** Lospec palette browser.
-- [ ] **L-07** Further target profiles: Amstrad CPC, MSX, Amiga AGA (8 planes, 24-bit colour, HAM8). Copper effects (palette changes per line) on any Amiga profile.
-- [ ] **L-08** Research better dithering when converting to a target (M7-06 Convert with Dithering). Today each cell picks its colours by a mix cost (OKLab distance to the nearest mix of two entries plus `MIX_NOISE` 0.25 × spread) and then dithers inside them with Knoll patterns or Floyd-Steinberg limited to the cell's colours. To look into:
-  - Choosing a cell's colours and dithering together, instead of choosing first (e.g. try the best few combinations, dither each, keep the one whose result is closest when blurred).
-  - Error diffusion that knows about cells: errors a cell cannot show piling into the next cell; serpentine order per cell row; other kernels (Atkinson, Sierra, Jarvis), which are common for the Spectrum and C64.
-  - Tuning `MIX_NOISE`, or measuring noise perceptually, so flat areas stay calm and gradients still mix.
-  - Colours shared across cells (C64 free background, Spectrum BRIGHT per cell) chosen for the whole picture rather than cell by cell.
-  - Other ordered patterns (Bayer 8×8, clustered dots, line patterns) and anchoring them per cell so patterns line up at cell edges.
-  - Comparing against known converters on the same pictures to see what reads best at 1×.
+- [x] **L-04** Reduce colours: remove N entries, the pixels going to the nearest kept colour. Done 2026-12-19.
+  - Palette editor row **Reduce by** (1 to size − 2) with a **Reduce** button; status "Removed N entries: M left."
+  - `PaletteOps.reduction()` merges entries greedily. Each step merges the entry whose removal costs least (its pixels × squared OKLab distance to its nearest live entry) into that entry, adding its pixels to the survivor. Unused entries and repeats cost 0 and go first; ties go to the closer pair, then the later entry. `usage()`, `kept_entries()` and `reduction_table()` give the counts, the survivors and the compacting remap table.
+  - `EditorSession.reduce_palette(count)`:
+    - one undo step "Reduce Colours": a PaletteCommand (remap + `reduce_others` on the blended palettes of the same size) plus a RangesCommand per changed range set;
+    - pixels, primary, secondary and background follow;
+    - entries in any cycle range (the document's and each layer's own) are kept, and the ranges are renumbered;
+    - reference layers do not count as use.
+  - Refused: locked or busy palette; fixed machine palette; derived entries (EHB); fewer than 2 left; more than the entries outside ranges.
+  - Tests: tests/unit/test_reduce_colors.gd (11). Manual: Colours and palettes.
+- [ ] **L-08** Research better dithering when converting to a target (M7-06 Convert with Dithering) and when importing a picture with more than 256 colours. Wanted, not urgent.
+  - **Today:**
+    - Methods (`ColorMapper.Dithering`):
+      - **None**: nearest colour;
+      - **Ordered**: Knoll-style plans, each colour's 16 mixing entries darkest first, picked by the Bayer 4×4 threshold;
+      - **Floyd-Steinberg**: serpentine, limited to the cell's colours;
+      - **Checkerboard (selective)**: half-and-half mixes of two near colours only; flat near palette colours, no dithering at sharp or see-through edges.
+    - **Prepare for dithering**: averaging downscale, contrast +20%, saturation +10%; on import also hard edges.
+    - **Cell targets** (`CellColorsRule.convert`, Spectrum and C64): each cell picks its colours by a mix cost, the OKLab distance to the nearest mix of two candidate entries plus `MIX_NOISE` (0.25) × share × (1 − share) × the pair's spread, then dithers inside them. Every combination is tried up to `COMBINATION_LIMIT` (600), otherwise one entry at a time.
+    - **Shared colours:**
+      - the C64 multicolour background is the document's background index, free in every cell, never chosen for the picture;
+      - the Spectrum's BRIGHT is per cell, taken with the chosen pair.
+    - **HAM:** conversion does not dither.
+  - **To look into:**
+    - Choosing a cell's colours and dithering together, instead of choosing first. For example, try the best few combinations, dither each, and keep the one whose result is closest when blurred.
+    - Error diffusion that knows about cells: errors a cell cannot show piling into the next cell; serpentine order per cell row. Other kernels (Atkinson, Sierra, Jarvis-Judice-Ninke), which are common for the Spectrum and C64.
+    - Tuning `MIX_NOISE`, or measuring noise perceptually, so flat areas stay calm and gradients still mix. Perhaps a user setting.
+    - Colours shared across cells chosen for the whole picture rather than cell by cell: the best C64 background (try all 16, keep the least error), and Spectrum BRIGHT per region.
+    - Other ordered patterns (Bayer 8×8, clustered dots, line patterns) anchored per cell, so patterns line up at cell edges.
+    - HAM: dithering that respects the one-channel change, e.g. error diffusion along the row.
+    - Comparing against known converters on the same pictures to see what reads best at 1× (and at the machine's aspect).
+    - A test set of pictures (photo, gradient, pixel art, text) with an error measure (blurred OKLab difference), so changes can be compared rather than judged by eye.

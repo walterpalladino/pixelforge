@@ -2083,6 +2083,71 @@ func resize_palette(count: int) -> String:
 	return _push_palette(command)
 
 
+## Reduce Colours (L-04): removes `count` entries, those whose loss changes the
+## picture least (PaletteOps.reduction()): unused entries first, then the entries
+## with the fewest pixels and the nearest twin. Their pixels take the closest kept
+## colour; the kept entries close up in order, and the pixels, the primary,
+## secondary and background indices and every cycle range are renumbered with them.
+## Entries in a cycle range (the document's or a layer's own) stay, so cycling
+## still works. The document's other palettes of the same size lose the same
+## entries. One undo step. Refused on a machine's fixed palette, and when the
+## machine makes entries from others (they must keep their places).
+func reduce_palette(count: int) -> String:
+	var problem: String = _palette_problem()
+	if not problem.is_empty():
+		return problem
+	var palette: Palette = _document.get_palette()
+	var size: int = palette.size()
+	var choice: TargetProfiles.Choice = target_choice()
+	if choice != null and choice.mode.fixed_palette != null:
+		return "The machine's palette is fixed: it cannot lose entries."
+	for at: int in size:
+		if derived_source(at) >= 0:
+			return "The machine makes some entries from others: they must keep their places."
+	if count < 1:
+		return "Remove at least one entry."
+	if size - count < Palette.MIN_SIZE:
+		return "A palette keeps at least %d entries: at most %d can go." % [Palette.MIN_SIZE, size - Palette.MIN_SIZE]
+	var sets: Array[CycleRangeSet] = [_document.cycle_ranges]
+	for layer: Layer in _document.get_layers():
+		sets.append(layer.cycle_ranges)
+	var kept: PackedByteArray = PackedByteArray()
+	kept.resize(size)
+	for ranges: CycleRangeSet in sets:
+		for cycle: CycleRange in ranges.get_ranges():
+			for at: int in range(cycle.start_index, mini(cycle.end_index, size - 1) + 1):
+				kept[at] = 1
+	var free: int = kept.count(0)
+	if count > free:
+		return "Only %d entries can go: the others are in cycle ranges." % free
+	var pictures: Array[Image] = []
+	for layer: Layer in _document.get_layers():
+		if layer.kind != Layer.Kind.REFERENCE:
+			pictures.append(layer.get_image())
+	var into: PackedInt32Array = PaletteOps.reduction(palette.get_colors(), count, PaletteOps.usage(pictures), kept)
+	var staying: PackedInt32Array = PaletteOps.kept_entries(into)
+	var table: PackedByteArray = PaletteOps.reduction_table(into)
+	var colors: PackedColorArray = PackedColorArray()
+	for at: int in staying:
+		colors.append(palette.get_colors()[at])
+	var command: PaletteCommand = PaletteCommand.new(_document, colors, "Reduce Colours")
+	command.remap(table)
+	command.reduce_others(staying, size)
+	var parts: Array[Command] = [command]
+	for ranges: CycleRangeSet in sets:
+		var moved: CycleRangeSet = ranges.clone()
+		for cycle: CycleRange in moved.get_ranges():
+			cycle.set_bounds(table[cycle.start_index], table[cycle.end_index])
+		var change: RangesCommand = RangesCommand.new(ranges, moved, "Reduce Colours")
+		if change.changes_anything():
+			parts.append(change)
+	if parts.size() > 1:
+		_undo_stack.push(CommandGroup.new(parts, "Reduce Colours"))
+	else:
+		_undo_stack.push(command)
+	return ""
+
+
 ## Sets the bits per channel later edits snap to; `snap_existing` snaps every
 ## colour now too.
 func set_palette_bit_depth(bits: int, snap_existing: bool) -> String:

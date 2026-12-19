@@ -109,6 +109,112 @@ static func used_indices(pictures: Array[Image]) -> PackedByteArray:
 	return used
 
 
+## How many opaque pixels of these pictures use each of the 256 indices.
+static func usage(pictures: Array[Image]) -> PackedInt32Array:
+	var counts: PackedInt32Array = PackedInt32Array()
+	counts.resize(256)
+	for picture: Image in pictures:
+		var data: PackedByteArray = picture.get_data()
+		for at: int in range(0, data.size(), 2):
+			if data[at + 1] != IndexImage.TRANSPARENT:
+				counts[data[at]] += 1
+	return counts
+
+
+## Reduce colours (L-04): which `remove` entries go so the picture changes least,
+## and where their pixels go. One entry at a time, the one whose loss costs least:
+## the pixels it moves (`counts`, from usage()) times the squared OKLab distance
+## to the closest entry still kept, which then has those pixels too. Unused entries
+## cost nothing, so they go first, the most alike first; a rarely used but distinct
+## colour outlasts a common one that has a near twin. Entries marked in `kept` (1)
+## stay, but others may merge into them. For each entry: itself when it stays,
+## else the staying entry its pixels move to. Ties go to the later entry.
+static func reduction(colors: PackedColorArray, remove: int, counts: PackedInt32Array,
+		kept: PackedByteArray) -> PackedInt32Array:
+	var size: int = colors.size()
+	var labs: Array[Vector3] = []
+	for color: Color in colors:
+		labs.append(Oklab.from_color(color))
+	var alive: PackedByteArray = PackedByteArray()
+	alive.resize(size)
+	alive.fill(1)
+	var pixels: PackedInt32Array = PackedInt32Array()
+	pixels.resize(size)
+	for at: int in size:
+		pixels[at] = counts[at] if at < counts.size() else 0
+	var into: PackedInt32Array = identity(size)
+	var nearest: PackedInt32Array = PackedInt32Array()
+	nearest.resize(size)
+	var distance: PackedFloat64Array = PackedFloat64Array()
+	distance.resize(size)
+	for at: int in size:
+		_find_nearest(labs, alive, at, nearest, distance)
+	for step: int in remove:
+		var best: int = -1
+		var best_cost: float = INF
+		for at: int in size:
+			if alive[at] == 0 or (at < kept.size() and kept[at] == 1) or nearest[at] < 0:
+				continue
+			var cost: float = pixels[at] * distance[at]
+			if best < 0 or cost < best_cost or (cost == best_cost and distance[at] <= distance[best]):
+				best = at
+				best_cost = cost
+		if best < 0:
+			break
+		var target: int = nearest[best]
+		alive[best] = 0
+		into[best] = target
+		pixels[target] += pixels[best]
+		for at: int in size:
+			if alive[at] == 1 and nearest[at] == best:
+				_find_nearest(labs, alive, at, nearest, distance)
+	# Entries that merged into one that merged later follow it.
+	for at: int in size:
+		var final: int = into[at]
+		while into[final] != final:
+			final = into[final]
+		into[at] = final
+	return into
+
+
+## The entries that stay after reduction(), in order.
+static func kept_entries(into: PackedInt32Array) -> PackedInt32Array:
+	var kept: PackedInt32Array = PackedInt32Array()
+	for at: int in into.size():
+		if into[at] == at:
+			kept.append(at)
+	return kept
+
+
+## The remap table after reduction(): each entry to the new place of the entry it
+## stays as, the staying entries closed up in order.
+static func reduction_table(into: PackedInt32Array) -> PackedByteArray:
+	var table: PackedByteArray = identity_table()
+	var place: PackedInt32Array = PackedInt32Array()
+	place.resize(into.size())
+	var next: int = 0
+	for at: int in into.size():
+		if into[at] == at:
+			place[at] = next
+			next += 1
+	for at: int in into.size():
+		table[at] = place[into[at]]
+	return table
+
+
+static func _find_nearest(labs: Array[Vector3], alive: PackedByteArray, at: int, nearest: PackedInt32Array,
+		distance: PackedFloat64Array) -> void:
+	nearest[at] = -1
+	distance[at] = INF
+	for other: int in labs.size():
+		if other == at or alive[other] == 0:
+			continue
+		var gap: float = labs[at].distance_squared_to(labs[other])
+		if gap < distance[at]:
+			distance[at] = gap
+			nearest[at] = other
+
+
 ## The table sending every entry whose colour repeats an earlier entry to that
 ## earlier entry.
 static func duplicates_table(colors: PackedColorArray) -> PackedByteArray:
