@@ -70,9 +70,11 @@ func _extensions(mode_id: StringName) -> Array[String]:
 # The formats ----------------------------------------------------------------------------
 
 func test_each_mode_has_its_formats() -> void:
-	for mode_id: StringName in VgaProfile.MODES_256:
+	# 13h has Deluxe Paint IIe's PBM and Deluxe Paint II's ILBM (M7-27).
+	assert_array(_extensions(VgaProfile.MODE_13H)).contains_exactly(["lbm", "lbm", "raw", "pcx"])
+	for mode_id: StringName in [VgaProfile.MODE_X, VgaProfile.TWEAKED_400, VgaProfile.TWEAKED_360]:
 		assert_array(_extensions(mode_id)).contains_exactly(["lbm", "raw", "pcx"])
-	assert_array(_extensions(VgaProfile.MODE_12H)).contains_exactly(["raw", "pcx"])
+	assert_array(_extensions(VgaProfile.MODE_12H)).contains_exactly(["lbm", "raw", "pcx"])
 
 
 func test_dac_values_survive_8_bits_and_a_shift() -> void:

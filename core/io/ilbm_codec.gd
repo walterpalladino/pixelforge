@@ -16,7 +16,9 @@ extends RefCounted
 ## (M7-18, an Amiga screen mode) fix the planes, the colour map's length and
 ## depth (4 bits per channel, stored as 0xNN), the `CAMG` display mode and
 ## whether a mask plane may be written; or (M7-25, PC VGA) a "PBM " picture of one
-## byte per pixel, as Deluxe Paint IIe writes for 256-colour screens.
+## byte per pixel, as Deluxe Paint IIe writes for 256-colour screens; or (M7-27,
+## Deluxe Paint II on the PC) planar ILBM without `CAMG`, padded to 4 `CRNG`.
+## Read ILBMs give their number of planes (IndexedPicture.bitplanes).
 ## PBM colour maps (Deluxe Paint IIe's) hold the VGA DAC's 6-bit values times 4
 ## (white is 252): when every byte has its low 2 bits clear and the header does
 ## not say the map is 8-bit, they are widened back (v × 4 → v × 255 / 63).
@@ -40,6 +42,8 @@ const RATE_ONE: float = 16384.0
 const CRNG_ACTIVE: int = 1
 const CRNG_REVERSE: int = 2
 const MAX_RANGES: int = 8
+## The rate Deluxe Paint gives a range never set (10 steps per second).
+const UNUSED_RATE: int = 2730
 
 const CUT_SHORT: String = "The picture is cut short."
 
@@ -62,6 +66,9 @@ class WriteOptions:
 	## Write "PBM " (one byte per pixel, 8 planes in the header, never a mask)
 	## instead of ILBM.
 	var chunky: bool = false
+	## Write at least this many `CRNG` chunks, the ones past the picture's ranges
+	## unused (0 to 0, not active), as Deluxe Paint II always writes 4.
+	var cycle_slots: int = 0
 
 
 static func is_iff(bytes: PackedByteArray) -> bool:
@@ -156,6 +163,8 @@ static func read(bytes: PackedByteArray) -> PictureContents:
 	if has_mode:
 		picture.display_mode = mode
 	picture.chunky = chunky
+	if not chunky:
+		picture.bitplanes = planes
 	contents.frames.append(picture)
 	contents.frame_count = 1
 	return contents
@@ -202,6 +211,10 @@ static func write(picture: IndexedPicture, options: WriteOptions = null) -> Pack
 		crng.u16(0).u16(clampi(roundi(cycle.speed * RATE_ONE / 60.0), 1, int(RATE_ONE))).u16(flags)
 		crng.u8(cycle.start_index).u8(cycle.end_index)
 		IffForm.add_chunk(body, "CRNG", crng.bytes)
+	for _slot: int in range(mini(picture.ranges.size(), MAX_RANGES), options.cycle_slots):
+		var unused: ByteWriter = ByteWriter.new(true)
+		unused.u16(0).u16(UNUSED_RATE).u16(0).u8(0).u8(0)
+		IffForm.add_chunk(body, "CRNG", unused.bytes)
 
 	var data: PackedByteArray = picture.pixels.get_data()
 	var row_size: int = _row_size(size.x, options.chunky)

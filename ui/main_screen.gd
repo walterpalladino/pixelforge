@@ -164,6 +164,9 @@ var _import_dialog: FileDialog = FileDialog.new()
 var _export_dialog: FileDialog = FileDialog.new()
 ## Which export the export dialog is for.
 var _export_kind: FileItem = FileItem.EXPORT
+## The export dialog's "Format" option for a target whose formats share an
+## extension (M7-27): its label.
+const FORMAT_OPTION: String = "Format"
 ## Asks whether to import every frame of an animated GIF.
 var _frames_dialog: ConfirmationDialog = ConfirmationDialog.new()
 var _pending_import: String = ""
@@ -487,6 +490,7 @@ func run_file_item(item: FileItem) -> void:
 			_export_dialog.filters = export_filters(item) if item != FileItem.EXPORT_TARGET else target_filters()
 			_export_dialog.current_file = export_base_name() + (export_extension(item)
 				if item != FileItem.EXPORT_TARGET else "." + _session.target_formats()[0].extension)
+			set_up_format_option(item)
 			_export_dialog.popup_centered_ratio(0.6)
 
 
@@ -524,6 +528,29 @@ func target_filters() -> PackedStringArray:
 	for format: TargetExporter in _session.target_formats():
 		filters.append(format.filter())
 	return filters
+
+
+## Gives the export dialog a "Format" option listing the target's formats when two
+## share an extension (PC VGA's two Deluxe Paint .lbm), and no option otherwise.
+func set_up_format_option(item: FileItem) -> void:
+	_export_dialog.option_count = 0
+	if item != FileItem.EXPORT_TARGET or not _session.target_formats_share_extension():
+		return
+	var names: PackedStringArray = PackedStringArray()
+	for format: TargetExporter in _session.target_formats():
+		names.append("%s (.%s)" % [format.name, format.extension])
+	_export_dialog.add_option(FORMAT_OPTION, names, 0)
+
+
+## The id of the format chosen in the export dialog's "Format" option, or empty
+## when it has none.
+func chosen_target_format() -> StringName:
+	if _export_dialog.option_count == 0:
+		return &""
+	var formats: Array[TargetExporter] = _session.target_formats()
+	var chosen: Dictionary = _export_dialog.get_selected_options()
+	var at: int = chosen[FORMAT_OPTION] if chosen.get(FORMAT_OPTION) is int else 0
+	return formats[at].id if at >= 0 and at < formats.size() else &""
 
 
 ## File > Export for Target needs a target with a format of its own.
@@ -626,9 +653,12 @@ func export_to(path: String) -> String:
 			problem = _session.export_godot(_with(path, ".tscn"))
 		FileItem.EXPORT_TARGET:
 			var formats: Array[TargetExporter] = _session.target_formats()
+			var format_id: StringName = chosen_target_format()
 			var known: bool = formats.any(func(format: TargetExporter) -> bool:
 				return path.get_extension().to_lower() == format.extension)
-			problem = _session.export_target(path if known or formats.is_empty() else path + "." + formats[0].extension)
+			var chosen: TargetExporter = _session.target_format_for("", format_id)
+			problem = _session.export_target(path if known or chosen == null else path + "." + chosen.extension,
+				format_id)
 	return _finish_export(problem)
 
 

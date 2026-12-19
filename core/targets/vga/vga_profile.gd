@@ -27,7 +27,9 @@ extends TargetProfile
 ##
 ## Files (M7-25): Deluxe Paint IIe's PBM for the 256-colour modes (VgaPbmFormat;
 ## a PBM of one of their sizes opens as that mode), raw screen dumps with a .pal
-## of DAC values for every mode (VgaRawFormat), and PCX (VgaPcxFormat).
+## of DAC values for every mode (VgaRawFormat), and PCX (VgaPcxFormat). M7-27:
+## Deluxe Paint II's planar ILBM for 13h and 12h (VgaIlbmFormat; such a picture
+## without CAMG opens as its mode when no Amiga could have made it).
 
 const ID: StringName = &"vga"
 const PLATFORM: String = "PC"
@@ -58,17 +60,30 @@ func _init() -> void:
 	mode_12h.rules.append(IndexLimitRule.new(mode_12h.colors, "16 colours (4 planes)"))
 	modes.append(mode_12h)
 	exporters.append(VgaPbmFormat.new())
+	exporters.append(VgaIlbmFormat.new())
 	exporters.append(VgaRawFormat.new())
 	exporters.append(VgaPcxFormat.new())
 
 
-## A PBM (Deluxe Paint IIe) of a 256-colour mode's size opens as that mode.
+## A PBM (Deluxe Paint IIe) of a 256-colour mode's size opens as that mode. A
+## planar ILBM without CAMG (Deluxe Paint II) opens as a mode only when no Amiga
+## could have made it (older Amiga ILBMs have no CAMG either):
+## - 320×200 in 7 or 8 planes is 13h: OCS and ECS show at most 6 planes (AGA
+##   pictures name their mode in CAMG). 320×200 in fewer planes stays without a
+##   target: it may be an NTSC LowRes picture.
+## - 640×480 in 1 to 4 planes is 12h: no Amiga screen is 640×480.
 func target_of(picture: IndexedPicture) -> PackedStringArray:
-	if not picture.chunky:
+	if picture.chunky:
+		for mode_id: StringName in MODES_256:
+			if get_mode(mode_id).screens[0].size == picture.size:
+				return PackedStringArray([mode_id, SCREEN])
 		return PackedStringArray()
-	for mode_id: StringName in MODES_256:
-		if get_mode(mode_id).screens[0].size == picture.size:
-			return PackedStringArray([mode_id, SCREEN])
+	if picture.bitplanes == 0 or picture.display_mode >= 0:
+		return PackedStringArray()
+	if picture.size == SIZE_13H and picture.bitplanes >= 7:
+		return PackedStringArray([MODE_13H, SCREEN])
+	if picture.size == get_mode(MODE_12H).screens[0].size and picture.bitplanes <= 4:
+		return PackedStringArray([MODE_12H, SCREEN])
 	return PackedStringArray()
 
 

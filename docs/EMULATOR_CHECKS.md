@@ -316,15 +316,16 @@ Two Deluxe Paint versions for DOS were looked at (the disk images are not in the
 - **Deluxe Paint II v1.0** (1988, one 720K disk).
   - **It runs in DOSBox straight from the disk's files.** `dp f` starts it in MCGA 320×200 × 256 with no menu, and `dp k` in VGA 640×480 × 16.
   - **It saves planar ILBM.** Its 24 sample pictures and brushes are planar ILBM, including the 256-colour ones (8 planes). Their colour maps are full 8-bit values (white 255), not 6-bit × 4. PixelForge reads all 24: 2 to 256 colours, the cycle ranges, aspect 5:6.
-  - **It most likely cannot open PBM.** The one-byte-per-pixel PBM that PixelForge writes for the 256-colour modes came with Deluxe Paint IIe (1989), so it is not the program for checking PixelForge's LBM.
+  - **It most likely cannot open PBM.** The one-byte-per-pixel PBM that PixelForge writes for the 256-colour modes came with Deluxe Paint IIe (1989), so it is not the program for checking PixelForge's PBM. It is the program for the **Deluxe Paint II ILBM** (M7-27): planar, no CAMG, 4 CRNG chunks, as its samples are. PixelForge opens its samples MOVIN.LBM and PROFITS.LBM as Mode 13h and BLUPRINT.LBM as Mode 12h; its 16-colour 320×200 samples open without a target.
   - **It ignores a picture named on the command line.** Loading one needs its File menu and the mouse, so it can't be automated without input control of the Mac.
 - **Deluxe Paint Animation** (1990, four 360K disks). It works in 320×200 × 256 and reads and writes PBM, so it is the program for PixelForge's LBM, cycling included. Its files are packed in `.EA` archives that its `INSTALL.EXE` unpacks; installing needs the keyboard.
 
 By hand, in DOSBox:
 1. Mount a folder holding the exports (`mount c /path`) and the program.
-2. Install Deluxe Paint Animation once, or start Deluxe Paint II with `dp f`.
-3. Load the 13h `.lbm` with File > Load Picture.
-4. Compare it with PixelForge: the pixels, the palette, and the cycling (Tab). Record the result below.
+2. Export from PixelForge: in Mode 13h a Deluxe Paint LBM (PBM) and a Deluxe Paint II ILBM (Format choice in the export dialog), in Mode 12h a Deluxe Paint II ILBM. Give them 8.3 names (`SCENE13.LBM`).
+3. Install Deluxe Paint Animation once for the PBM; start Deluxe Paint II with `dp f` for the 13h ILBM and `dp k` for the 12h one.
+4. Load each `.lbm` with File > Load Picture.
+5. Compare it with PixelForge: the pixels, the palette, and the cycling (Tab). Save it again from Deluxe Paint and open that in PixelForge: it should open in the same mode with the same pixels and colours. Record the result below.
 
 ## Adding a machine
 

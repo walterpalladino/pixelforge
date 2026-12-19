@@ -812,18 +812,51 @@ func target_formats() -> Array[TargetExporter]:
 	return choice.profile.exporters_for(choice.mode.id)
 
 
-## Writes the picture as exported in the target's own format, chosen by the file's
-## extension (else the first). Refused while it breaks the target's limits.
-func export_target(path: String) -> String:
-	_settle_for_export()
-	_export_warnings = PackedStringArray()
+## The target format export_target() writes `path` with: the one of `format_id`
+## when its extension is the path's (or the path names none of the formats), else
+## the first whose extension is the path's, else `format_id`'s or the first.
+## Null without a format.
+func target_format_for(path: String, format_id: StringName = &"") -> TargetExporter:
 	var formats: Array[TargetExporter] = target_formats()
 	if formats.is_empty():
-		return "The document's target has no file format of its own."
-	var format: TargetExporter = formats[0]
+		return null
+	var extension: String = path.get_extension().to_lower()
+	var chosen: TargetExporter = null
+	var first_match: TargetExporter = null
 	for candidate: TargetExporter in formats:
-		if path.get_extension().to_lower() == candidate.extension:
-			format = candidate
+		if candidate.id == format_id:
+			chosen = candidate
+		if first_match == null and candidate.extension == extension:
+			first_match = candidate
+	if chosen != null and (chosen.extension == extension or first_match == null):
+		return chosen
+	if first_match != null:
+		return first_match
+	return formats[0]
+
+
+## Whether two of the target's formats share an extension, so the export dialog
+## must ask which one.
+func target_formats_share_extension() -> bool:
+	var seen: PackedStringArray = PackedStringArray()
+	for format: TargetExporter in target_formats():
+		if seen.has(format.extension):
+			return true
+		seen.append(format.extension)
+	return false
+
+
+## Writes the picture as exported in the target's own format, chosen by the file's
+## extension (else the first). Formats sharing an extension (M7-27: Deluxe Paint
+## IIe's PBM and Deluxe Paint II's ILBM, both .lbm) are told apart by `format_id`;
+## without it the first of them is used. Refused while it breaks the target's
+## limits.
+func export_target(path: String, format_id: StringName = &"") -> String:
+	_settle_for_export()
+	_export_warnings = PackedStringArray()
+	var format: TargetExporter = target_format_for(path, format_id)
+	if format == null:
+		return "The document's target has no file format of its own."
 	var choice: TargetProfiles.Choice = target_choice()
 	var mode: TargetMode = choice.mode
 	var shown: AttributePicture = AttributePicture.of(_document, mode)

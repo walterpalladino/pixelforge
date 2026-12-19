@@ -19,6 +19,12 @@ func problems(shown: AttributePicture, mode: TargetMode) -> PackedStringArray:
 
 
 func warnings(shown: AttributePicture, mode: TargetMode) -> PackedStringArray:
+	return deluxe_paint_warnings(shown, mode)
+
+
+## What a Deluxe Paint file loses: colours finer than 6 bits, Smooth cycling and
+## palette blending.
+static func deluxe_paint_warnings(shown: AttributePicture, mode: TargetMode) -> PackedStringArray:
 	var found: PackedStringArray = VgaProfile.picture_warnings(shown, mode)
 	for cycle: CycleRange in shown.ranges:
 		if cycle.active and cycle.mode == CycleRange.Mode.SMOOTH:

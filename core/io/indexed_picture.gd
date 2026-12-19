@@ -26,6 +26,9 @@ var display_mode: int = -1
 ## Whether it was read from an IFF "PBM " (one byte per pixel: Deluxe Paint IIe on
 ## the PC); PC VGA reads it (M7-25: a 320×200 PBM opens as mode 13h).
 var chunky: bool = false
+## The bitplanes an ILBM stored (BMHD nPlanes), or 0 for other files; PC VGA
+## reads it (M7-27: Deluxe Paint II's 8-plane 320×200 pictures open as mode 13h).
+var bitplanes: int = 0
 
 
 static func create(picture_size: Vector2i, palette: PackedColorArray) -> IndexedPicture:
@@ -123,4 +126,5 @@ func clone() -> IndexedPicture:
 	copy.delay = delay
 	copy.display_mode = display_mode
 	copy.chunky = chunky
+	copy.bitplanes = bitplanes
 	return copy
