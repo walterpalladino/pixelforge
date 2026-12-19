@@ -100,7 +100,7 @@ Two more sets of checks need more than a headless Godot:
 GODOT_BIN=/path/to/godot tools/build_all.sh
 ```
 
-This writes one archive per platform to `build/release`, with the notes from `packaging/`. It needs Godot's export templates. Pushing a tag `v<version>` (matching `config/version` in `project.godot`) runs the tests, builds the three archives on GitHub and makes a draft release whose notes are that version's section of [CHANGELOG.md](CHANGELOG.md).
+This writes one archive per platform to `build/release`, with the notes from `packaging/`. It needs Godot's export templates. Pushing a tag `v<version>` (matching `config/version` in `project.godot`) runs the tests, builds the three archives on GitHub and makes a draft release whose notes are that version's section of [CHANGELOG.md](CHANGELOG.md). The step-by-step checklist and its pitfalls are in [docs/RELEASING.md](docs/RELEASING.md).
 
 ## Project layout
 
@@ -117,7 +117,7 @@ This writes one archive per platform to `build/release`, with the notes from `pa
 | `assets` | Built-in palettes, the pixel font, icons |
 | `tests` | Unit suites, test helpers, sample files, approved images |
 | `tools` | Test, build and check scripts; small DOS helpers for the DOSBox checks |
-| `docs` | The manual and the emulator checks |
+| `docs` | The manual, the emulator checks and the release checklist |
 | `packaging` | Per-platform first-run notes and Linux desktop files |
 
 Each layer may use only the layers above it in this table, and `core/model`, `core/raster` and `core/io` use no scene nodes; a test enforces both. All GDScript is statically typed: no `:=`, no untyped `var`, no `Variant`.
