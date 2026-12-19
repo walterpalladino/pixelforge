@@ -81,9 +81,9 @@ func _share_of(mapped: Image, index: int) -> float:
 
 
 func test_ordered_dithering_mixes_a_colour_between_two_entries() -> void:
-	# Halfway from black to white as the eye sees it (OKLab L = 0.5).
 	var colors: PackedColorArray = PackedColorArray([Color.BLACK, Color.WHITE])
-	var middle: Image = _flat(Vector2i(8, 8), Oklab.to_color(Vector3(0.5, 0.0, 0.0)))
+	# Half the light of white: pixels seen together average in linear light (L-08).
+	var middle: Image = _flat(Vector2i(8, 8), Oklab.to_color(Oklab.from_linear(Vector3(0.5, 0.5, 0.5))))
 	var mapped: Image = ColorMapper.new(colors).map(middle, ColorMapper.Dithering.ORDERED)
 	assert_float(_share_of(mapped, 1)).is_between(0.375, 0.625)
 	# The Bayer pattern repeats every 4 pixels, anchored to the corner.
@@ -109,7 +109,7 @@ func test_ordered_dithering_leaves_palette_colours_alone() -> void:
 func test_ordered_dithering_mixes_hues_too() -> void:
 	# Purple between a red and a blue: both appear, in a pattern averaging to it.
 	var colors: PackedColorArray = PackedColorArray([Color8(220, 0, 60), Color8(60, 0, 220)])
-	var purple: Color = Oklab.to_color((Oklab.from_color(colors[0]) + Oklab.from_color(colors[1])) * 0.5)
+	var purple: Color = Oklab.to_color(Oklab.from_linear((Oklab.linear_of(colors[0]) + Oklab.linear_of(colors[1])) * 0.5))
 	var mapped: Image = ColorMapper.new(colors).map(_flat(Vector2i(4, 4), purple), ColorMapper.Dithering.ORDERED)
 	assert_float(_share_of(mapped, 0)).is_between(0.375, 0.625)
 	var plan: PackedByteArray = ColorMapper.new(colors).plan(purple.to_rgba32() >> 8)
@@ -117,19 +117,20 @@ func test_ordered_dithering_mixes_hues_too() -> void:
 
 
 func test_floyd_steinberg_keeps_the_average_colour() -> void:
-	# A colour inside the palette's reach: mixed from red, white and black in OKLab.
+	# A colour inside the palette's reach: mixed from red, white and black in
+	# linear light, as pixels seen together mix.
 	var colors: PackedColorArray = PackedColorArray([Color.BLACK, Color.WHITE, Color8(255, 0, 0)])
-	var target: Vector3 = Oklab.from_color(colors[2]) * 0.5 + Oklab.from_color(colors[1]) * 0.3 \
-		+ Oklab.from_color(colors[0]) * 0.2
-	var wanted: Color = Oklab.to_color(target)
+	var target: Vector3 = Oklab.linear_of(colors[2]) * 0.5 + Oklab.linear_of(colors[1]) * 0.3 \
+		+ Oklab.linear_of(colors[0]) * 0.2
+	var wanted: Color = Oklab.to_color(Oklab.from_linear(target))
 	var mapped: Image = ColorMapper.new(colors).map(_flat(Vector2i(32, 32), wanted), ColorMapper.Dithering.FLOYD_STEINBERG)
 	var total: Vector3 = Vector3.ZERO
 	var used: Dictionary[int, bool] = {}
 	for y: int in 32:
 		for x: int in 32:
-			total += Oklab.from_color(colors[_index_at(mapped, x, y)])
+			total += Oklab.linear_of(colors[_index_at(mapped, x, y)])
 			used[_index_at(mapped, x, y)] = true
-	var mean: Vector3 = total / (32.0 * 32.0)
+	var mean: Vector3 = Oklab.from_linear(total / (32.0 * 32.0))
 	assert_float(mean.distance_to(Oklab.from_color(wanted))).is_less(0.02)
 	assert_int(used.size()).is_equal(3)
 

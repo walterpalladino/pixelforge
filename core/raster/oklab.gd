@@ -9,9 +9,20 @@ extends RefCounted
 
 
 static func from_color(color: Color) -> Vector3:
-	var r: float = _to_linear(color.r)
-	var g: float = _to_linear(color.g)
-	var b: float = _to_linear(color.b)
+	return from_linear(linear_of(color))
+
+
+## The colour in linear light (sRGB primaries, 0 to 1): the space where pixels
+## seen together mix, so dithering adds and averages colours here.
+static func linear_of(color: Color) -> Vector3:
+	return Vector3(_to_linear(color.r), _to_linear(color.g), _to_linear(color.b))
+
+
+## OKLab of a linear-light colour (see linear_of()).
+static func from_linear(linear: Vector3) -> Vector3:
+	var r: float = linear.x
+	var g: float = linear.y
+	var b: float = linear.z
 	var l: float = 0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b
 	var m: float = 0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b
 	var s: float = 0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b

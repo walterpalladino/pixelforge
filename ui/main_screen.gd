@@ -199,6 +199,8 @@ var _view_menu: PopupMenu = PopupMenu.new()
 var _resize_dialog: ResizeCanvasDialog = ResizeCanvasDialog.new()
 var _scale_dialog: ScaleImageDialog = ScaleImageDialog.new()
 var _convert_dialog: ConvertTargetDialog = ConvertTargetDialog.new()
+## Says what is being done while a slow job runs on a worker thread.
+var _work_dialog: WorkDialog = WorkDialog.new()
 ## The target the convert dialog is about: profile, mode and screen ids.
 var _converting: PackedStringArray = PackedStringArray()
 ## What to do once the user agrees to lose unsaved changes.
@@ -617,17 +619,28 @@ func open_truecolor(picture: Image, picture_title: String, target: PictureImport
 
 ## Places the picture as the truecolour import dialog shows it. Returns the
 ## problem reported, or "".
+## The picture is mapped in full on a worker thread while the work dialog
+## shows; the problem is known at once only when the job runs at once (headless).
 func finish_truecolor_import() -> String:
-	var target: PictureImport.Target = _truecolor_dialog.get_options().target
-	var problem: String = _truecolor_dialog.apply()
-	if problem.is_empty():
-		if target == PictureImport.Target.DOCUMENT:
-			_export_name = _truecolor_dialog.picture_title()
+	var placing: TruecolorImportDialog.Placing = _truecolor_dialog.begin_apply()
+	if not placing.problem.is_empty():
+		_report(placing.problem)
+		return placing.problem
+	if not _work_dialog.run("Importing the picture...", placing.compute, _truecolor_placed.bind(placing)):
+		_report(EditorSession.PROBLEM_BUSY)
+		return EditorSession.PROBLEM_BUSY
+	return placing.problem
+
+
+func _truecolor_placed(placing: TruecolorImportDialog.Placing) -> void:
+	placing.problem = _truecolor_dialog.finish_apply(placing)
+	if placing.problem.is_empty():
+		if placing.target == PictureImport.Target.DOCUMENT:
+			_export_name = placing.title
 			if not _truecolor_path.is_empty():
 				RecentFiles.add(_truecolor_path)
 		_report("\n\n".join(_session.open_warnings))
-	_report(problem)
-	return problem
+	_report(placing.problem)
 
 
 func finish_import(path: String, all_frames: bool) -> String:
@@ -920,10 +933,27 @@ func choose_target(profile_id: StringName, mode_id: StringName, screen_id: Strin
 
 
 ## Converts to the target the convert dialog was about.
+## The conversion runs on a worker thread while the work dialog shows.
 func _on_convert_requested(fit: TargetConvert.Fit, flatten: bool, dithering: ColorMapper.Dithering,
 		prepare: bool) -> void:
-	_report(_session.convert_to_target(StringName(_converting[0]), StringName(_converting[1]),
-		StringName(_converting[2]), fit, flatten, dithering, prepare))
+	var conversion: TargetConversion = _session.begin_target_conversion(StringName(_converting[0]),
+		StringName(_converting[1]), StringName(_converting[2]), fit, flatten, dithering, prepare)
+	if not conversion.problem.is_empty():
+		_report(conversion.problem)
+		return
+	if not _work_dialog.run("Converting the picture to %s..." % conversion.target_name, conversion.compute,
+			_converted.bind(conversion)):
+		_session.drop_target_conversion(conversion)
+		_report(EditorSession.PROBLEM_BUSY)
+
+
+func _converted(conversion: TargetConversion) -> void:
+	_report(_session.finish_target_conversion(conversion))
+
+
+## The work dialog, for tests.
+func work_dialog() -> WorkDialog:
+	return _work_dialog
 
 
 ## Sets the target the convert dialog was about without converting, and says what
@@ -1354,6 +1384,8 @@ func _build() -> void:
 	add_child(_font_cell_dialog)
 	_resize_dialog.resize_requested.connect(_on_resize_requested)
 	add_child(_resize_dialog)
+	_work_dialog.name = "WorkDialog"
+	add_child(_work_dialog)
 	_convert_dialog.name = "ConvertTarget"
 	_convert_dialog.convert_requested.connect(_on_convert_requested)
 	_convert_dialog.target_only_requested.connect(_on_target_only_requested)

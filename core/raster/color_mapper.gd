@@ -9,18 +9,19 @@ extends RefCounted
 ## instead of all 256; equal distances go to the lowest index, as Oklab.nearest()
 ## does. Results are cached per colour.
 ##
-## Dithering works in OKLab too, the space the matching measures in, so a colour
-## between two entries mixes them in the share that looks right (sRGB error with
-## OKLab matching drifts):
+## Dithering adds and averages colours in linear light, where pixels seen
+## together really mix (half black, half white looks like sRGB 188, not 128),
+## and matches in OKLab; error kept in sRGB or OKLab makes mixes lighter than
+## planned (L-08):
 ## - ORDERED: Knoll's pattern dithering. For each colour, 16 picks: each the
 ##   entry nearest to the colour plus the error the picks so far leave, so
 ##   together they average to it. Sorted by lightness, the Bayer 4 × 4 rank of the
 ##   pixel (anchored to the picture's corner) chooses among them. Works for any
 ##   palette, mixes hues as well as lightness, and a palette colour picks itself
 ##   16 times, so it stays.
-## - FLOYD_STEINBERG: each pixel's OKLab error goes 7/16 right, 3/16 down left,
+## - FLOYD_STEINBERG: each pixel's error goes 7/16 right, 3/16 down left,
 ##   5/16 down, 1/16 down right, in serpentine order (rows alternate direction);
-##   the colour it carries stays within OKLab's range, so error cannot pile up
+##   the colour it carries stays within 0 to 1, so error cannot pile up
 ##   on colours the palette cannot reach. Transparent pixels neither take nor pass
 ##   on error.
 ## - CHECKERBOARD: selective checkerboard, as pixel artists dither by hand. A
@@ -61,8 +62,11 @@ var _lightness: PackedFloat64Array = PackedFloat64Array()
 var _indices: PackedInt32Array = PackedInt32Array()
 ## OKLab by palette index.
 var _by_index: PackedVector3Array = PackedVector3Array()
+## Linear light by palette index.
+var _linear_by_index: PackedVector3Array = PackedVector3Array()
 var _cache: Dictionary[int, int] = {}
 var _lab_cache: Dictionary[int, Vector3] = {}
+var _linear_cache: Dictionary[int, Vector3] = {}
 ## Knoll plans by colour: 16 indices, sorted by lightness.
 var _plans: Dictionary[int, PackedByteArray] = {}
 ## Checkerboard picks by colour: (nearest, darker, lighter).
@@ -79,6 +83,7 @@ func _init(colors: PackedColorArray, count: int = -1) -> void:
 	for color: Color in _colors:
 		labs.append(Oklab.from_color(color))
 		_by_index.append(labs[labs.size() - 1])
+		_linear_by_index.append(Oklab.linear_of(color))
 	order.sort_custom(func(a: int, b: int) -> bool:
 		return labs[a].x < labs[b].x or (labs[a].x == labs[b].x and a < b))
 	for index: int in order:
@@ -204,10 +209,11 @@ func checker_pair(key: int) -> Vector3i:
 		var lab_a: Vector3 = _by_index[a]
 		var off: float = lab.distance_to(lab_a)
 		if off > SOLID_RANGE:
-			var b: int = nearest_lab((lab * 2.0 - lab_a).clamp(LAB_LOW, LAB_HIGH))
+			var linear: Vector3 = _linear_of(key)
+			var b: int = nearest_lab(Oklab.from_linear((linear * 2.0 - _linear_by_index[a]).clamp(Vector3.ZERO, Vector3.ONE)))
 			var lab_b: Vector3 = _by_index[b]
 			if b != a and lab_a.distance_to(lab_b) <= MAX_SPAN \
-					and lab.distance_to((lab_a + lab_b) * 0.5) < off * MIX_GAIN:
+					and lab.distance_to(Oklab.from_linear((_linear_by_index[a] + _linear_by_index[b]) * 0.5)) < off * MIX_GAIN:
 				var a_darker: bool = lab_a.x < lab_b.x or (lab_a.x == lab_b.x and a < b)
 				result = Vector3i(a, a if a_darker else b, b if a_darker else a)
 	_checks[key] = result
@@ -244,18 +250,24 @@ func edge_mask(data: PackedByteArray, size: Vector2i) -> PackedByteArray:
 func plan(key: int) -> PackedByteArray:
 	if _plans.has(key):
 		return _plans[key]
-	var target: Vector3 = _lab_of(key)
+	var target: Vector3 = _linear_of(key)
 	var error: Vector3 = Vector3.ZERO
 	var picks: Array[int] = []
 	for step: int in PLAN_SIZE:
-		var index: int = nearest_lab((target + error).clamp(LAB_LOW, LAB_HIGH))
+		var index: int = nearest_lab(Oklab.from_linear((target + error).clamp(Vector3.ZERO, Vector3.ONE)))
 		picks.append(index)
-		error += target - _by_index[index]
+		error += target - _linear_by_index[index]
 	picks.sort_custom(func(a: int, b: int) -> bool:
 		return _by_index[a].x < _by_index[b].x or (_by_index[a].x == _by_index[b].x and a < b))
 	var result: PackedByteArray = PackedByteArray(picks)
 	_plans[key] = result
 	return result
+
+
+func _linear_of(key: int) -> Vector3:
+	if not _linear_cache.has(key):
+		_linear_cache[key] = Oklab.linear_of(Color8(key >> 16, key >> 8 & 0xFF, key & 0xFF))
+	return _linear_cache[key]
 
 
 func _lab_of(key: int) -> Vector3:
@@ -265,7 +277,7 @@ func _lab_of(key: int) -> Vector3:
 
 
 func _diffuse(data: PackedByteArray, size: Vector2i, out: PackedByteArray) -> void:
-	# Two rows of OKLab error, a pixel of margin each side.
+	# Two rows of linear-light error, a pixel of margin each side.
 	var width: int = size.x + 2
 	var current: PackedVector3Array = PackedVector3Array()
 	var below: PackedVector3Array = PackedVector3Array()
@@ -280,11 +292,11 @@ func _diffuse(data: PackedByteArray, size: Vector2i, out: PackedByteArray) -> vo
 				continue
 			var slot: int = x + 1
 			var key: int = data[at * 4] << 16 | data[at * 4 + 1] << 8 | data[at * 4 + 2]
-			var wanted: Vector3 = (_lab_of(key) + current[slot]).clamp(LAB_LOW, LAB_HIGH)
-			var index: int = nearest_lab(wanted)
+			var wanted: Vector3 = (_linear_of(key) + current[slot]).clamp(Vector3.ZERO, Vector3.ONE)
+			var index: int = nearest_lab(Oklab.from_linear(wanted))
 			out[at * 2] = index
 			out[at * 2 + 1] = IndexImage.OPAQUE
-			var error: Vector3 = wanted - _by_index[index]
+			var error: Vector3 = wanted - _linear_by_index[index]
 			current[slot + step] += error * (7.0 / 16.0)
 			below[slot - step] += error * (3.0 / 16.0)
 			below[slot] += error * (5.0 / 16.0)

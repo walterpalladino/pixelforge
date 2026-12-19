@@ -237,7 +237,12 @@ TweenVision (`../tweenvision`, MIT, same author, Godot 4.7, same static-typing r
   - Done: menu bar in a full-width Strip; ColorPicker shrunk through theme constants so the palette editor fits 640×360; status labels use theme text; palette-editor move and resize-anchor buttons use icons (the font has no arrow glyphs).
 - [x] **M3-L5** Check: screenshots of the main screen and every dialog at 100% and 200% UI scale, reviewed against `resources/deluxe_paint/`; a test that every built control takes the app theme (no stray default styles).
   - Done: screenshots of the main screen and all six dialogs at 100% and 200%; `tests/unit/test_app_theme.gd` (10) checks every built control takes the theme, icons are present, and every label/button/option text has glyphs in the pixel font.
-- [ ] **M3-L6** Review bevels (wanted; not urgent): the theme now uses flat 1-px black outlines. Try Deluxe Paint-style light top/left and dark bottom/right edges on buttons, panels and fields (pressed state inverts the bevel), in both Retro and Dark; compare against `resources/deluxe_paint/` and keep it only if it reads better at 100% and 200%.
+- [x] **M3-L6** Review bevels: Deluxe Paint-style edges for readability. Done 2026-12-19, confirmed by the user.
+  - `AppTheme` turns each raised box (buttons, fields, panels with a 1-px border) into a 16×16 `StyleBoxTexture` (texture_margin 1), since StyleBoxFlat has one border colour. Retro: light top/left, its dark outline kept on right/bottom. Dark: its light outline kept on top/left, darker right/bottom (`light_edge()`, `dark_edge()`, `_BEVEL` 0.8).
+  - Open menus (`PopupMenu`, `_FLAT`) stay flat: a bevel under the items hurt reading.
+  - Windows filter textures linearly by default, which blurred the edges into a gradient. MainScreen sets every window's `canvas_item_default_texture_filter` to NEAREST (also windows added later).
+  - The ColorPicker's mode tabs take the Button styles, and its link the menu ink (dark text on dark buttons in Dark).
+  - Tests: tests/unit/test_app_theme.gd (raised buttons; picker tabs and link; every window NEAREST).
 
 ### Palette blending (time of day)
 - [x] **M3-08** Multiple named palettes per document (e.g. Day, Dusk, Night) on a blend timeline.
@@ -677,12 +682,42 @@ Aspects are for a 4:3 display, (4 / width) ÷ (3 / height), as the existing pres
       - the C64 multicolour background is the document's background index, free in every cell, never chosen for the picture;
       - the Spectrum's BRIGHT is per cell, taken with the chosen pair.
     - **HAM:** conversion does not dither.
+  - **Done (2026-12-19):**
+    - **Bench:** `tools/check_dithering.gd` draws five test pictures (gradients, a painted scene, a noise terrain, pixel art with outlines, thin lines). It converts them to the Spectrum, C64 hires, C64 multicolour and Amiga 32 (its own palette) with every method. For each result it prints:
+      - **error**: the OKLab difference when source and result are both blurred (binomial 5×5, linear light), ×100;
+      - **grain**: the noise added, ×100;
+      - **time**.
+      It also writes one sheet per target (`--out=DIR`, `--only=WORD`). About 2.5 minutes in all; not part of run_tests.sh.
+    - **Mixing in linear light:** pixels seen together average their light, not their OKLab values (half black, half white looks like sRGB 188, not 119). Knoll plans, Floyd-Steinberg error, the checkerboard's midpoint and the cells' mix cost now add and average in linear light, and still match in OKLab (`Oklab.linear_of()`, `from_linear()`).
+    - **Best of 4 per cell:** Ordered and Checkerboard dither each cell with its 4 best choices (`best_choices()`, `DITHER_TRIES`) and keep the one closest when blurred in linear light (3×3 within the cell). Floyd-Steinberg picks its cell colours the same way, judged by the ordered pattern.
+    - **Cell-aware error diffusion:** a pixel aims no further than its cell's colours reach (per channel). Error a cell cannot show is dropped, not piled into the next cells.
+    - **Results** (mean error, before → after):
+
+      | Target | Ordered | Floyd-Steinberg | Checkerboard |
+      |---|---|---|---|
+      | Spectrum | 10.44 → 6.13 | 10.74 → 5.99 | 13.00 → 13.01 |
+      | C64 hires | 7.15 → 6.19 | 7.11 → 6.27 | 8.53 → 8.28 |
+      | C64 multicolour | 6.95 → 6.01 | 6.89 → 6.25 | 8.31 → 8.26 |
+      | Amiga 32 | 1.20 → 1.02 | 1.15 → 0.99 | 1.53 → 1.53 |
+
+      Grain is about the same. Cell blocks in dithered gradients (the Spectrum sunset) are gone.
+    - **Cost:** cell conversion with dithering takes about 2-3× as long (Spectrum terrain Ordered 2.4 → 7.6 s), mostly building Knoll plans for 4 choices per cell.
+    - **Working window** (`ui/dialogs/work_dialog.gd`, WorkDialog), so slow jobs do not look like a hang:
+      - Convert to Target and the final full-size mapping of a truecolour import run on a worker thread;
+      - an exclusive window shows what is being done, a moving bar and the seconds gone;
+      - the job works on copies:
+        - TargetConversion: `EditorSession.begin_target_conversion()` / `compute()` / `finish_target_conversion()`;
+        - `TruecolorImportDialog.Placing`;
+      - the session refuses edits until the job is finished, and a conversion for a document that was replaced meanwhile changes nothing;
+      - headless runs (tests, tools) do jobs at once.
+      - Tests: tests/unit/test_work_dialog.gd.
+    - **Tests:** test_convert_target.gd (cells mix in linear light; best choices in order); test_truecolor_import.gd checks mixes in linear light.
   - **To look into:**
-    - Choosing a cell's colours and dithering together, instead of choosing first. For example, try the best few combinations, dither each, and keep the one whose result is closest when blurred.
-    - Error diffusion that knows about cells: errors a cell cannot show piling into the next cell; serpentine order per cell row. Other kernels (Atkinson, Sierra, Jarvis-Judice-Ninke), which are common for the Spectrum and C64.
-    - Tuning `MIX_NOISE`, or measuring noise perceptually, so flat areas stay calm and gradients still mix. Perhaps a user setting.
-    - Colours shared across cells chosen for the whole picture rather than cell by cell: the best C64 background (try all 16, keep the least error), and Spectrum BRIGHT per region.
+    - Speed: Knoll plans for 2- or 3-colour cells could be worked out directly instead of 16 nearest-colour searches; or cache plans across cells by colour pair.
+    - `MIX_NOISE` (0.25) still steers the first guess: a grey cell's best first guess was white + red (pink) over black + white. The tries now catch it, but tuning it (or measuring noise perceptually) could make the first guess right more often, so fewer tries are needed.
+    - Other error diffusion kernels (Atkinson, Sierra, Jarvis-Judice-Ninke), compared on the bench. Atkinson drops 1/4 of the error, which may suit cells.
+    - Colours shared across cells chosen for the whole picture rather than cell by cell: the best C64 multicolour background (try all 16 and keep the least error; today it is the document's background, black), and Spectrum BRIGHT per region.
     - Other ordered patterns (Bayer 8×8, clustered dots, line patterns) anchored per cell, so patterns line up at cell edges.
+    - Checkerboard barely changed: it only mixes near colours (MAX_SPAN), and on the Spectrum few are near. Look at what it should do there.
     - HAM: dithering that respects the one-channel change, e.g. error diffusion along the row.
-    - Comparing against known converters on the same pictures to see what reads best at 1× (and at the machine's aspect).
-    - A test set of pictures (photo, gradient, pixel art, text) with an error measure (blurred OKLab difference), so changes can be compared rather than judged by eye.
+    - Comparing against known converters on the same pictures, to see what reads best at 1× (and at the machine's aspect).

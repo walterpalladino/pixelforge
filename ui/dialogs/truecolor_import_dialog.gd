@@ -223,17 +223,57 @@ func refresh() -> void:
 	_about.text = "\n".join(lines)
 
 
+## Placing the picture shown (apply()) in steps, so mapping it in full can run
+## on a worker thread (WorkDialog): begin_apply() on the main thread, compute()
+## anywhere (it touches only its own copies), finish_apply() on the main thread.
+class Placing:
+	extends RefCounted
+	## Why it cannot go on, or what went wrong when placing ("" otherwise).
+	var problem: String = ""
+	var target: PictureImport.Target
+	var title: String = ""
+	## The picture as placed: the preview's until compute() maps it in full.
+	var conversion: PictureImport.Conversion = null
+	var source: Image = null
+	var dithering: ColorMapper.Dithering = ColorMapper.Dithering.NONE
+	var reduced: bool = false
+
+	## The slow part: the picture mapped in full when the preview was reduced.
+	func compute() -> void:
+		if reduced:
+			conversion = PictureImport.map_picture(source, conversion.picture.colors, dithering, conversion.warnings)
+
+
 ## Places the picture as shown. Returns what went wrong, or "".
 func apply() -> String:
+	var placing: Placing = begin_apply()
+	if not placing.problem.is_empty():
+		return placing.problem
+	placing.compute()
+	return finish_apply(placing)
+
+
+## The first step of apply() (see Placing).
+func begin_apply() -> Placing:
+	var placing: Placing = Placing.new()
 	if _conversion == null or _timer.time_left > 0.0:
 		refresh()
 	if _conversion == null:
-		return "There is no picture to import."
-	var placed: PictureImport.Conversion = _conversion
-	if is_reduced():
-		placed = PictureImport.map_picture(_source, _conversion.picture.colors, get_options().dithering,
-			_conversion.warnings)
-	return _session.place_conversion(placed, get_options().target, _title)
+		placing.problem = "There is no picture to import."
+		return placing
+	var options: PictureImport.Options = get_options()
+	placing.target = options.target
+	placing.title = _title
+	placing.conversion = _conversion
+	placing.source = _source
+	placing.dithering = options.dithering
+	placing.reduced = is_reduced()
+	return placing
+
+
+## The last step of apply(): places the picture. Returns what went wrong, or "".
+func finish_apply(placing: Placing) -> String:
+	return _session.place_conversion(placing.conversion, placing.target, placing.title)
 
 
 func _changed() -> void:

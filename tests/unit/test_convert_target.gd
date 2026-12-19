@@ -208,13 +208,14 @@ func _uses(picture: Image, place: Rect2i) -> Dictionary[int, int]:
 	return uses
 
 
-## How far the picture's average colour over `place` is from `color` (OKLab).
+## How far the picture's average colour over `place` (in linear light, as the eye
+## blends pixels) looks from `color` (OKLab).
 func _average_error(picture: Image, colors: PackedColorArray, place: Rect2i, color: Color) -> float:
 	var total: Vector3 = Vector3.ZERO
 	for y: int in range(place.position.y, place.end.y):
 		for x: int in range(place.position.x, place.end.x):
-			total += Oklab.from_color(colors[IndexImage.get_index(picture, x, y)])
-	return (total / float(place.get_area())).distance_to(Oklab.from_color(color))
+			total += Oklab.linear_of(colors[IndexImage.get_index(picture, x, y)])
+	return Oklab.from_linear(total / float(place.get_area())).distance_to(Oklab.from_color(color))
 
 
 func test_dithering_mixes_a_cell_s_two_colours() -> void:
@@ -236,6 +237,46 @@ func test_dithering_mixes_a_cell_s_two_colours() -> void:
 		assert_int(reds + yellows).is_equal(64)
 		assert_float(_average_error(mixed, palette.get_colors(), cell, orange)) \
 			.is_less(_average_error(plain, palette.get_colors(), cell, orange))
+
+
+func test_cells_mix_in_linear_light() -> void:
+	# Half the light of white is sRGB 188: about half the pixels white, not 3/4
+	# as a mix made in OKLab (L 0.5 is sRGB 119) would plan.
+	var rule: CellColorsRule = CellColorsRule.new(Vector2i(8, 8), 2)
+	var colors: PackedColorArray = PackedColorArray([Color.BLACK, Color.WHITE, Color.RED, Color.BLUE])
+	var grey: Color = Oklab.to_color(Oklab.from_linear(Vector3(0.5, 0.5, 0.5)))
+	var rgb: Image = _rgb(Vector2i(8, 8), grey)
+	for dithering: ColorMapper.Dithering in [ColorMapper.Dithering.ORDERED, ColorMapper.Dithering.FLOYD_STEINBERG]:
+		var into: Image = TargetConvert.nearest_picture(rgb, colors, 4)
+		rule.convert(rgb, colors, 4, 0, into, dithering)
+		var uses: Dictionary[int, int] = _uses(into, Rect2i(0, 0, 8, 8))
+		assert_int(uses.get(0, 0) + uses.get(1, 0)).is_equal(64)
+		assert_int(uses.get(1, 0)).is_between(24, 40)
+		# Error diffusion over a lone 8×8 cell lands near, not on, the average.
+		assert_float(_average_error(into, colors, Rect2i(0, 0, 8, 8), grey)).is_less(0.04)
+
+
+func test_cells_offer_their_best_few_choices_in_order() -> void:
+	# One colour, dark orange, against black, white, red and yellow: each pair's
+	# cost with mixes; best first, the first as best_colors() gives it.
+	var rule: CellColorsRule = CellColorsRule.new(Vector2i(4, 4), 2)
+	var colors: PackedColorArray = PackedColorArray([Color.BLACK, Color.WHITE, Color.RED, Color.YELLOW])
+	var rgb: Image = _rgb(Vector2i(4, 4), Color8(200, 100, 0))
+	var into: Image = TargetConvert.nearest_picture(rgb, colors, 4)
+	rule.convert(rgb, colors, 4, 0, into, ColorMapper.Dithering.ORDERED)
+	assert_array(_uses(into, Rect2i(0, 0, 4, 4)).keys()).contains_exactly_in_any_order([2, 3])
+	var distances: PackedFloat32Array = PackedFloat32Array()
+	var lab: Vector3 = Oklab.from_color(Color8(200, 100, 0))
+	for color: Color in colors:
+		distances.append(lab.distance_squared_to(Oklab.from_color(color)))
+	var all: PackedByteArray = PackedByteArray([0, 1, 2, 3])
+	var choices: Array[PackedByteArray] = rule.best_choices(distances, PackedInt32Array([16]), 4, [all], -1,
+		PackedFloat32Array(), 3)
+	assert_int(choices.size()).is_equal(3)
+	assert_array(Array(choices[0])).is_equal(Array(rule.best_colors(distances, PackedInt32Array([16]), 4, [all], -1)))
+	# Six pairs, three kept.
+	assert_int(rule.best_choices(distances, PackedInt32Array([16]), 4, [all], -1, PackedFloat32Array(), 9).size()) \
+		.is_equal(6)
 
 
 func test_a_colour_the_palette_has_is_not_dithered() -> void:

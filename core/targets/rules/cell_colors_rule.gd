@@ -12,6 +12,11 @@ const COMBINATION_LIMIT: int = 600
 ## How much a mix of two far colours costs over a mix of two near ones (see
 ## convert()): the dithered pixels' spread, in OKLab squared.
 const MIX_NOISE: float = 0.25
+## How many of a cell's best colour choices Ordered and Checkerboard dithering
+## try; the one that looks closest when blurred is kept (see convert()).
+const DITHER_TRIES: int = 4
+## The blur a dithered cell is judged by: binomial 3×3.
+const CELL_BLUR: PackedFloat32Array = [0.25, 0.5, 0.25]
 
 var cell: Vector2i
 var max_colors: int
@@ -62,25 +67,31 @@ func check(picture: Image, background: int, area: Rect2i,
 ## - ORDERED: Knoll's pattern (as ColorMapper) over the cell's entries, by the
 ##   pixel's Bayer 4×4 rank, so mixes of ink and paper stand for the colours
 ##   between them;
-## - FLOYD_STEINBERG: OKLab error spread over the whole picture (as ColorMapper),
+## - FLOYD_STEINBERG: error spread over the whole picture (as ColorMapper),
 ##   each pixel the nearest of its own cell's entries;
 ## - CHECKERBOARD: ColorMapper's selective checkerboard over the cell's entries
 ##   (edges found in the whole picture stay solid).
 ## With dithering, entries are chosen for the colours their mixes make too: a
 ## colour costs its distance to the nearest mix of two entries, plus MIX_NOISE
 ## times how far apart they are (a grey from black and white is noisier than from
-## two greys).
+## two greys). ORDERED and CHECKERBOARD then dither the cell with each of its
+## DITHER_TRIES best choices and keep the one whose result, blurred, is closest
+## to the cell blurred: the mix cost only guesses how a pattern will look, and
+## neighbouring cells guessing differently showed as blocks in gradients.
 func convert(rgb: Image, colors: PackedColorArray, usable: int, background: int, into: Image,
 		dithering: ColorMapper.Dithering = ColorMapper.Dithering.NONE) -> void:
 	var size: Vector2i = rgb.get_size()
 	var data: PackedByteArray = rgb.get_data()
 	var out: PackedByteArray = into.get_data()
 	var labs: Array[Vector3] = []
+	var linears: Array[Vector3] = []
 	for index: int in usable:
 		labs.append(Oklab.from_color(colors[index]))
+		linears.append(Oklab.linear_of(colors[index]))
 	var sets: Array[PackedByteArray] = candidate_sets(usable)
 	var free: int = background if background_free and background < usable else -1
 	var lab_of: Dictionary[int, Vector3] = {}
+	var linear_of: Dictionary[int, Vector3] = {}
 	var mixing: bool = dithering != ColorMapper.Dithering.NONE
 	var mappers: Dictionary[String, ColorMapper] = {}
 	var checker: bool = dithering == ColorMapper.Dithering.CHECKERBOARD
@@ -113,55 +124,161 @@ func convert(rgb: Image, colors: PackedColorArray, usable: int, background: int,
 					distances[row * usable + index] = lab_of[key].distance_squared_to(labs[index])
 			var mixes: PackedFloat32Array = PackedFloat32Array()
 			if mixing:
-				mixes = _mix_costs(keys, lab_of, labs, usable, sets, free)
-			var chosen: PackedByteArray = best_colors(distances, counts, usable, sets, free, mixes)
-			if free >= 0 and not chosen.has(free):
-				chosen.append(free)
-			chosen.sort()
-			allowed[floori(float(top) / cell.y) * columns + floori(float(left) / cell.x)] = chosen
-			if dithering == ColorMapper.Dithering.FLOYD_STEINBERG:
+				mixes = _mix_costs(keys, lab_of, labs, linears, usable, sets, free)
+			var diffusing: bool = dithering == ColorMapper.Dithering.FLOYD_STEINBERG
+			# Floyd-Steinberg judges its choices by the ordered pattern: the error it
+			# spreads is not known yet, but mixes the pattern makes it can make too.
+			var patterned: bool = dithering == ColorMapper.Dithering.ORDERED or checker or diffusing
+			var choices: Array[PackedByteArray] = best_choices(distances, counts, usable, sets, free, mixes,
+				DITHER_TRIES if patterned else 1)
+			for chosen: PackedByteArray in choices:
+				if free >= 0 and not chosen.has(free):
+					chosen.append(free)
+				chosen.sort()
+			var cell_at: int = floori(float(top) / cell.y) * columns + floori(float(left) / cell.x)
+			if choices.size() == 1 and diffusing:
+				allowed[cell_at] = choices[0]
 				continue
-			var mapper: ColorMapper = null
-			if dithering == ColorMapper.Dithering.ORDERED or checker:
-				var name_of: String = chosen.hex_encode()
-				if not mappers.has(name_of):
-					var chosen_colors: PackedColorArray = PackedColorArray()
-					for index: int in chosen:
-						chosen_colors.append(colors[index])
-					mappers[name_of] = ColorMapper.new(chosen_colors)
-				mapper = mappers[name_of]
-			var picked: Dictionary[int, int] = {}
+			var rows: Dictionary[int, int] = {}
 			for row: int in keys.size():
-				var best: int = chosen[0]
-				for index: int in chosen:
-					if distances[row * usable + index] < distances[row * usable + best]:
-						best = index
-				picked[keys[row]] = best
+				rows[keys[row]] = row
+			var best_pixels: PackedByteArray = PackedByteArray()
+			var best_choice: PackedByteArray = choices[0]
+			var best_score: float = INF
+			var wanted: PackedVector3Array = PackedVector3Array()
+			if choices.size() > 1:
+				wanted = _blurred_source(place, data, size, linear_of)
+			for chosen: PackedByteArray in choices:
+				var mapper: ColorMapper = null
+				if patterned:
+					var name_of: String = chosen.hex_encode()
+					if not mappers.has(name_of):
+						var chosen_colors: PackedColorArray = PackedColorArray()
+						for index: int in chosen:
+							chosen_colors.append(colors[index])
+						mappers[name_of] = ColorMapper.new(chosen_colors)
+					mapper = mappers[name_of]
+				var pixels: PackedByteArray = _dithered_cell(place, data, size, chosen, rows, distances, usable,
+					mapper, checker, edges)
+				if choices.size() == 1:
+					best_pixels = pixels
+					break
+				var score: float = _cell_error(place.size, wanted, pixels, linears)
+				if score < best_score:
+					best_score = score
+					best_pixels = pixels
+					best_choice = chosen
+			if diffusing:
+				allowed[cell_at] = best_choice
+				continue
+			var at_pixel: int = 0
 			for y: int in range(place.position.y, place.end.y):
 				for x: int in range(place.position.x, place.end.x):
-					var at: int = (y * size.x + x) * 4
-					var key: int = (data[at] << 16) | (data[at + 1] << 8) | data[at + 2]
-					var index: int = picked[key]
-					if checker:
-						index = chosen[mapper.checker_index(key, x, y, edges[y * size.x + x] != 0)]
-					elif mapper != null:
-						index = chosen[mapper.plan(key)[Dither.BAYER_4[(y & 3) * 4 + (x & 3)]]]
-					out[(y * size.x + x) * 2] = index
+					out[(y * size.x + x) * 2] = best_pixels[at_pixel]
 					out[(y * size.x + x) * 2 + 1] = IndexImage.OPAQUE
+					at_pixel += 1
 	if dithering == ColorMapper.Dithering.FLOYD_STEINBERG:
-		_diffuse(data, size, labs, allowed, columns, lab_of, out)
+		_diffuse(data, size, labs, linears, allowed, columns, out)
 	into.set_data(size.x, size.y, false, IndexImage.FORMAT, out)
+
+
+## The cell's pixels (row by row) as entries of `chosen`: the nearest, or
+## `mapper`'s Knoll pattern, or its selective checkerboard when `checker`.
+## `rows` gives each colour's row in `distances`.
+func _dithered_cell(place: Rect2i, data: PackedByteArray, size: Vector2i, chosen: PackedByteArray,
+		rows: Dictionary[int, int], distances: PackedFloat32Array, usable: int, mapper: ColorMapper, checker: bool,
+		edges: PackedByteArray) -> PackedByteArray:
+	var picked: Dictionary[int, int] = {}
+	for key: int in rows:
+		var row: int = rows[key]
+		var best: int = chosen[0]
+		for index: int in chosen:
+			if distances[row * usable + index] < distances[row * usable + best]:
+				best = index
+		picked[key] = best
+	var pixels: PackedByteArray = PackedByteArray()
+	pixels.resize(place.size.x * place.size.y)
+	var at_pixel: int = 0
+	for y: int in range(place.position.y, place.end.y):
+		for x: int in range(place.position.x, place.end.x):
+			var at: int = (y * size.x + x) * 4
+			var key: int = (data[at] << 16) | (data[at + 1] << 8) | data[at + 2]
+			var index: int = picked[key]
+			if checker:
+				index = chosen[mapper.checker_index(key, x, y, edges[y * size.x + x] != 0)]
+			elif mapper != null:
+				index = chosen[mapper.plan(key)[Dither.BAYER_4[(y & 3) * 4 + (x & 3)]]]
+			pixels[at_pixel] = index
+			at_pixel += 1
+	return pixels
+
+
+## The picture in `place` as the eye sees it: blurred (CELL_BLUR, within the
+## cell) in linear light, as OKLab, row by row. `linear_of` caches colours.
+static func _blurred_source(place: Rect2i, data: PackedByteArray, size: Vector2i,
+		linear_of: Dictionary[int, Vector3]) -> PackedVector3Array:
+	var values: PackedVector3Array = PackedVector3Array()
+	values.resize(place.size.x * place.size.y)
+	for y: int in place.size.y:
+		for x: int in place.size.x:
+			var at: int = ((place.position.y + y) * size.x + place.position.x + x) * 4
+			var key: int = (data[at] << 16) | (data[at + 1] << 8) | data[at + 2]
+			if not linear_of.has(key):
+				linear_of[key] = Oklab.linear_of(Color8(data[at], data[at + 1], data[at + 2]))
+			values[y * place.size.x + x] = linear_of[key]
+	var blurred: PackedVector3Array = _blurred_cell(values, place.size.x, place.size.y)
+	for at: int in blurred.size():
+		blurred[at] = Oklab.from_linear(blurred[at])
+	return blurred
+
+
+## How far a dithered cell (`pixels`, row by row) looks from the picture there
+## (`wanted`, from _blurred_source()): the sum of OKLab distances, the cell
+## blurred the same way.
+static func _cell_error(cell_size: Vector2i, wanted: PackedVector3Array, pixels: PackedByteArray,
+		linears: Array[Vector3]) -> float:
+	var shown: PackedVector3Array = PackedVector3Array()
+	shown.resize(pixels.size())
+	for at: int in pixels.size():
+		shown[at] = linears[pixels[at]]
+	var blurred: PackedVector3Array = _blurred_cell(shown, cell_size.x, cell_size.y)
+	var total: float = 0.0
+	for at: int in blurred.size():
+		total += wanted[at].distance_to(Oklab.from_linear(blurred[at]))
+	return total
+
+
+static func _blurred_cell(values: PackedVector3Array, width: int, height: int) -> PackedVector3Array:
+	var across: PackedVector3Array = PackedVector3Array()
+	across.resize(values.size())
+	for y: int in height:
+		for x: int in width:
+			across[y * width + x] = values[y * width + maxi(0, x - 1)] * CELL_BLUR[0] \
+				+ values[y * width + x] * CELL_BLUR[1] + values[y * width + mini(width - 1, x + 1)] * CELL_BLUR[2]
+	var result: PackedVector3Array = PackedVector3Array()
+	result.resize(values.size())
+	for y: int in height:
+		for x: int in width:
+			result[y * width + x] = across[maxi(0, y - 1) * width + x] * CELL_BLUR[0] \
+				+ across[y * width + x] * CELL_BLUR[1] + across[mini(height - 1, y + 1) * width + x] * CELL_BLUR[2]
+	return result
 
 
 ## For each colour of the cell (`keys`) and each two entries of one set (or with
 ## the free one), the cost of standing for the colour by mixing them: a row of
-## `usable` × `usable` per colour, the lower entry first; INF elsewhere.
-func _mix_costs(keys: Array[int], lab_of: Dictionary[int, Vector3], labs: Array[Vector3], usable: int,
-		sets: Array[PackedByteArray], free: int) -> PackedFloat32Array:
+## `usable` × `usable` per colour, the lower entry first; INF elsewhere. The mix
+## is made in linear light (`linears`, as the eye blends pixels), the share the
+## one that comes closest there, and judged in OKLab.
+func _mix_costs(keys: Array[int], lab_of: Dictionary[int, Vector3], labs: Array[Vector3],
+		linears: Array[Vector3], usable: int, sets: Array[PackedByteArray], free: int) -> PackedFloat32Array:
 	var square: int = usable * usable
 	var mixes: PackedFloat32Array = PackedFloat32Array()
 	mixes.resize(keys.size() * square)
 	mixes.fill(INF)
+	var linear_of: Array[Vector3] = []
+	for key: int in keys:
+		linear_of.append(Oklab.linear_of(Color8(key >> 16, (key >> 8) & 255, key & 255)))
+	var done: Dictionary[int, bool] = {}
 	for entries: PackedByteArray in sets:
 		var members: PackedByteArray = entries.duplicate()
 		if free >= 0 and not members.has(free):
@@ -170,21 +287,40 @@ func _mix_costs(keys: Array[int], lab_of: Dictionary[int, Vector3], labs: Array[
 			for second: int in range(first + 1, members.size()):
 				var a: int = mini(members[first], members[second])
 				var b: int = maxi(members[first], members[second])
-				var span: Vector3 = labs[b] - labs[a]
+				if done.has(a * usable + b):
+					continue
+				done[a * usable + b] = true
+				var span: Vector3 = linears[b] - linears[a]
 				var length: float = span.length_squared()
+				var spread: float = labs[a].distance_squared_to(labs[b])
 				for row: int in keys.size():
 					var lab: Vector3 = lab_of[keys[row]]
-					var share: float = 0.0 if length == 0.0 else clampf((lab - labs[a]).dot(span) / length, 0.0, 1.0)
-					var mixed: Vector3 = labs[a] + span * share
+					var share: float = 0.0 if length == 0.0 \
+						else clampf((linear_of[row] - linears[a]).dot(span) / length, 0.0, 1.0)
+					var mixed: Vector3 = Oklab.from_linear(linears[a] + span * share)
 					mixes[row * square + a * usable + b] = lab.distance_squared_to(mixed) \
-						+ MIX_NOISE * share * (1.0 - share) * length
+						+ MIX_NOISE * share * (1.0 - share) * spread
 	return mixes
 
 
-## Floyd-Steinberg over the whole picture in OKLab, as ColorMapper does it, each
-## pixel the nearest of its cell's entries (`allowed`, by cell).
-func _diffuse(data: PackedByteArray, size: Vector2i, labs: Array[Vector3], allowed: Array[PackedByteArray],
-		columns: int, lab_of: Dictionary[int, Vector3], out: PackedByteArray) -> void:
+## Floyd-Steinberg over the whole picture in linear light, as ColorMapper does it, each
+## pixel the nearest of its cell's entries (`allowed`, by cell). A pixel aims no
+## further than its cell's colours reach (each channel between their lowest and
+## highest): error a cell cannot show is dropped, not passed on to pile up in the
+## next cells (a red ball or a magenta sky where a cell lacked a colour).
+func _diffuse(data: PackedByteArray, size: Vector2i, labs: Array[Vector3], linears: Array[Vector3],
+		allowed: Array[PackedByteArray], columns: int, out: PackedByteArray) -> void:
+	var linear_of: Dictionary[int, Vector3] = {}
+	var lows: PackedVector3Array = PackedVector3Array()
+	var highs: PackedVector3Array = PackedVector3Array()
+	for entries: PackedByteArray in allowed:
+		var low: Vector3 = Vector3.ONE
+		var high: Vector3 = Vector3.ZERO
+		for entry: int in entries:
+			low = low.min(linears[entry])
+			high = high.max(linears[entry])
+		lows.append(low)
+		highs.append(high)
 	var width: int = size.x + 2
 	var current: PackedVector3Array = PackedVector3Array()
 	var below: PackedVector3Array = PackedVector3Array()
@@ -198,17 +334,19 @@ func _diffuse(data: PackedByteArray, size: Vector2i, labs: Array[Vector3], allow
 			var at: int = y * size.x + x
 			var slot: int = x + 1
 			var key: int = (data[at * 4] << 16) | (data[at * 4 + 1] << 8) | data[at * 4 + 2]
-			if not lab_of.has(key):
-				lab_of[key] = Oklab.from_color(Color8(key >> 16, (key >> 8) & 255, key & 255))
-			var wanted: Vector3 = (lab_of[key] + current[slot]).clamp(ColorMapper.LAB_LOW, ColorMapper.LAB_HIGH)
-			var entries: PackedByteArray = allowed[row + floori(float(x) / cell.x)]
+			if not linear_of.has(key):
+				linear_of[key] = Oklab.linear_of(Color8(key >> 16, (key >> 8) & 255, key & 255))
+			var cell_at: int = row + floori(float(x) / cell.x)
+			var wanted: Vector3 = (linear_of[key] + current[slot]).clamp(lows[cell_at], highs[cell_at])
+			var wanted_lab: Vector3 = Oklab.from_linear(wanted)
+			var entries: PackedByteArray = allowed[cell_at]
 			var index: int = entries[0]
 			for entry: int in entries:
-				if wanted.distance_squared_to(labs[entry]) < wanted.distance_squared_to(labs[index]):
+				if wanted_lab.distance_squared_to(labs[entry]) < wanted_lab.distance_squared_to(labs[index]):
 					index = entry
 			out[at * 2] = index
 			out[at * 2 + 1] = IndexImage.OPAQUE
-			var error: Vector3 = wanted - labs[index]
+			var error: Vector3 = wanted - linears[index]
 			current[slot + step] += error * (7.0 / 16.0)
 			below[slot - step] += error * (3.0 / 16.0)
 			below[slot] += error * (5.0 / 16.0)
@@ -234,14 +372,19 @@ func candidate_sets(usable: int) -> Array[PackedByteArray]:
 ## be stood for by mixing two of the entries.
 func best_colors(distances: PackedFloat32Array, counts: PackedInt32Array, usable: int,
 		sets: Array[PackedByteArray], free: int, mixes: PackedFloat32Array = PackedFloat32Array()) -> PackedByteArray:
-	var best: PackedByteArray = PackedByteArray()
-	var best_cost: float = INF
+	return best_choices(distances, counts, usable, sets, free, mixes, 1)[0]
+
+
+## As best_colors(), the `keep` best choices, best first (fewer when there are
+## fewer combinations; past COMBINATION_LIMIT, one per set).
+func best_choices(distances: PackedFloat32Array, counts: PackedInt32Array, usable: int,
+		sets: Array[PackedByteArray], free: int, mixes: PackedFloat32Array, keep: int) -> Array[PackedByteArray]:
+	var found: Array[PackedByteArray] = []
+	var costs: PackedFloat32Array = PackedFloat32Array()
 	for entries: PackedByteArray in sets:
 		var take: int = mini(max_colors, entries.size())
 		if take == 0:
 			continue
-		var tried: PackedByteArray = PackedByteArray()
-		var cost: float = INF
 		if _combinations(entries.size(), take) <= COMBINATION_LIMIT:
 			var picks: PackedInt32Array = PackedInt32Array()
 			for at: int in take:
@@ -250,10 +393,10 @@ func best_colors(distances: PackedFloat32Array, counts: PackedInt32Array, usable
 				var choice: PackedByteArray = PackedByteArray()
 				for at: int in picks:
 					choice.append(entries[at])
-				var choice_cost: float = _cost(distances, counts, usable, choice, free, cost, mixes)
-				if choice_cost < cost:
-					cost = choice_cost
-					tried = choice
+				var limit: float = costs[keep - 1] if costs.size() >= keep else INF
+				var choice_cost: float = _cost(distances, counts, usable, choice, free, limit, mixes)
+				if choice_cost < limit:
+					_keep_best(found, costs, choice, choice_cost, keep)
 				# The next combination, in order.
 				var moved: int = take - 1
 				while moved >= 0 and picks[moved] == entries.size() - take + moved:
@@ -264,6 +407,8 @@ func best_colors(distances: PackedFloat32Array, counts: PackedInt32Array, usable
 				for after: int in range(moved + 1, take):
 					picks[after] = picks[after - 1] + 1
 		else:
+			var tried: PackedByteArray = PackedByteArray()
+			var cost: float = INF
 			for _round: int in take:
 				var pick: int = -1
 				var pick_cost: float = INF
@@ -278,10 +423,26 @@ func best_colors(distances: PackedFloat32Array, counts: PackedInt32Array, usable
 						pick = index
 				tried.append(pick)
 				cost = pick_cost
-		if cost < best_cost:
-			best_cost = cost
-			best = tried
-	return best
+			_keep_best(found, costs, tried, cost, keep)
+	if found.is_empty():
+		found.append(PackedByteArray())
+	return found
+
+
+## Puts `choice` among the `keep` cheapest `found` (kept in order of `costs`);
+## an equal cost goes after those already there.
+static func _keep_best(found: Array[PackedByteArray], costs: PackedFloat32Array, choice: PackedByteArray,
+		cost: float, keep: int) -> void:
+	var place: int = costs.size()
+	while place > 0 and costs[place - 1] > cost:
+		place -= 1
+	if place >= keep:
+		return
+	found.insert(place, choice)
+	costs.insert(place, cost)
+	if found.size() > keep:
+		found.resize(keep)
+		costs.resize(keep)
 
 
 ## The total difference with `choice` (and `free`), or a number at least `limit`

@@ -107,6 +107,8 @@ var _active_layer: Layer = null
 var _brush: BrushSettings = BrushSettings.new()
 var _symmetry: Symmetry = Symmetry.new()
 var _selection: Selection = Selection.new()
+## The conversion to a target begun and not finished yet (begin_target_conversion()).
+var _converting: TargetConversion = null
 var _clipboard: Clipboard = Clipboard.new()
 var _float: FloatingSelection = null
 var _text: TextEditing = null
@@ -258,47 +260,104 @@ func set_target(profile_id: StringName, mode_id: StringName, screen_id: StringNa
 func convert_to_target(profile_id: StringName, mode_id: StringName, screen_id: StringName,
 		fit: TargetConvert.Fit, flatten: bool,
 		dithering: ColorMapper.Dithering = ColorMapper.Dithering.NONE, prepare: bool = true) -> String:
+	var conversion: TargetConversion = begin_target_conversion(profile_id, mode_id, screen_id, fit, flatten,
+		dithering, prepare)
+	if not conversion.problem.is_empty():
+		return conversion.problem
+	conversion.compute()
+	return finish_target_conversion(conversion)
+
+
+## The first step of convert_to_target() (see TargetConversion): checks and
+## copies; its `problem` says why it cannot go on. Until it is finished (or
+## dropped with drop_target_conversion()), the session is busy.
+func begin_target_conversion(profile_id: StringName, mode_id: StringName, screen_id: StringName,
+		fit: TargetConvert.Fit, flatten: bool,
+		dithering: ColorMapper.Dithering = ColorMapper.Dithering.NONE, prepare: bool = true) -> TargetConversion:
+	var conversion: TargetConversion = TargetConversion.new()
 	if _busy():
-		return PROBLEM_BUSY
+		conversion.problem = PROBLEM_BUSY
+		return conversion
 	var profile: TargetProfile = TargetProfiles.find(profile_id)
 	var mode: TargetMode = profile.get_mode(mode_id) if profile != null else null
 	var screen: TargetScreen = mode.get_screen(screen_id) if mode != null else null
 	if screen == null:
-		return "PixelForge does not know that target."
+		conversion.problem = "PixelForge does not know that target."
+		return conversion
 	var layers: Array[Layer] = _document.get_layers()
-	var shown: Array[int] = []
 	for at: int in range(layers.size() - 1, -1, -1):
 		if layers[at].visible and layers[at].kind != Layer.Kind.REFERENCE:
-			shown.append(at)
-	if shown.is_empty():
-		return "No layer is shown: there is nothing to convert."
+			conversion.shown.append(at)
+	if conversion.shown.is_empty():
+		conversion.problem = "No layer is shown: there is nothing to convert."
+		return conversion
 	commit_palette_edit()
-	var what: String = "Convert to %s" % profile.describe(mode, screen)
-	var size: Vector2i = screen.size
-	var old_colors: PackedColorArray = _document.get_palette().get_colors()
-	var background_color: Color = old_colors[_document.background_index] if _document.background_index < old_colors.size() else Color.BLACK
+	conversion.document = _document
+	conversion.profile_id = profile_id
+	conversion.mode_id = mode_id
+	conversion.screen_id = screen_id
+	conversion.mode = mode
+	conversion.screen = screen
+	conversion.fit = fit
+	conversion.flatten = flatten
+	conversion.dithering = dithering
+	conversion.preparing = prepare and dithering != ColorMapper.Dithering.NONE
+	conversion.target_name = profile.describe(mode, screen)
+	conversion.what = "Convert to %s" % conversion.target_name
+	conversion.old_colors = _document.get_palette().get_colors()
+	conversion.background_index = _document.background_index
+	var background_color: Color = conversion.old_colors[_document.background_index] \
+		if _document.background_index < conversion.old_colors.size() else Color.BLACK
 	background_color.a = 1.0
-	var preparing: bool = prepare and dithering != ColorMapper.Dithering.NONE
+	conversion.background_color = background_color
 	# A picture of the screen's size is taken as the screen's pixels already.
-	var from_aspect: float = screen.pixel_aspect if _document.size == size else _document.pixel_aspect
-	var rgb: Image = TargetConvert.fitted(TargetConvert.shown_rgb(_document), size, fit, background_color, preparing,
-		from_aspect, screen.pixel_aspect)
-	if preparing:
-		rgb = PicturePrep.boosted(rgb)
-	var palette: Palette = mode.palette_for(rgb, _document.get_palette())
+	conversion.from_aspect = screen.pixel_aspect if _document.size == screen.size else _document.pixel_aspect
+	conversion.start_palette = _document.get_palette().clone()
+	conversion.picture = TargetConvert.shown_rgb(_document)
+	_converting = conversion
+	return conversion
+
+
+## Whether a conversion was begun and not finished yet (the session is busy).
+func is_converting() -> bool:
+	return _converting != null
+
+
+## Forgets a conversion that was begun without finishing it.
+func drop_target_conversion(conversion: TargetConversion) -> void:
+	if _converting == conversion:
+		_converting = null
+
+
+## The last step of convert_to_target(), after conversion.compute(): changes the
+## document as one undo step. Returns what went wrong.
+func finish_target_conversion(conversion: TargetConversion) -> String:
+	if not conversion.problem.is_empty():
+		return conversion.problem
+	drop_target_conversion(conversion)
+	if conversion.document != _document or not conversion.computed:
+		return "The picture changed while it was being converted: it was left as it was."
+	if _busy():
+		return PROBLEM_BUSY
+	var screen: TargetScreen = conversion.screen
+	var size: Vector2i = screen.size
+	var fit: TargetConvert.Fit = conversion.fit
+	var what: String = conversion.what
+	var shown: Array[int] = conversion.shown
+	var table: PackedByteArray = conversion.table
+	var background: int = conversion.background
+	var converted: PackedByteArray = conversion.converted
+	var palette: Palette = conversion.palette
 	var new_colors: PackedColorArray = palette.get_colors()
-	var usable: int = mini(new_colors.size(), mode.colors)
-	var table: PackedByteArray = TargetConvert.nearest_table(old_colors, new_colors, usable)
-	var background: int = table[_document.background_index]
-	var converted: PackedByteArray = mode.convert(rgb, palette, background, dithering).get_data()
+	var layers: Array[Layer] = _document.get_layers()
 	# Every layer fitted the same way, its pixels the nearest new entries.
 	var clear: Color = IndexImage.encode(0, IndexImage.TRANSPARENT)
 	var pictures: Array[Image] = []
 	for layer: Layer in layers:
-		var picture: Image = TargetConvert.fitted(layer.get_image(), size, fit, clear, false, from_aspect,
+		var picture: Image = TargetConvert.fitted(layer.get_image(), size, fit, clear, false, conversion.from_aspect,
 			screen.pixel_aspect)
 		pictures.append(picture if layer.kind == Layer.Kind.REFERENCE else PaletteOps.remapped(picture, table))
-	if not flatten:
+	if not conversion.flatten:
 		var data: Array[PackedByteArray] = []
 		for picture: Image in pictures:
 			data.append(picture.get_data())
@@ -330,7 +389,7 @@ func convert_to_target(profile_id: StringName, mode_id: StringName, screen_id: S
 	canvas.apply()
 	parts.append(canvas)
 	var active: Layer = _active_layer
-	if flatten:
+	if conversion.flatten:
 		var made: Layer = _document.new_layer("Converted")
 		made.set_image(Image.create_from_data(size.x, size.y, false, IndexImage.FORMAT, converted))
 		var kept: Array[Layer] = [made]
@@ -347,7 +406,8 @@ func convert_to_target(profile_id: StringName, mode_id: StringName, screen_id: S
 	colours.set_indices(Vector3i(table[_document.primary_index], table[_document.secondary_index], background))
 	colours.apply()
 	parts.append(colours)
-	var target: TargetCommand = TargetCommand.new(_document, profile_id, mode_id, screen_id)
+	var target: TargetCommand = TargetCommand.new(_document, conversion.profile_id, conversion.mode_id,
+		conversion.screen_id)
 	target.apply()
 	parts.append(target)
 	_undo_stack.record(CommandGroup.new(parts, what))
@@ -2586,7 +2646,7 @@ func _on_selection_changed() -> void:
 ## Whether a stroke is under way. A floating selection is committed first, so
 ## that operations work on the layer as it will be.
 func _busy() -> bool:
-	if _tools.is_busy():
+	if _tools.is_busy() or _converting != null:
 		return true
 	commit_float()
 	commit_text()
