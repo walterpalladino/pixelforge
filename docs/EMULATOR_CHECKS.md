@@ -22,7 +22,7 @@ What you need:
   - **C64:** [VICE](https://vice-emu.sourceforge.io/) 3.x with `x64sc` (`VICE_BIN`). On macOS, use the `bin/x64sc` launcher of the VICE folder, not the `.app`.
   - **ZX Spectrum:** [ZEsarUX](https://github.com/chernandezba/zesarux) (`ZESARUX_BIN`). On macOS, use the binary inside the app: `zesarux.app/Contents/MacOS/zesarux`.
   - **Amiga:** [Amiberry](https://amiberry.com/) (`AMIBERRY_BIN`), with Kickstart 3.1 and the Workbench 3.1 disks. See [the Amiga check](#amiga-automated-amiberry) for what else it needs.
-  - **PC VGA:** [DOSBox](https://www.dosbox.com/) 0.74 (`DOSBOX_BIN`), with Homebrew's `mingw-w64`. See [the VGA check](#pc-vga-automated-dosbox).
+  - **PC VGA:** [DOSBox](https://www.dosbox.com/) 0.74 (`DOSBOX_BIN`), with Homebrew's `mingw-w64`; optionally `DPA_PLAY`, Deluxe Paint Animation's installed `PLAY.EXE`, for the Deluxe Paint LBM cases. See [the VGA check](#pc-vga-automated-dosbox).
 
 ```sh
 GODOT_BIN=/path/to/Godot \
@@ -295,6 +295,15 @@ tools/run_emulator_checks.sh
 | tweaked_360_pattern | 668 |
 | 12h_pattern | 19,168 (the 19,200 that use entry 1, less those under the window's corners) |
 
+For the Deluxe Paint LBM cases it changes entry 1's red in the LBM's `CMAP` by 0x80 (the same 32 levels). Done 2026-12-19: 13h_pattern_pbm failed by the 245 pixels using entry 1, and 13h_cycle_ilbm too (no offset of the range matched). 13h_scene_ilbm still matched, since the scene uses no entry 1, as with the raw 13h_scene.
+
+### Deluxe Paint LBM cases (PLAY)
+
+With `DPA_PLAY` set to Deluxe Paint Animation's installed `PLAY.EXE` ([installing it](#deluxe-paint-animation-installing-it-and-its-player)), the check also exports Mode 13h pictures as **Deluxe Paint LBM** (PBM, M7-25) and **Deluxe Paint II ILBM** (planar, M7-27), and shows them with Deluxe Paint's own player: `PLAY -dt 600 CASE.LBM` at `cycles=fixed 10000`. Without `DPA_PLAY` these cases are skipped.
+- **13h_scene_pbm, 13h_pattern_pbm, 13h_scene_ilbm, 13h_pattern_ilbm:** no cycling; compared pixel for pixel as above.
+- **13h_cycle_pbm, 13h_cycle_ilbm:** the pattern with one Forward range, entries 32-63 at 4 steps a second. Two captures 2 seconds apart must each match the picture exactly at some offset of the range. The offsets must show it moved in PixelForge's direction (colours up the range) at about its speed (within 35%, at least 2 steps).
+- **Not Mode 12h:** PLAY works only in 320×200, so a 640×480 picture would show only its top-left corner. Mode 12h's ILBM is left to Deluxe Paint II.
+
 ### What it proves and what it does not
 
 **It proves:**
@@ -305,10 +314,28 @@ tools/run_emulator_checks.sh
 - **The .pal** loads into the DAC as it is, 12h included.
 - **The colours** come out as PixelForge's 6-bit palette.
 - **The tweaked modes' sizes** are right on an emulated VGA: 320×240, 320×400 and 360×480 each fill the screen.
+- **Mode 13h's PBM and planar ILBM** load in Deluxe Paint's own code (its player) with the right pixels and colours, and their cycle ranges turn in PixelForge's direction at PixelForge's speed.
 
 **It does not prove:**
-- **Anything about LBM or PCX files.** They are left to [Deluxe Paint by hand](#pc-vga-in-deluxe-paint-by-hand), and to the unit tests' byte checks.
+- **The Deluxe Paint editors.** That Deluxe Paint IIe / Animation and Deluxe Paint II load the files in their editors and save them back is left to [Deluxe Paint by hand](#pc-vga-in-deluxe-paint-by-hand). Their player is Electronic Arts' own reader, so a failure there is unlikely but not ruled out.
+- **Mode 12h's ILBM, and PCX files.** They are left to Deluxe Paint II by hand, and to the unit tests' byte checks.
 - **Real hardware timing.** DOSBox's VGA is an emulation, so a real monitor's sync for the tweaked modes isn't checked.
+
+## Deluxe Paint Animation: installing it and its player
+
+**Installing needs no hands** (done 2026-12-19, kept outside the repository in `~/DOSBox/DPA`):
+1. Unpack all four disk images into one folder (`7z x -o<folder> <image>` for each). The disks have no volume labels; each is told apart by its folder (DA1 to DA4), so with all four in one folder the installer never asks for a disk change.
+2. Put KEYFEED.COM in that folder. It is built from `tools/key_feed.s` like VGAVIEW. It stays resident and, every 2 seconds, puts the next key of its script into the BIOS keyboard buffer when that buffer is empty (`#` is Enter).
+3. In DOSBox: `mount a <folder> -t floppy`, `mount c <target>`, `a:`, `KEYFEED C##`, `INSTALL`. The keys answer "which hard disk drive? C" and accept the default directory `DA`. About 30 seconds later it reports "Installation Complete!" with all 90 files.
+
+**PLAY.EXE** (the "DeluxePaint Animation Player Utility") shows pictures and animations from the command line: `PLAY -dt 30 PICTURE.LBM`.
+- **It needs a fixed CPU speed.** With `cycles=max` it shows only black, even its own demo; `cycles=fixed 10000` works.
+- **Write the `.LBM` extension.** Without one it looks for `.ANM`.
+- **`-dt <seconds>` keeps a picture up.** `-wait` waits for a key *before* showing, so the screen stays black.
+- **It cycles colours** as Deluxe Paint does (`-co` turns cycling off).
+- **It shows PixelForge's 13h PBM and 13h planar ILBM** (M7-27), both cycling: compared pixel for pixel by the [LBM cases](#deluxe-paint-lbm-cases-play).
+- **It works only in 320×200.** A 640×480 Mode 12h ILBM shows only its top-left 320×200 corner, so Mode 12h still needs Deluxe Paint II. Its 640×400 sample TOWN.LBM needs an SVGA card.
+- **Its own PBMs** have full 8-bit colour maps (white 255) and 0 where PixelForge writes the 8-bit colour-map flag. TUT256.LBM has 16 `CRNG` chunks.
 
 ## PC VGA in Deluxe Paint (by hand)
 
@@ -317,8 +344,8 @@ Two Deluxe Paint versions for DOS were looked at (the disk images are not in the
   - **It runs in DOSBox straight from the disk's files.** `dp f` starts it in MCGA 320×200 × 256 with no menu, and `dp k` in VGA 640×480 × 16.
   - **It saves planar ILBM.** Its 24 sample pictures and brushes are planar ILBM, including the 256-colour ones (8 planes). Their colour maps are full 8-bit values (white 255), not 6-bit × 4. PixelForge reads all 24: 2 to 256 colours, the cycle ranges, aspect 5:6.
   - **It most likely cannot open PBM.** The one-byte-per-pixel PBM that PixelForge writes for the 256-colour modes came with Deluxe Paint IIe (1989), so it is not the program for checking PixelForge's PBM. It is the program for the **Deluxe Paint II ILBM** (M7-27): planar, no CAMG, 4 CRNG chunks, as its samples are. PixelForge opens its samples MOVIN.LBM and PROFITS.LBM as Mode 13h and BLUPRINT.LBM as Mode 12h; its 16-colour 320×200 samples open without a target.
-  - **It ignores a picture named on the command line.** Loading one needs its File menu and the mouse, so it can't be automated without input control of the Mac.
-- **Deluxe Paint Animation** (1990, four 360K disks). It works in 320×200 × 256 and reads and writes PBM, so it is the program for PixelForge's LBM, cycling included. Its files are packed in `.EA` archives that its `INSTALL.EXE` unpacks; installing needs the keyboard.
+  - **It ignores a picture named on the command line.** Loading one needs its File menu and the mouse. Input from the Mac would need "System & App Protection Override"; a scripted mouse driver inside DOS (as KEYFEED does for keys) might do instead, not tried yet.
+- **Deluxe Paint Animation** (1990, four 360K disks). It works in 320×200 × 256 and reads and writes PBM. Its files are packed in `.EA` archives that its `INSTALL.EXE` unpacks; the install is automated (above), and its player covers Mode 13h in the automated check.
 
 By hand, in DOSBox:
 1. Mount a folder holding the exports (`mount c /path`) and the program.
@@ -351,3 +378,4 @@ The checks above follow the same steps:
 | 2026-12-17 | ZX Spectrum (.scr: scene, pattern with BRIGHT, both blacks, FLASH) | ZEsarUX 12.1 (macOS), 48K | Both cases match pixel for pixel. ZEsarUX draws normal colours at C0 where PixelForge's "ZX Spectrum" palette has D7 (bright ones agree); each still matches its own entry. Damaged files fail by exactly the damaged pixels. FLASH timing not yet checked by eye. |
 | 2026-12-18 | Amiga OCS and ECS (ILBM: LowRes, HiRes, Interlaced, Extra Half-Brite, HAM, Super-HiRes; PAL and NTSC) | Amiberry 5.6.1 (arm64, macOS), A500 OCS and A500+ ECS, Kickstart 3.1, Workbench 3.1 MultiView | All 10 cases match pixel for pixel (1,889,280 pixels). Damaged colour maps fail by exactly the damaged pixels (Extra Half-Brite also by the half-bright copies the chips make). Not opened in Deluxe Paint: driving it needs input control of the Mac, and Deluxe Paint III has no HAM or Super-HiRes. |
 | 2026-12-18 | PC VGA (raw dumps and .pal: 13h, Mode X, 320×400, 360×480, 12h) | DOSBox 0.74-3-3 (x86-64 under Rosetta, macOS), machine=vgaonly, OpenGL output; VGAVIEW.COM | All 10 cases match pixel for pixel: 1,431,168 of 1,433,600 compared, the 2,432 under the window's rounded corners left out. Pure colour bands: every channel's 64 levels as v × 4 (red and blue at 5 bits in DOSBox's window). Damaged palettes fail by exactly the pixels of entry 1. LBM and PCX not yet opened in Deluxe Paint. |
+| 2026-12-19 | PC VGA, Mode 13h Deluxe Paint LBM (PBM) and Deluxe Paint II ILBM (planar), with and without cycling | DOSBox 0.74-3-3 as above, `cycles=fixed 10000`; Deluxe Paint Animation's PLAY.EXE (1990) | All 6 cases match pixel for pixel (63,872 of 64,000 compared each, 128 under the corners). Cycling: both captures exact at an offset of the range; 8 or 9 steps in 2.00 s at 4 a second, in PixelForge's direction, PBM and ILBM alike. Damaged colour maps fail by exactly the pixels of entry 1. Run with the 10 raw cases: all 16 match. Mode 12h ILBM and the Deluxe Paint editors still by hand. |

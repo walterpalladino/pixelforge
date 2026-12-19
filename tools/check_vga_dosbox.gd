@@ -13,6 +13,14 @@ extends SceneTree
 ## the picture under the title bar; each VGA pixel is sampled at its centre and
 ## compared with the export's colour.
 ##
+## With DPA_PLAY (Deluxe Paint Animation's PLAY.EXE, installed: see the doc), the
+## Deluxe Paint LBM cases too: 13h pictures exported as Deluxe Paint IIe's PBM and
+## Deluxe Paint II's planar ILBM (M7-27), shown by Deluxe Paint's own player
+## (`PLAY -dt 600 CASE.LBM`, at a fixed CPU speed). The cycling cases have one
+## Forward range: two captures must each match the picture at some offset of the
+## range exactly, and the offsets must show it moved in PixelForge's direction at
+## about its speed. Without DPA_PLAY those cases are skipped.
+##
 ##   DOSBOX_BIN=.../dosbox.app/Contents/MacOS/DOSBox \
 ##   "$GODOT_BIN" --headless --path . --script res://tools/check_vga_dosbox.gd
 ##
@@ -42,6 +50,14 @@ const LETTERS: Dictionary[StringName, String] = {
 }
 ## _at() for a pixel under a rounded corner.
 const HIDDEN: int = -2
+## The emulated CPU speed for PLAY.
+const PLAY_CYCLES: int = 10000
+## The cycling cases' range: entries 32-63, Forward, steps a second.
+const CYCLE_START: int = 32
+const CYCLE_END: int = 63
+const CYCLE_SPEED: float = 4.0
+## Seconds between the two captures of a cycling case.
+const CYCLE_GAP: float = 2.0
 const ASSEMBLER: String = "i686-w64-mingw32-as"
 const OBJCOPY: String = "i686-w64-mingw32-objcopy"
 
@@ -51,11 +67,22 @@ class Case:
 	var name: String
 	var mode_id: StringName
 	var pattern: bool
+	## The export written: a raw dump (VGAVIEW shows it) or a Deluxe Paint LBM
+	## (vga_pbm, vga_ilbm: Deluxe Paint Animation's PLAY shows it).
+	var format: StringName = &"vga_raw"
+	## Whether the picture has a cycle range PLAY must turn (CYCLE_RANGE).
+	var cycling: bool = false
 
-	func _init(case_name: String, mode: StringName, is_pattern: bool) -> void:
+	func _init(case_name: String, mode: StringName, is_pattern: bool, file_format: StringName = &"vga_raw",
+			has_cycling: bool = false) -> void:
 		name = case_name
 		mode_id = mode
 		pattern = is_pattern
+		format = file_format
+		cycling = has_cycling
+
+	func is_lbm() -> bool:
+		return format != &"vga_raw"
 
 
 ## Where the picture was found in a capture, and how it compared.
@@ -73,6 +100,8 @@ var _dosbox: String = ""
 var _out: String = ""
 var _drive: String = ""
 var _window_tool: String = ""
+## Deluxe Paint Animation's PLAY.EXE (DPA_PLAY), or empty.
+var _play: String = ""
 ## Colours seen (as 0xRRGGBB) for colours expected, for the report.
 var _colour_errors: Dictionary[int, int] = {}
 
@@ -93,6 +122,12 @@ func _cases() -> Array[Case]:
 		Case.new("tweaked_360_pattern", VgaProfile.TWEAKED_360, true),
 		Case.new("12h_scene", VgaProfile.MODE_12H, false),
 		Case.new("12h_pattern", VgaProfile.MODE_12H, true),
+		Case.new("13h_scene_pbm", VgaProfile.MODE_13H, false, &"vga_pbm"),
+		Case.new("13h_pattern_pbm", VgaProfile.MODE_13H, true, &"vga_pbm"),
+		Case.new("13h_cycle_pbm", VgaProfile.MODE_13H, true, &"vga_pbm", true),
+		Case.new("13h_scene_ilbm", VgaProfile.MODE_13H, false, &"vga_ilbm"),
+		Case.new("13h_pattern_ilbm", VgaProfile.MODE_13H, true, &"vga_ilbm"),
+		Case.new("13h_cycle_ilbm", VgaProfile.MODE_13H, true, &"vga_ilbm", true),
 	]
 	var wanted: String = OS.get_environment("VGA_CASES")
 	if wanted.is_empty():
@@ -122,10 +157,13 @@ func _run() -> void:
 		return
 	print("DOSBox: ", _dosbox)
 	print("Files: ", _out)
+	print("PLAY: ", _play if not _play.is_empty() else "(DPA_PLAY not set: LBM cases skipped)")
 	var failed: int = 0
 	for case: Case in _cases():
-		var result: String = _check(case)
-		if not result.begins_with("ok"):
+		var result: String = "skipped: set DPA_PLAY to Deluxe Paint Animation's PLAY.EXE"
+		if not case.is_lbm() or not _play.is_empty():
+			result = _check(case)
+		if not result.begins_with("ok") and not result.begins_with("skipped"):
 			failed += 1
 		print("%-22s %s" % [case.name, result])
 	if not _colour_errors.is_empty():
@@ -155,20 +193,29 @@ func _prepare() -> String:
 		var finder: String = ProjectSettings.globalize_path("res://tools/amiga_window.swift")
 		if OS.execute("swiftc", PackedStringArray(["-O", "-o", _window_tool, finder]), output, true) != 0:
 			return "swiftc could not build the window finder: %s" % str(output)
+	var play: String = OS.get_environment("DPA_PLAY")
+	if not play.is_empty():
+		if not FileAccess.file_exists(play):
+			return "DPA_PLAY names no file: '%s'" % play
+		DirAccess.copy_absolute(play, _drive.path_join("PLAY.EXE"))
+		_play = play
 	return ""
 
 
 ## DOSBox's settings for one case: a plain VGA card, the window at the mode's own
-## size with no scaler or aspect correction, VGAVIEW started at once.
+## size with no scaler or aspect correction, VGAVIEW (or PLAY) started at once.
+## PLAY needs a fixed speed: at `cycles=max` it shows only black. `-dt` keeps a
+## picture up (seconds); `-wait` would wait for a key before showing it.
 func _config(case: Case) -> String:
 	var lines: PackedStringArray = [
 		"[sdl]", "fullscreen=false", "output=opengl", "windowresolution=original", "autolock=false",
 		"[render]", "aspect=false", "scaler=none", "frameskip=0",
 		"[dosbox]", "machine=vgaonly",
-		"[cpu]", "cycles=max",
+		"[cpu]", "cycles=fixed %d" % PLAY_CYCLES if case.is_lbm() else "cycles=max",
 		"[mixer]", "nosound=true",
 		"[speaker]", "pcspeaker=false",
-		"[autoexec]", "mount c \"%s\"" % _drive, "c:", "VGAVIEW %s" % LETTERS[case.mode_id],
+		"[autoexec]", "mount c \"%s\"" % _drive, "c:",
+		"PLAY -dt 600 CASE.LBM" if case.is_lbm() else "VGAVIEW %s" % LETTERS[case.mode_id],
 	]
 	var path: String = _out.path_join(case.name + ".conf")
 	var file: FileAccess = FileAccess.open(path, FileAccess.WRITE)
@@ -186,23 +233,48 @@ func _check(case: Case) -> String:
 	var mode: TargetMode = session.target_choice().mode
 	if not TargetCheck.clashes(session.document, mode).is_empty():
 		return "ERROR: the document has clashes"
-	var file_path: String = _out.path_join(case.name + ".raw")
-	var problem: String = session.export_target(file_path)
+	if case.cycling:
+		session.document.cycle_ranges.add(CycleRange.create(CYCLE_START, CYCLE_END, CYCLE_SPEED))
+		session.get_active_layer().use_document_ranges = true
+	var file_path: String = _out.path_join(case.name + (".lbm" if case.is_lbm() else ".raw"))
+	var problem: String = session.export_target(file_path, case.format)
 	if not problem.is_empty():
 		return "ERROR: export: " + problem
-	DirAccess.copy_absolute(file_path, _drive.path_join("CASE.RAW"))
-	DirAccess.copy_absolute(file_path.get_basename() + ".pal", _drive.path_join("CASE.PAL"))
+	if case.cycling and IffForm.parse(FileAccess.get_file_as_bytes(file_path)).find("CRNG") == null:
+		return "ERROR: the export has no cycle range: %s" % "; ".join(session.export_warnings)
+	var damaged: bool = not OS.get_environment("VGA_DAMAGE").is_empty()
 	var shown: AttributePicture = AttributePicture.of(session.document, mode)
-	if not OS.get_environment("VGA_DAMAGE").is_empty():
+	if damaged:
 		print("%-22s damaged: entry 1's red changed, %d pixels use entry 1" % [case.name, _uses(shown, 1)])
-		_damage(_drive.path_join("CASE.PAL"), mode)
+	if case.is_lbm():
+		DirAccess.copy_absolute(file_path, _drive.path_join("CASE.LBM"))
+		if damaged:
+			_damage_lbm(_drive.path_join("CASE.LBM"))
+	else:
+		DirAccess.copy_absolute(file_path, _drive.path_join("CASE.RAW"))
+		DirAccess.copy_absolute(file_path.get_basename() + ".pal", _drive.path_join("CASE.PAL"))
+		if damaged:
+			_damage(_drive.path_join("CASE.PAL"), mode)
 	var colors: PackedColorArray = VgaProfile.picture_of(shown, mode).colors
+	if case.cycling:
+		return _show_cycling(case, shown, colors)
+	return _show_and_compare(case, shown.size, _expected(shown, colors, null, 0))
+
+
+## Each pixel's colour as PixelForge shows it, with `cycle` (when given) at
+## `offset`: a pixel of index i in the range shows the colour of entry start +
+## (i − start + offset) mod len (CycleMath).
+static func _expected(shown: AttributePicture, colors: PackedColorArray, cycle: CycleRange, offset: int) \
+		-> PackedColorArray:
 	var expected: PackedColorArray = PackedColorArray()
 	expected.resize(shown.size.x * shown.size.y)
 	for y: int in shown.size.y:
 		for x: int in shown.size.x:
-			expected[y * shown.size.x + x] = colors[shown.index_at(x, y)]
-	return _show_and_compare(case, shown.size, expected)
+			var index: int = shown.index_at(x, y)
+			if cycle != null and index >= cycle.start_index and index <= cycle.end_index:
+				index = cycle.start_index + posmod(index - cycle.start_index + offset, cycle.length())
+			expected[y * shown.size.x + x] = colors[index]
+	return expected
 
 
 ## Starts DOSBox on the case, captures its window at each attempt until the
@@ -242,6 +314,103 @@ func _show_and_compare(case: Case, size: Vector2i, expected: PackedColorArray) -
 	_compare(shot_again, size, expected, diff)
 	diff.save_png(_out.path_join(case.name + "_diff.png"))
 	return "FAILED: %d of %d pixels differ, first %s" % [found.wrong, size.x * size.y, found.first_wrong]
+
+
+## One capture of a cycling case: the range's offset it shows best, how it
+## compared at that offset, and when it was taken.
+class Seen:
+	extends RefCounted
+	var offset: int = -1
+	var found: Found = null
+	var msec: int = 0
+
+
+## A cycling case (PLAY turns the range): captures until one shows the picture
+## exactly at some offset of the range, then again CYCLE_GAP seconds later. Both
+## must match exactly, and the range must have moved in PixelForge's direction
+## (Forward: colours up the range, offset −steps) by about CYCLE_SPEED × the time
+## between them.
+func _show_cycling(case: Case, shown: AttributePicture, colors: PackedColorArray) -> String:
+	var cycle: CycleRange = CycleRange.create(CYCLE_START, CYCLE_END, CYCLE_SPEED)
+	var frames: Array[PackedColorArray] = []
+	for offset: int in cycle.length():
+		frames.append(_expected(shown, colors, cycle, offset))
+	var process: int = OS.create_process(_dosbox, PackedStringArray(["-conf", _config(case), "-noconsole"]))
+	if process <= 0:
+		return "ERROR: DOSBox did not start"
+	var started: int = Time.get_ticks_msec()
+	var first: Seen = null
+	for attempt: int in ATTEMPTS:
+		var wait: int = attempt * 1000 - (Time.get_ticks_msec() - started)
+		if wait > 0:
+			OS.delay_msec(wait)
+		first = _capture_offset(process, case.name + "_dosbox_1.png", shown.size, frames)
+		if first != null and first.found.wrong == 0:
+			break
+	var second: Seen = null
+	if first != null and first.found.wrong == 0:
+		OS.delay_msec(maxi(0, first.msec + roundi(CYCLE_GAP * 1000.0) - Time.get_ticks_msec()))
+		second = _capture_offset(process, case.name + "_dosbox_2.png", shown.size, frames)
+	OS.kill(process)
+	if first == null:
+		return "ERROR: no picture found in DOSBox's window"
+	if first.found.wrong != 0:
+		return "FAILED: no offset of the range matches: %d of %d pixels differ at the best (%d), first %s" % [
+			first.found.wrong, shown.size.x * shown.size.y, first.offset, first.found.first_wrong]
+	if second == null:
+		return "ERROR: no picture in the second capture"
+	if second.found.wrong != 0:
+		return "FAILED: second capture: %d pixels differ at the best offset (%d), first %s" % [
+			second.found.wrong, second.offset, second.found.first_wrong]
+	var seconds: float = (second.msec - first.msec) / 1000.0
+	var steps: int = posmod(first.offset - second.offset, cycle.length())
+	var wanted: float = CYCLE_SPEED * seconds
+	var report: String = "offsets %d then %d, %.2f s apart: %d steps (%.1f expected at %.0f a second)" % [
+		first.offset, second.offset, seconds, steps, wanted, CYCLE_SPEED]
+	if steps == 0:
+		return "FAILED: the range did not move: " + report
+	if steps > cycle.length() / 2.0:
+		return "FAILED: the range moved the other way (%d steps back): %s" % [cycle.length() - steps, report]
+	if absf(steps - wanted) > maxf(2.0, wanted * 0.35):
+		return "FAILED: the range moved at the wrong speed: " + report
+	return "ok: both captures match exactly (%d pixels each); %s" % [
+		shown.size.x * shown.size.y - first.found.hidden, report]
+
+
+## Captures the window and finds the offset of the range it shows: the picture's
+## place from the first frame, the offset whose frame fits the most sampled
+## pixels, then every pixel compared at it. Null without a picture.
+func _capture_offset(process: int, file_name: String, size: Vector2i, frames: Array[PackedColorArray]) -> Seen:
+	if not OS.is_process_running(process):
+		return null
+	var taken: int = Time.get_ticks_msec()
+	var shot: Image = _capture(process, _out.path_join(file_name), size)
+	if shot == null:
+		return null
+	var data: PackedByteArray = shot.get_data()
+	var width: int = shot.get_width()
+	var height: int = shot.get_height()
+	if width < size.x or height < size.y:
+		return null
+	var scale: Vector2i = Vector2i(maxi(1, roundi(float(width) / size.x)), maxi(1, roundi(float(height) / size.y)))
+	var origin: Vector2i = Vector2i.ZERO
+	var fewest: int = -1
+	for dy: int in range(-scale.y, scale.y + 1):
+		for dx: int in range(-scale.x, scale.x + 1):
+			var wrong: int = _sampled_wrong(data, width, height, Vector2i(dx, dy), scale, size, frames[0])
+			if fewest < 0 or wrong < fewest:
+				fewest = wrong
+				origin = Vector2i(dx, dy)
+	var seen: Seen = Seen.new()
+	seen.msec = taken
+	fewest = -1
+	for offset: int in frames.size():
+		var wrong: int = _sampled_wrong(data, width, height, origin, scale, size, frames[offset])
+		if fewest < 0 or wrong < fewest:
+			fewest = wrong
+			seen.offset = offset
+	seen.found = _compare(shot, size, frames[seen.offset], null)
+	return seen
 
 
 ## The window's capture below its title bar; null when there is no
@@ -293,6 +462,18 @@ func _damage(path: String, mode: TargetMode) -> void:
 	dac[register * 3] = dac[register * 3] ^ 0x20
 	var file: FileAccess = FileAccess.open(path, FileAccess.WRITE)
 	file.store_buffer(dac)
+	file.close()
+
+
+## The same for an LBM: entry 1's red in its CMAP (8-bit values, so 32 levels of
+## 63 is 0x80).
+func _damage_lbm(path: String) -> void:
+	var bytes: PackedByteArray = FileAccess.get_file_as_bytes(path)
+	var cmap: int = ByteReader.latin1(bytes).find("CMAP")
+	var red: int = cmap + 8 + 3
+	bytes[red] = bytes[red] ^ 0x80
+	var file: FileAccess = FileAccess.open(path, FileAccess.WRITE)
+	file.store_buffer(bytes)
 	file.close()
 
 
