@@ -20,6 +20,16 @@ const BASE: Theme = preload("res://ui/theme/retro.tres")
 const _BASE_COLORS: Array[Color] = [Color8(232, 200, 168), Color8(32, 16, 8), Color8(246, 224, 198),
 	Color8(228, 140, 68), Color8(70, 60, 52)]
 const _FADED: Color = Color8(176, 136, 100)
+## How far a raised box's edge goes from the menu colour towards white (its top
+## and left) or black (its right and bottom), when the outline is not already
+## that side's colour (M3-L6).
+const _BEVEL: float = 0.8
+## Boxes that stay flat though they would be raised: under open menus a raised
+## box does not help reading.
+const _FLAT: Array[String] = ["PopupMenu"]
+## The raised box's picture: 1-pixel edges round a flat middle, big enough that a
+## smooth (linear) stretch, as in a separate window, still fills it flat.
+const _RAISED_SIZE: int = 16
 ## Menu, text, background, accent and the area around the canvas.
 const _THEMES: Dictionary[String, Array] = {
 	DEFAULT: [Color8(170, 170, 170), Color8(0, 0, 0), Color8(255, 255, 255), Color8(0, 0, 0), Color8(0, 0, 0)],
@@ -86,6 +96,19 @@ class Colors:
 	## For what is disabled.
 	func faded() -> Color:
 		return menu.lerp(text, 0.4)
+
+	## The top and left edges of raised boxes, and their right and bottom ones
+	## (M3-L6). A dark outline (Retro) stays on the right and bottom, with light
+	## edges at the top and left; a light outline (Dark) stays at the top and left,
+	## with dark edges on the right and bottom.
+	func light_edge() -> Color:
+		return text if _outline_is_light() else menu.lerp(Color.WHITE, AppTheme._BEVEL)
+
+	func dark_edge() -> Color:
+		return menu.lerp(Color.BLACK, AppTheme._BEVEL) if _outline_is_light() else text
+
+	func _outline_is_light() -> bool:
+		return text.get_luminance() > menu.get_luminance()
 
 	## The text colour, or whichever colour reads best if that one is too close.
 	func ink_on(paper: Color) -> Color:
@@ -159,7 +182,26 @@ static func make(colors: Colors) -> Theme:
 	_exchange_boxes(made, colors)
 	_exchange_icons(made, colors)
 	_style_documents(made, colors)
+	_style_color_picker(made, colors)
 	return made
+
+
+## Godot's ColorPicker (the palette editor) draws its mode buttons (RGB, HSV,
+## Linear) with TabContainer's tab boxes, which retro.tres has none of: they took
+## Godot's dark ones, dark writing on dark. They take the buttons' boxes instead,
+## the chosen mode pressed. Its "Screen Recording permission missing!" link (macOS,
+## for the eyedropper) takes the writing colour, and its underline goes below the
+## pixel font's letters: on their baseline row it reads as crossed out.
+static func _style_color_picker(made: Theme, colors: Colors) -> void:
+	var tabs: Dictionary[String, String] = {
+		"tab_unselected": "normal", "tab_selected": "pressed", "tab_hovered": "hover", "tab_disabled": "disabled",
+	}
+	for tab: String in tabs:
+		made.set_stylebox(tab, &"TabContainer", made.get_stylebox(tabs[tab], &"Button"))
+	var ink: Color = colors.ink_on(colors.menu)
+	for color_name: String in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:
+		made.set_color(color_name, &"LinkButton", ink)
+	made.set_constant(&"underline_spacing", &"LinkButton", 2)
 
 
 ## Long text (the manual) reads like a list: ink on the background colour, in the
@@ -195,9 +237,15 @@ static func _exchange_colors(made: Theme, colors: Colors) -> void:
 static func _exchange_boxes(made: Theme, colors: Colors) -> void:
 	# Some boxes are used more than once.
 	var copies: Dictionary[StyleBox, StyleBox] = {}
+	var raised: Dictionary[StyleBox, StyleBox] = {}
 	for type: String in BASE.get_stylebox_type_list():
 		for box_name: String in BASE.get_stylebox_list(type):
 			var box: StyleBox = BASE.get_stylebox(box_name, type)
+			if type not in _FLAT and _is_raised(box):
+				if not raised.has(box):
+					raised[box] = _raised(box as StyleBoxFlat, colors)
+				made.set_stylebox(box_name, type, raised[box])
+				continue
 			if not copies.has(box):
 				var copy: StyleBox = box.duplicate()
 				var flat: StyleBoxFlat = copy as StyleBoxFlat
@@ -209,6 +257,46 @@ static func _exchange_boxes(made: Theme, colors: Colors) -> void:
 					line.color = _exchange(line.color, colors, colors.text)
 				copies[box] = copy
 			made.set_stylebox(box_name, type, copies[box])
+
+
+## A box drawn raised (M3-L6): filled with the menu colour, with a 1-pixel outline
+## in the text colour all round (buttons at rest, scroll bar grabbers).
+static func _is_raised(box: StyleBox) -> bool:
+	var flat: StyleBoxFlat = box as StyleBoxFlat
+	if flat == null or not flat.draw_center or flat.bg_color.to_rgba32() != _BASE_COLORS[0].to_rgba32():
+		return false
+	if flat.border_color.to_rgba32() != _BASE_COLORS[1].to_rgba32():
+		return false
+	for side: Side in [SIDE_LEFT, SIDE_TOP, SIDE_RIGHT, SIDE_BOTTOM]:
+		if flat.get_border_width(side) != 1:
+			return false
+	return true
+
+
+## The raised box as Deluxe Paint draws one: light top and left edges, dark
+## right and bottom ones and two other corners (Colors.light_edge(), dark_edge()). A
+## StyleBoxFlat has one border colour, so this is a picture stretched as nine
+## parts (_RAISED_SIZE).
+static func _raised(flat: StyleBoxFlat, colors: Colors) -> StyleBoxTexture:
+	var dark: Color = colors.dark_edge()
+	var light: Color = colors.light_edge()
+	var last: int = _RAISED_SIZE - 1
+	var picture: Image = Image.create_empty(_RAISED_SIZE, _RAISED_SIZE, false, Image.FORMAT_RGBA8)
+	picture.fill(_exchange(flat.bg_color, colors, colors.text))
+	for at: int in _RAISED_SIZE:
+		picture.set_pixel(at, 0, light)
+		picture.set_pixel(0, at, light)
+		picture.set_pixel(last, at, dark)
+		picture.set_pixel(at, last, dark)
+	picture.set_pixel(last, 0, dark)
+	picture.set_pixel(0, last, dark)
+	var raised: StyleBoxTexture = StyleBoxTexture.new()
+	raised.texture = ImageTexture.create_from_image(picture)
+	for side: Side in [SIDE_LEFT, SIDE_TOP, SIDE_RIGHT, SIDE_BOTTOM]:
+		raised.set_texture_margin(side, 1.0)
+		raised.set_content_margin(side, flat.get_content_margin(side))
+		raised.set_expand_margin(side, flat.get_expand_margin(side))
+	return raised
 
 
 static func _exchange_icons(made: Theme, colors: Colors) -> void:

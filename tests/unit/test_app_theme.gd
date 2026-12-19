@@ -121,3 +121,57 @@ func test_built_text_uses_only_glyphs_the_pixel_font_has() -> void:
 				if not font.has_char(text.unicode_at(at)):
 					missing.append("%s: %s" % [screen.get_path_to(control), text[at]])
 	assert_array(missing).is_empty()
+
+
+func test_buttons_at_rest_are_raised_light_top_left_dark_bottom_right() -> void:
+	# M3-L6: a lighter top and left edge than the right and bottom, in both themes;
+	# pressed and hovered buttons stay flat.
+	for theme_name: String in AppTheme.names():
+		var made: Theme = AppTheme.named(theme_name)
+		var raised: StyleBoxTexture = made.get_stylebox(&"normal", &"Button") as StyleBoxTexture
+		assert_object(raised).is_not_null()
+		var picture: Image = raised.texture.get_image()
+		var colors: AppTheme.Colors = AppTheme.colors_of(theme_name)
+		assert_int(picture.get_pixel(1, 0).to_rgba32()).is_equal(colors.light_edge().to_rgba32())
+		assert_int(picture.get_pixel(0, 1).to_rgba32()).is_equal(colors.light_edge().to_rgba32())
+		var last: int = picture.get_width() - 1
+		assert_int(picture.get_pixel(last, 1).to_rgba32()).is_equal(colors.dark_edge().to_rgba32())
+		assert_int(picture.get_pixel(1, last).to_rgba32()).is_equal(colors.dark_edge().to_rgba32())
+		# The middle is flat, a pixel in from the edges included.
+		for at: Vector2i in [Vector2i(1, 1), Vector2i(last / 2, last / 2), Vector2i(last - 1, last - 1)]:
+			assert_int(picture.get_pixel(at.x, at.y).to_rgba32()).is_equal(colors.menu.to_rgba32())
+		assert_float(colors.light_edge().get_luminance()).is_greater(colors.dark_edge().get_luminance())
+		assert_float(raised.get_content_margin(SIDE_LEFT)).is_equal(5.0)
+		assert_object(made.get_stylebox(&"pressed", &"Button") as StyleBoxFlat).is_not_null()
+		assert_object(made.get_stylebox(&"hover", &"Button") as StyleBoxFlat).is_not_null()
+		# Open menus keep a flat background.
+		assert_object(made.get_stylebox(&"panel", &"PopupMenu") as StyleBoxFlat).is_not_null()
+
+
+func test_the_color_pickers_mode_buttons_and_link_take_the_theme() -> void:
+	# The palette editor's ColorPicker draws RGB / HSV / Linear with TabContainer's
+	# tab boxes: they are the buttons' own, the chosen mode pressed. Its macOS
+	# permission link is written in the theme's ink, its underline below the letters.
+	for theme_name: String in AppTheme.names():
+		var made: Theme = AppTheme.named(theme_name)
+		assert_object(made.get_stylebox(&"tab_unselected", &"TabContainer")).is_same(made.get_stylebox(&"normal", &"Button"))
+		assert_object(made.get_stylebox(&"tab_selected", &"TabContainer")).is_same(made.get_stylebox(&"pressed", &"Button"))
+		assert_object(made.get_stylebox(&"tab_hovered", &"TabContainer")).is_same(made.get_stylebox(&"hover", &"Button"))
+		var colors: AppTheme.Colors = AppTheme.colors_of(theme_name)
+		assert_float(AppTheme.contrast(made.get_color(&"font_color", &"LinkButton"), colors.menu)).is_greater_equal(4.5)
+		assert_int(made.get_constant(&"underline_spacing", &"LinkButton")).is_greater(0)
+
+
+func test_every_window_draws_textures_sharp() -> void:
+	# Dialogs and popups are windows of their own; smoothed, the raised boxes
+	# blurred into gradients (M3-L6). Those added later too.
+	var screen: MainScreen = _screen()
+	var windows: Array[Node] = screen.find_children("*", "Window", true, false)
+	assert_int(windows.size()).is_greater(5)
+	for window: Node in windows:
+		assert_int((window as Window).canvas_item_default_texture_filter) \
+			.is_equal(Viewport.DEFAULT_CANVAS_ITEM_TEXTURE_FILTER_NEAREST)
+	var later: AcceptDialog = AcceptDialog.new()
+	screen.add_child(later)
+	assert_int(later.canvas_item_default_texture_filter).is_equal(Viewport.DEFAULT_CANVAS_ITEM_TEXTURE_FILTER_NEAREST)
+	later.queue_free()

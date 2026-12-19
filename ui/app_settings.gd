@@ -42,6 +42,10 @@ static var pixel_font: bool = true
 static var undo_budget_mb: int = UNDO_BUDGET_DEFAULT_MB
 ## Minutes between autosaves (M6-09); 0 for none.
 static var autosave_minutes: int = AUTOSAVE_DEFAULT_MINUTES
+## Whether to warn, when the Palette opens, that macOS has not allowed Screen
+## Recording (the colour picker's eyedropper needs it: ScreenPermission). Off once
+## the warning's "Don't show this again" is ticked.
+static var screen_recording_warning: bool = true
 
 
 ## What the settings are now, to go back to (see restore()).
@@ -56,6 +60,7 @@ class Values:
 	var pixel_font: bool
 	var undo_budget_mb: int
 	var autosave_minutes: int
+	var screen_recording_warning: bool
 
 
 static func reset() -> void:
@@ -68,6 +73,7 @@ static func reset() -> void:
 	pixel_font = true
 	undo_budget_mb = UNDO_BUDGET_DEFAULT_MB
 	autosave_minutes = AUTOSAVE_DEFAULT_MINUTES
+	screen_recording_warning = true
 
 
 static func values() -> Values:
@@ -81,6 +87,7 @@ static func values() -> Values:
 	now.pixel_font = pixel_font
 	now.undo_budget_mb = undo_budget_mb
 	now.autosave_minutes = autosave_minutes
+	now.screen_recording_warning = screen_recording_warning
 	return now
 
 
@@ -94,6 +101,7 @@ static func restore(earlier: Values) -> void:
 	pixel_font = earlier.pixel_font
 	undo_budget_mb = earlier.undo_budget_mb
 	autosave_minutes = earlier.autosave_minutes
+	screen_recording_warning = earlier.screen_recording_warning
 
 
 static func load_file() -> void:
@@ -127,11 +135,8 @@ static func load_file() -> void:
 		var named: String = one.get_string("theme")
 		if not one.has_errors() and AppTheme.names().has(named):
 			theme = named
-	if reader.has("pixel_font"):
-		var one: JsonReader = _one(reader, "pixel_font")
-		var on: bool = one.get_bool("pixel_font")
-		if not one.has_errors():
-			pixel_font = on
+	pixel_font = _bool(reader, "pixel_font", pixel_font)
+	screen_recording_warning = _bool(reader, "screen_recording_warning", screen_recording_warning)
 	undo_budget_mb = _int(reader, "undo_budget_mb", UNDO_BUDGET_MIN_MB, UNDO_BUDGET_MAX_MB, undo_budget_mb)
 	autosave_minutes = _int(reader, "autosave_minutes", 0, AUTOSAVE_MAX_MINUTES, autosave_minutes)
 
@@ -152,6 +157,7 @@ static func save_file() -> String:
 		"pixel_font": pixel_font,
 		"undo_budget_mb": undo_budget_mb,
 		"autosave_minutes": autosave_minutes,
+		"screen_recording_warning": screen_recording_warning,
 	}))
 	file.close()
 	return ""
@@ -179,6 +185,15 @@ static func _int(reader: JsonReader, key: String, low: int, high: int, fallback:
 	var one: JsonReader = _one(reader, key)
 	var value: int = one.get_int(key, low, high)
 	return fallback if one.has_errors() else value
+
+
+## True or false, or `fallback` when missing or not a boolean.
+static func _bool(reader: JsonReader, key: String, fallback: bool) -> bool:
+	if not reader.has(key):
+		return fallback
+	var one: JsonReader = _one(reader, key)
+	var on: bool = one.get_bool(key)
+	return fallback if one.has_errors() else on
 
 
 static func _one(reader: JsonReader, key: String) -> JsonReader:

@@ -44,6 +44,7 @@ func _init() -> void:
 	_base.custom_minimum_size = Vector2(60.0, 0.0)
 	_base.edit_alpha = false
 	_base.get_picker().edit_intensity = false
+	ScreenPermission.hide_notice(_base.get_picker())
 	_base.color_changed.connect(func(color: Color) -> void:
 		_ramp.base = color
 		_update_preview())

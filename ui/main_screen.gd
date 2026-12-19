@@ -125,6 +125,7 @@ var _palette_menu: PopupMenu = PopupMenu.new()
 var _builtin_menu: PopupMenu = PopupMenu.new()
 var _palette_editor: PaletteEditor = PaletteEditor.new()
 var _ramp_editor: RampEditor = RampEditor.new()
+var _screen_permission_dialog: ScreenPermissionDialog = ScreenPermissionDialog.new()
 var _blend_dialog: PaletteBlendDialog = PaletteBlendDialog.new()
 var _cycle_range_panel: CycleRangePanel = CycleRangePanel.new()
 var _playback_bar: PlaybackBar = PlaybackBar.new()
@@ -226,6 +227,12 @@ func _init() -> void:
 func _ready() -> void:
 	var window: Window = get_window()
 	window.min_size = MIN_WINDOW_SIZE
+	# Dialogs, menus and pickers' popups are windows of their own, and a window
+	# smooths textures unless told otherwise: the project's nearest filter reaches
+	# only the main window. Smoothed, the theme's raised boxes (M3-L6) blur into
+	# gradients and pixel icons go soft.
+	_sharpen_windows(self)
+	get_tree().node_added.connect(_sharpen_window)
 	# Only the app itself reads the user's preferences; tests keep the defaults.
 	if get_tree().current_scene == self:
 		_is_app = true
@@ -242,6 +249,19 @@ func _ready() -> void:
 		offer_recovery.call_deferred()
 	apply_settings()
 	_update_title()
+
+
+## Gives every window under `node` the main window's nearest texture filter.
+func _sharpen_windows(node: Node) -> void:
+	_sharpen_window(node)
+	for child: Node in node.get_children(true):
+		_sharpen_windows(child)
+
+
+func _sharpen_window(node: Node) -> void:
+	var window: Window = node as Window
+	if window != null:
+		window.canvas_item_default_texture_filter = Viewport.DEFAULT_CANVAS_ITEM_TEXTURE_FILTER_NEAREST
 
 
 ## Puts AppSettings into effect.
@@ -1244,7 +1264,13 @@ func _build() -> void:
 	add_child(_autosave_timer)
 	_palette_editor.set_session(_session)
 	_palette_editor.ramp_requested.connect(open_ramp_editor)
+	# Its eyedropper needs macOS's Screen Recording permission: warned about once.
+	_palette_editor.visibility_changed.connect(func() -> void:
+		if _palette_editor.visible:
+			_screen_permission_dialog.offer.call_deferred())
 	add_child(_palette_editor)
+	_screen_permission_dialog.name = "ScreenPermissionDialog"
+	add_child(_screen_permission_dialog)
 	_ramp_editor.set_session(_session)
 	add_child(_ramp_editor)
 	_blend_dialog.set_session(_session)

@@ -38,6 +38,7 @@ var _ui_scale: OptionButton = OptionButton.new()
 var _blurry: Label = Label.new()
 var _undo_budget: SpinBox = SpinBox.new()
 var _autosave: SpinBox = SpinBox.new()
+var _screen_warning: CheckBox = CheckBox.new()
 var _shortcuts: ShortcutEditor = ShortcutEditor.new()
 var _actions: Actions = null
 var _earlier_keys: Dictionary[StringName, Array] = {}
@@ -98,6 +99,7 @@ func prepare(cell_grid_shown: bool = true) -> void:
 	_ui_scale.select(scale + 1 if scale >= 0 else 0)
 	_undo_budget.set_value_no_signal(AppSettings.undo_budget_mb)
 	_autosave.set_value_no_signal(AppSettings.autosave_minutes)
+	_screen_warning.set_pressed_no_signal(AppSettings.screen_recording_warning)
 	_show_blurry()
 	if _actions != null:
 		_earlier_keys = _actions.bindings()
@@ -174,6 +176,10 @@ func set_autosave_minutes(minutes: int) -> void:
 	_autosave.value = minutes
 
 
+func set_screen_recording_warning(on: bool) -> void:
+	_screen_warning.button_pressed = on
+
+
 # Pages ----------------------------------------------------------------------------
 
 func _interface_page() -> Control:
@@ -205,6 +211,12 @@ func _interface_page() -> Control:
 	_blurry.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_blurry.custom_minimum_size = Vector2(PAGE_SIZE.x - 2.0 * PAGE_MARGIN - 8.0, 0.0)
 	page.add_child(_blurry)
+	_heading(page, "Warnings")
+	_screen_warning.name = "ScreenRecordingWarning"
+	_screen_warning.text = "Screen Recording not allowed"
+	_screen_warning.toggled.connect(func(_on: bool) -> void: _change())
+	_row(page, "macOS", _screen_warning)
+	_note(page, "Said once when the Palette opens: the colour picker's eyedropper needs it.")
 	return page
 
 
@@ -270,6 +282,7 @@ func _canvas_page() -> Control:
 	page.add_child(_cell_hidden)
 	for picker: ColorPickerButton in [_pixel_color, _cell_color]:
 		picker.edit_alpha = true
+		ScreenPermission.hide_notice(picker.get_picker())
 		picker.custom_minimum_size = SWATCH_SIZE
 		picker.color_changed.connect(func(_color: Color) -> void: _change())
 	return page
@@ -366,6 +379,7 @@ func _change() -> void:
 	AppSettings.ui_scale = get_ui_scale()
 	AppSettings.undo_budget_mb = roundi(_undo_budget.value)
 	AppSettings.autosave_minutes = roundi(_autosave.value)
+	AppSettings.screen_recording_warning = _screen_warning.button_pressed
 	AppSettings.pan_speed = get_pan_speed()
 	AppSettings.pixel_grid_color = _pixel_color.color
 	AppSettings.cell_size = get_cell_size()

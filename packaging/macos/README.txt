@@ -18,5 +18,12 @@ Or, in Terminal, remove the download's quarantine mark (adjust the path):
 
     xattr -dr com.apple.quarantine /Applications/PixelForge.app
 
+Screen Recording (optional): the colour picker's eyedropper picks a colour from
+anywhere on the screen, which macOS allows only with the Screen Recording
+permission. PixelForge warns once when the palette editor opens without it.
+To allow it: System Settings > Privacy & Security > Screen & System Audio
+Recording, turn PixelForge on, then restart PixelForge. Everything else works
+without it.
+
 PixelForge keeps its settings, recent files and autosaves in
 ~/Library/Application Support/Godot/app_userdata/PixelForge.

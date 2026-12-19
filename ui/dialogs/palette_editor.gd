@@ -116,6 +116,9 @@ func _init() -> void:
 	_picker.can_add_swatches = false
 	_picker.presets_visible = false
 	_picker.color_changed.connect(_on_picker_changed)
+	# Godot's "Screen Recording permission missing!" link: the main screen warns
+	# about it instead (ScreenPermissionDialog).
+	ScreenPermission.hide_notice(_picker)
 	body.add_child(_picker)
 	visibility_changed.connect(func() -> void:
 		if not visible and _session != null:

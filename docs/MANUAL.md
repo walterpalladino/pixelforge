@@ -86,6 +86,8 @@ Palette > **Use Built-in Palette** offers Game Boy, CGA, ZX Spectrum, C64 (Pepto
 
 A palette can be locked in the palette editor so nothing changes it by accident.
 
+The colour picker's **eyedropper** (the pipette beside the colour) picks a colour from anywhere on the screen. On macOS that needs the **Screen Recording** permission. Without it, PixelForge says so once, the first time the palette editor opens in a session. **Open System Settings** goes to the permission; **Don't show this again** turns the warning off for good (it is saved with the preferences; Preferences > Interface > Warnings turns it back on). Everything else works without the permission.
+
 ## Colour cycling
 
 A **range** is a run of palette entries, from a first to a last index. While cycling, the colours of the run rotate: a pixel keeps its index, but the colour shown for that index moves along the run.
@@ -205,7 +207,7 @@ Edit > **Preferences...** (Ctrl+,):
 
 | Page | Settings |
 | --- | --- |
-| Interface | Theme (Retro or Dark), the pixel font on or off, UI scale |
+| Interface | Theme (Retro or Dark), the pixel font on or off, UI scale, the Screen Recording warning (macOS) |
 | Canvas | Pixel grid colour, cell grid size and colour |
 | Editing | Undo memory per document, autosave interval |
 | Input | Trackpad scroll speed |
@@ -272,6 +274,8 @@ While drawing: **Shift** and **Alt** change the shape tools (see [Tools](#tools)
 **Nothing moves when I add a range.** Check that cycling is on (Tab, or the first button of the playback bar), that the layer's cycling switch is on, that the range is switched on, and that the picture uses the range's entries.
 
 **Painting does nothing.** The layer may be locked, alpha-locked, a Reference layer, or there is a selection elsewhere (Select > Deselect).
+
+**The eyedropper does not pick colours from the screen (macOS).** PixelForge needs the Screen Recording permission: System Settings > Privacy & Security > Screen & System Audio Recording, turn PixelForge on, then restart PixelForge. Started from the Godot editor, the permission is Godot's.
 
 **The text looks blurry.** The pixel font is sharpest at 100 % and 200 % UI scale (Preferences > Interface).
 
