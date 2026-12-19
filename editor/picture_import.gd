@@ -159,14 +159,16 @@ static func from_contents(contents: PictureContents, title: String) -> Outcome:
 		outcome.warn("The GIF has %d frames: the first %d became layers." % [frames.size(), Document.MAX_LAYERS])
 		frames = frames.slice(0, Document.MAX_LAYERS)
 
-	var colors: PackedColorArray = frames[0].colors.duplicate()
+	var target: TargetProfiles.Choice = target_of(frames[0]) if frames.size() == 1 and contents.truecolor == null else null
+	# The colours the machine shows from the file's (M7-28: the VGA's value >> 2).
+	var colors: PackedColorArray = target.profile.file_colors(frames[0]) if target != null \
+		else frames[0].colors.duplicate()
 	var needed: int = Palette.MIN_SIZE
 	for frame: IndexedPicture in frames:
 		needed = maxi(needed, frame.highest_index() + 1)
 	while colors.size() < needed:
 		colors.append(Color.BLACK)
 	var palette: Palette = Palette.new(colors, title)
-	var target: TargetProfiles.Choice = target_of(frames[0]) if frames.size() == 1 and contents.truecolor == null else null
 	if target != null:
 		# The machine's own palette rules (M7-17: Extra Half-Brite's halves at 4 bits).
 		palette = target.mode.fitted_palette(palette)

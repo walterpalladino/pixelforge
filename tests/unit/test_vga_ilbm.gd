@@ -50,8 +50,12 @@ func _session(mode_id: StringName, seed_value: int = 11) -> EditorSession:
 
 
 func _export_ilbm(session: EditorSession, file_name: String) -> PackedByteArray:
+	return _export_ilbm_as(session, file_name, &"vga_ilbm")
+
+
+func _export_ilbm_as(session: EditorSession, file_name: String, format_id: StringName) -> PackedByteArray:
 	var path: String = _path(file_name)
-	assert_str(session.export_target(path, &"vga_ilbm")).is_empty()
+	assert_str(session.export_target(path, format_id)).is_empty()
 	return FileAccess.get_file_as_bytes(path)
 
 
@@ -195,6 +199,40 @@ func test_a_file_as_deluxe_paint_ii_saves_it_opens_as_13h() -> void:
 	assert_str(back.import_picture(path)).is_empty()
 	assert_str(TargetCheck.target_text(back.document)).is_equal("vga / 13h / screen")
 	assert_object(back.document.get_palette().get_colors()).is_equal(session.document.get_palette().get_colors())
+
+
+func test_colours_open_as_the_dac_takes_them_value_shifted_right_2() -> void:
+	# M7-28: Deluxe Paint Animation saves a level v as (v << 2) | 3 (23 for 5); the
+	# VGA takes value >> 2. Rounding to the nearest level would give 6.
+	for format_id: StringName in [&"vga_pbm", &"vga_ilbm"]:
+		var session: EditorSession = _session(VgaProfile.MODE_13H)
+		var form: IffForm = IffForm.parse(_export_ilbm_as(session, "da_%s.lbm" % format_id, format_id))
+		var cmap: PackedByteArray = PackedByteArray()
+		for color: Color in session.document.get_palette().get_colors():
+			for value: int in VgaProfile.dac_of(color):
+				cmap.append(value << 2 | 3)
+		var body: ByteWriter = ByteWriter.new(true)
+		for chunk: IffForm.Chunk in form.chunks:
+			var data: PackedByteArray = chunk.data
+			if chunk.id == "BMHD":
+				data = chunk.data.duplicate()
+				data[11] = 0
+			IffForm.add_chunk(body, chunk.id, cmap if chunk.id == "CMAP" else data)
+		var path: String = _path("da_own_%s.lbm" % format_id)
+		assert_str(PictureFile.save_bytes(IffForm.form(form.type, body.bytes), path)).is_empty()
+		var back: EditorSession = EditorSession.new(Document.create(Vector2i(8, 8)))
+		assert_str(back.import_picture(path)).is_empty()
+		assert_str(TargetCheck.target_text(back.document)).is_equal("vga / 13h / screen")
+		assert_object(back.document.get_palette().get_colors()).is_equal(session.document.get_palette().get_colors())
+
+
+func test_a_picture_without_a_target_keeps_its_8_bit_colours() -> void:
+	var picture: IndexedPicture = IndexedPicture.create(Vector2i(320, 200), PackedColorArray([Color8(23, 23, 23),
+		Color8(200, 100, 50)]))
+	picture.bitplanes = 5
+	var document: Document = PictureImport.from_contents(PictureContents.of_picture(picture), "p").document
+	assert_bool(document.has_target()).is_false()
+	assert_object(document.get_palette().get_color(0)).is_equal(Color8(23, 23, 23))
 
 
 # Choosing between the two .lbm -----------------------------------------------------------

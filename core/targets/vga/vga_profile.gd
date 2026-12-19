@@ -87,6 +87,22 @@ func target_of(picture: IndexedPicture) -> PackedStringArray:
 	return PackedStringArray()
 
 
+## A file's 8-bit colours as the VGA's DAC takes them: each channel's value >> 2,
+## as Deluxe Paint and other VGA programs load them (M7-28). Nearest rounding
+## would differ: Deluxe Paint Animation writes a level v as (v << 2) | 3 (23 for
+## 5), which rounds to 6.
+func file_colors(picture: IndexedPicture) -> PackedColorArray:
+	var colors: PackedColorArray = PackedColorArray()
+	for color: Color in picture.colors:
+		colors.append(dac_color(color.r8 >> 2, color.g8 >> 2, color.b8 >> 2))
+	return colors
+
+
+## The colour of DAC values (0-63 each), exactly at 6 bits.
+static func dac_color(red: int, green: int, blue: int) -> Color:
+	return Color8(roundi(red * 255.0 / 63.0), roundi(green * 255.0 / 63.0), roundi(blue * 255.0 / 63.0))
+
+
 ## The pixel aspect of `size` filling a 4:3 display, to two places as the canvas
 ## presets give it (320×200: 0.83).
 static func aspect_of(size: Vector2i) -> float:

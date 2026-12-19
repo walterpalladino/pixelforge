@@ -641,12 +641,14 @@ Aspects are for a 4:3 display, (4 / width) ÷ (3 / height), as the existing pres
     - tests/unit/test_vga_ilbm.gd: 9 tests; test_vga_files.gd's format lists updated.
     - 13h ILBM checked in DOSBox by Deluxe Paint Animation's PLAY (M7-26 cases 13h_*_ilbm, cycling included): pixel for pixel.
     - Mode 12h's ILBM (PLAY works only in 320×200) and Deluxe Paint II's editor: moved to M7-28.
-- [ ] **M7-28** PC VGA exports in the Deluxe Paint editors (left over from M7-26 and M7-27; one DOSBox session covers it, steps in docs/EMULATOR_CHECKS.md, "PC VGA in Deluxe Paint"):
+- [x] **M7-28** PC VGA exports in the Deluxe Paint editors (left over from M7-26 and M7-27; automated in the DOSBox check, docs/EMULATOR_CHECKS.md, "PC VGA in the Deluxe Paint editors"):
     - Deluxe Paint II (`dp f`, `dp k`): load the 13h and 12h Deluxe Paint II ILBM, check pixels, palette and cycling (Tab), save back and open the result in PixelForge (same mode, pixels and colours). The 12h ILBM is checked nowhere else in an emulator.
     - Deluxe Paint Animation (installed, ~/DOSBox/DPA): load the 13h PBM in its editor, the same checks, save back.
     - By hand, or automated with a scripted mouse driver: a resident INT 33h handler replaying moves and clicks, as KEYFEED does for keys (tools/key_feed.s). Deluxe Paint II asks for a Microsoft-compatible mouse driver, so it reads the mouse through INT 33h. Try first whether it follows a scripted pointer.
     - Record the result in docs/EMULATOR_CHECKS.md's table.
-
+    - Done (2026-12-19), automated. `tools/mouse_key.s` (MOUSEKEY.COM): a resident scripted mouse and keyboard. It answers INT 33h (position, buttons, counts, motion) and calls the program's event handler (0Ch, 14h) on each scripted move or click; other calls and every move also go to DOSBox's driver, so its pointer follows. Keys go into the BIOS buffer as KEYFEED's. Deluxe Paint II and Animation use only the event handler (calls 0, 4, 7, 8, 0Ch, 0Fh, 13h; logged with MOUSEKEY's op 5).
+    - `tools/check_vga_dosbox.gd`: cases dp2_13h_ilbm, dp2_12h_ilbm, dpa_13h_pbm, run when DP2_DIR / DPA_DIR name the installs (DPA_DIR also gives DPA_PLAY). Script written by `MouseScript`: load (`l`, Enter), F10, pointer parked, capture with cycling off (exact, pointer corner not compared), Tab, two cycling captures (as the PLAY cases), Tab, F10, save as BACK.LBM (DP II: File menu by drag; DA: Shift+S), then BACK.LBM opened in PixelForge: same mode, pixel indices, colours and range. `_capture_offset` now finds the picture's place and the offset together (12h's range cycles 14 of 16 colours). 12h's range is 2-15 at 2 a second: 8 entries at 4 a second turn once in the 2 s between captures.
+    - Found: Deluxe Paint Animation saves each 6-bit level v as v × 4 + 3 (23 for 5), which PixelForge's import rounded up a level (145 of 256 colours). VGA pictures now open as the DAC takes them, each 8-bit value >> 2 (`TargetProfile.file_colors()`, `VgaProfile.file_colors()`); pictures without a target keep their 8-bit colours. Unit tests in test_vga_ilbm.gd (PBM and ILBM with DA's colour map; no target).
 ---
 
 ## Later (deferred in GDD)

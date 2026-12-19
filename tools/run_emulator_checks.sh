@@ -11,6 +11,9 @@
 #                (needs Homebrew's mingw-w64 to build the DOS viewer)
 #                with DPA_PLAY (Deluxe Paint Animation's PLAY.EXE, installed)
 #                also the Deluxe Paint LBM cases; without it they are skipped
+#                with DP2_DIR and DPA_DIR (Deluxe Paint II's and Deluxe Paint
+#                Animation's installed folders) also the editor cases (M7-28);
+#                DPA_DIR alone also gives DPA_PLAY
 # A VICE window may open briefly (minimized) for each C64 case; ZEsarUX runs
 # without one; Amiberry and DOSBox open a window for each case (it is captured,
 # so leave it on screen).
@@ -44,7 +47,7 @@ limit_of() {
 		check_c64_vice) echo "${CHECK_TIMEOUT:-300}" ;;
 		check_zx_zesarux) echo "${CHECK_TIMEOUT:-120}" ;;
 		check_amiga_amiberry) echo "${CHECK_TIMEOUT:-1200}" ;;   # ten cases, ~30 s each
-		check_vga_dosbox) echo "${CHECK_TIMEOUT:-900}" ;;   # sixteen cases, ~15 s each
+		check_vga_dosbox) echo "${CHECK_TIMEOUT:-1500}" ;;   # sixteen cases ~15 s each, three editor ones ~55 s
 	esac
 }
 

@@ -21,7 +21,18 @@ extends SceneTree
 ## range exactly, and the offsets must show it moved in PixelForge's direction at
 ## about its speed. Without DPA_PLAY those cases are skipped.
 ##
-##   DOSBOX_BIN=.../dosbox.app/Contents/MacOS/DOSBox \
+## With DP2_DIR (Deluxe Paint II's installed folder) and DPA_DIR (Deluxe Paint
+## Animation's), the editor cases too (M7-28): the editor itself loads the export,
+## driven by MOUSEKEY.COM (built here from tools/mouse_key.s: a scripted INT 33h
+## mouse and the keyboard) from a script written here (MouseScript). It hides its
+## menus (F10) and parks the pointer in the corner (POINTER, not compared): the
+## picture must match exactly with cycling off, then cycling (Tab) is checked as
+## for PLAY, then the editor saves the picture as BACK.LBM, which PixelForge must
+## open as the same mode, pixels, colours and range. Each editor's drive holds its
+## program files (not its pictures) and CASE.LBM, so the load requester's first
+## entry is the case. DPA_PLAY defaults to DPA_DIR's PLAY.EXE.
+##
+##   DOSBOX_BIN=.../dosbox.app/Contents/MacOS/DOSBox [DP2_DIR=... DPA_DIR=...] \
 ##   "$GODOT_BIN" --headless --path . --script res://tools/check_vga_dosbox.gd
 ##
 ## Needs DOSBox 0.74 (other versions should do: the options are the classic
@@ -52,12 +63,28 @@ const LETTERS: Dictionary[StringName, String] = {
 const HIDDEN: int = -2
 ## The emulated CPU speed for PLAY.
 const PLAY_CYCLES: int = 10000
-## The cycling cases' range: entries 32-63, Forward, steps a second.
+## The cycling cases' range in 256 colours: entries 32-63, Forward, steps a second
+## (in 12h's 16, CYCLE_START_16-CYCLE_END_16 at CYCLE_SPEED_16: under half a turn
+## in CYCLE_GAP, or the captures could not tell the way it moved).
 const CYCLE_START: int = 32
 const CYCLE_END: int = 63
 const CYCLE_SPEED: float = 4.0
+const CYCLE_START_16: int = 2
+const CYCLE_END_16: int = 15
+const CYCLE_SPEED_16: float = 2.0
 ## Seconds between the two captures of a cycling case.
 const CYCLE_GAP: float = 2.0
+## The emulated CPU speed for the editors: slower and they lag the script.
+const EDITOR_CYCLES: int = 30000
+## The pointer's place while the picture is compared (parked at pixel 1, 1).
+const POINTER: Rect2i = Rect2i(0, 0, 12, 12)
+## Files of an install not copied: pictures (the load requester must list CASE.LBM
+## first) and MOUSEKEY's own.
+const NOT_COPIED: PackedStringArray = ["lbm", "bbm", "pcx", "anm", "MSCRIPT.BIN", "MLOG.BIN", "MOUSEKEY.COM"]
+## Keys (scan code << 8 | character) for MouseScript.
+const KEY_ENTER: int = 0x1C0D
+const KEY_TAB: int = 0x0F09
+const KEY_F10: int = 0x4400
 const ASSEMBLER: String = "i686-w64-mingw32-as"
 const OBJCOPY: String = "i686-w64-mingw32-objcopy"
 
@@ -70,16 +97,19 @@ class Case:
 	## The export written: a raw dump (VGAVIEW shows it) or a Deluxe Paint LBM
 	## (vga_pbm, vga_ilbm: Deluxe Paint Animation's PLAY shows it).
 	var format: StringName = &"vga_raw"
-	## Whether the picture has a cycle range PLAY must turn (CYCLE_RANGE).
+	## Whether the picture has a cycle range the PC must turn (_cycle_of()).
 	var cycling: bool = false
+	## The Deluxe Paint editor that loads and saves it (dp2, dpa), or none (PLAY).
+	var editor: StringName = &""
 
 	func _init(case_name: String, mode: StringName, is_pattern: bool, file_format: StringName = &"vga_raw",
-			has_cycling: bool = false) -> void:
+			has_cycling: bool = false, paint_editor: StringName = &"") -> void:
 		name = case_name
 		mode_id = mode
 		pattern = is_pattern
 		format = file_format
 		cycling = has_cycling
+		editor = paint_editor
 
 	func is_lbm() -> bool:
 		return format != &"vga_raw"
@@ -102,6 +132,10 @@ var _drive: String = ""
 var _window_tool: String = ""
 ## Deluxe Paint Animation's PLAY.EXE (DPA_PLAY), or empty.
 var _play: String = ""
+## Deluxe Paint II's and Deluxe Paint Animation's folders (DP2_DIR, DPA_DIR), or empty.
+var _editors: Dictionary[StringName, String] = {}
+## Pixels of the picture not compared (the editors' pointer), or empty.
+var _skip: Rect2i = Rect2i()
 ## Colours seen (as 0xRRGGBB) for colours expected, for the report.
 var _colour_errors: Dictionary[int, int] = {}
 
@@ -128,6 +162,9 @@ func _cases() -> Array[Case]:
 		Case.new("13h_scene_ilbm", VgaProfile.MODE_13H, false, &"vga_ilbm"),
 		Case.new("13h_pattern_ilbm", VgaProfile.MODE_13H, true, &"vga_ilbm"),
 		Case.new("13h_cycle_ilbm", VgaProfile.MODE_13H, true, &"vga_ilbm", true),
+		Case.new("dp2_13h_ilbm", VgaProfile.MODE_13H, true, &"vga_ilbm", true, &"dp2"),
+		Case.new("dp2_12h_ilbm", VgaProfile.MODE_12H, true, &"vga_ilbm", true, &"dp2"),
+		Case.new("dpa_13h_pbm", VgaProfile.MODE_13H, true, &"vga_pbm", true, &"dpa"),
 	]
 	var wanted: String = OS.get_environment("VGA_CASES")
 	if wanted.is_empty():
@@ -158,10 +195,12 @@ func _run() -> void:
 	print("DOSBox: ", _dosbox)
 	print("Files: ", _out)
 	print("PLAY: ", _play if not _play.is_empty() else "(DPA_PLAY not set: LBM cases skipped)")
+	print("Deluxe Paint II: ", _editors.get(&"dp2", "(DP2_DIR not set: its cases skipped)"))
+	print("Deluxe Paint Animation: ", _editors.get(&"dpa", "(DPA_DIR not set: its cases skipped)"))
 	var failed: int = 0
 	for case: Case in _cases():
-		var result: String = "skipped: set DPA_PLAY to Deluxe Paint Animation's PLAY.EXE"
-		if not case.is_lbm() or not _play.is_empty():
+		var result: String = _skipped(case)
+		if result.is_empty():
 			result = _check(case)
 		if not result.begins_with("ok") and not result.begins_with("skipped"):
 			failed += 1
@@ -174,6 +213,17 @@ func _run() -> void:
 	quit(1 if failed > 0 else 0)
 
 
+## Why a case is not run (what it needs is not set), or empty.
+func _skipped(case: Case) -> String:
+	if case.editor == &"dp2" and not _editors.has(case.editor):
+		return "skipped: set DP2_DIR to Deluxe Paint II's folder"
+	if case.editor == &"dpa" and not _editors.has(case.editor):
+		return "skipped: set DPA_DIR to Deluxe Paint Animation's folder"
+	if case.is_lbm() and case.editor.is_empty() and _play.is_empty():
+		return "skipped: set DPA_PLAY to Deluxe Paint Animation's PLAY.EXE"
+	return ""
+
+
 # Setting up ------------------------------------------------------------------------------
 
 ## The DOS drive (a folder), the viewer assembled into it, the window finder.
@@ -181,19 +231,28 @@ func _prepare() -> String:
 	_drive = _out.path_join("drive")
 	DirAccess.make_dir_recursive_absolute(_drive)
 	var output: Array = []
-	var source: String = ProjectSettings.globalize_path("res://tools/vga_view.s")
-	var object: String = _out.path_join("vga_view.o")
-	if OS.execute(ASSEMBLER, PackedStringArray(["-o", object, source]), output, true) != 0:
-		return "%s could not assemble the viewer (Homebrew: brew install mingw-w64): %s" % [ASSEMBLER, str(output)]
-	if OS.execute(OBJCOPY, PackedStringArray(["-O", "binary", "-j", ".text", object, _drive.path_join("VGAVIEW.COM")]),
-			output, true) != 0:
-		return "%s could not make VGAVIEW.COM: %s" % [OBJCOPY, str(output)]
+	var problem: String = _assemble("vga_view", _drive.path_join("VGAVIEW.COM"))
+	if not problem.is_empty():
+		return problem
+	for editor: StringName in [&"dp2", &"dpa"]:
+		var folder: String = OS.get_environment("DP2_DIR" if editor == &"dp2" else "DPA_DIR")
+		if folder.is_empty():
+			continue
+		if not FileAccess.file_exists(folder.path_join("DP.EXE" if editor == &"dp2" else "DA.EXE")):
+			return "%s is not Deluxe Paint's folder: '%s'" % ["DP2_DIR" if editor == &"dp2" else "DPA_DIR", folder]
+		_editors[editor] = folder
+	if not _editors.is_empty():
+		problem = _assemble("mouse_key", _out.path_join("MOUSEKEY.COM"))
+		if not problem.is_empty():
+			return problem
 	_window_tool = _out.path_join("emulator_window")
 	if not FileAccess.file_exists(_window_tool):
 		var finder: String = ProjectSettings.globalize_path("res://tools/amiga_window.swift")
 		if OS.execute("swiftc", PackedStringArray(["-O", "-o", _window_tool, finder]), output, true) != 0:
 			return "swiftc could not build the window finder: %s" % str(output)
 	var play: String = OS.get_environment("DPA_PLAY")
+	if play.is_empty() and _editors.has(&"dpa"):
+		play = _editors[&"dpa"].path_join("PLAY.EXE")
 	if not play.is_empty():
 		if not FileAccess.file_exists(play):
 			return "DPA_PLAY names no file: '%s'" % play
@@ -202,11 +261,52 @@ func _prepare() -> String:
 	return ""
 
 
+## tools/<name>.s assembled into a .COM program at `com`.
+func _assemble(name: String, com: String) -> String:
+	var output: Array = []
+	var source: String = ProjectSettings.globalize_path("res://tools/%s.s" % name)
+	var object: String = _out.path_join(name + ".o")
+	if OS.execute(ASSEMBLER, PackedStringArray(["-o", object, source]), output, true) != 0:
+		return "%s could not assemble %s (Homebrew: brew install mingw-w64): %s" % [ASSEMBLER, name, str(output)]
+	if OS.execute(OBJCOPY, PackedStringArray(["-O", "binary", "-j", ".text", object, com]), output, true) != 0:
+		return "%s could not make %s: %s" % [OBJCOPY, com.get_file(), str(output)]
+	return ""
+
+
+## An editor case's drive: the editor's program files and _folders_of(), MOUSEKEY,
+## no BACK.LBM left from an earlier run. Empty if it could not be made.
+func _editor_drive(case: Case) -> String:
+	var drive: String = _out.path_join(case.editor + "_drive")
+	DirAccess.make_dir_recursive_absolute(drive)
+	DirAccess.remove_absolute(drive.path_join("BACK.LBM"))
+	var install: String = _editors[case.editor]
+	for file: String in DirAccess.get_files_at(install):
+		if file.get_extension().to_lower() in NOT_COPIED or file.to_upper() in NOT_COPIED:
+			continue
+		if DirAccess.copy_absolute(install.path_join(file), drive.path_join(file)) != OK:
+			return ""
+	for folder: String in _folders_of(case.editor):
+		DirAccess.make_dir_recursive_absolute(drive.path_join(folder))
+		for file: String in DirAccess.get_files_at(install.path_join(folder)):
+			DirAccess.copy_absolute(install.path_join(folder).path_join(file), drive.path_join(folder).path_join(file))
+	if DirAccess.copy_absolute(_out.path_join("MOUSEKEY.COM"), drive.path_join("MOUSEKEY.COM")) != OK:
+		return ""
+	return drive
+
+
+## The folders of an editor's install it needs on its drive: Deluxe Paint
+## Animation's fonts (it stops without them).
+static func _folders_of(editor: StringName) -> PackedStringArray:
+	return PackedStringArray(["MONOFONT", "CLRFONT"]) if editor == &"dpa" else PackedStringArray()
+
+
 ## DOSBox's settings for one case: a plain VGA card, the window at the mode's own
 ## size with no scaler or aspect correction, VGAVIEW (or PLAY) started at once.
 ## PLAY needs a fixed speed: at `cycles=max` it shows only black. `-dt` keeps a
 ## picture up (seconds); `-wait` would wait for a key before showing it.
-func _config(case: Case) -> String:
+func _config(case: Case, drive: String = "") -> String:
+	if not case.editor.is_empty():
+		return _editor_config(case, drive)
 	var lines: PackedStringArray = [
 		"[sdl]", "fullscreen=false", "output=opengl", "windowresolution=original", "autolock=false",
 		"[render]", "aspect=false", "scaler=none", "frameskip=0",
@@ -217,6 +317,28 @@ func _config(case: Case) -> String:
 		"[autoexec]", "mount c \"%s\"" % _drive, "c:",
 		"PLAY -dt 600 CASE.LBM" if case.is_lbm() else "VGAVIEW %s" % LETTERS[case.mode_id],
 	]
+	return _write_config(case, lines)
+
+
+## An editor's settings: as _config()'s, at EDITOR_CYCLES, MOUSEKEY started first.
+## Deluxe Paint II's `f` is its 320×200 256-colour mode, `k` its 640×480 16-colour.
+func _editor_config(case: Case, drive: String) -> String:
+	var command: String = "DA"
+	if case.editor == &"dp2":
+		command = "DP F" if case.mode_id == VgaProfile.MODE_13H else "DP K"
+	var lines: PackedStringArray = [
+		"[sdl]", "fullscreen=false", "output=opengl", "windowresolution=original", "autolock=false",
+		"[render]", "aspect=false", "scaler=none", "frameskip=0",
+		"[dosbox]", "machine=vgaonly",
+		"[cpu]", "cycles=fixed %d" % EDITOR_CYCLES,
+		"[mixer]", "nosound=true",
+		"[speaker]", "pcspeaker=false",
+		"[autoexec]", "mount c \"%s\"" % drive, "c:", "MOUSEKEY", command,
+	]
+	return _write_config(case, lines)
+
+
+func _write_config(case: Case, lines: PackedStringArray) -> String:
 	var path: String = _out.path_join(case.name + ".conf")
 	var file: FileAccess = FileAccess.open(path, FileAccess.WRITE)
 	file.store_string("\n".join(lines) + "\n")
@@ -233,8 +355,9 @@ func _check(case: Case) -> String:
 	var mode: TargetMode = session.target_choice().mode
 	if not TargetCheck.clashes(session.document, mode).is_empty():
 		return "ERROR: the document has clashes"
+	var cycle: CycleRange = _cycle_of(case)
 	if case.cycling:
-		session.document.cycle_ranges.add(CycleRange.create(CYCLE_START, CYCLE_END, CYCLE_SPEED))
+		session.document.cycle_ranges.add(cycle.clone())
 		session.get_active_layer().use_document_ranges = true
 	var file_path: String = _out.path_join(case.name + (".lbm" if case.is_lbm() else ".raw"))
 	var problem: String = session.export_target(file_path, case.format)
@@ -246,18 +369,25 @@ func _check(case: Case) -> String:
 	var shown: AttributePicture = AttributePicture.of(session.document, mode)
 	if damaged:
 		print("%-22s damaged: entry 1's red changed, %d pixels use entry 1" % [case.name, _uses(shown, 1)])
+	var drive: String = _drive
+	if not case.editor.is_empty():
+		drive = _editor_drive(case)
+		if drive.is_empty():
+			return "ERROR: could not copy %s's files" % _editors[case.editor]
 	if case.is_lbm():
-		DirAccess.copy_absolute(file_path, _drive.path_join("CASE.LBM"))
+		DirAccess.copy_absolute(file_path, drive.path_join("CASE.LBM"))
 		if damaged:
-			_damage_lbm(_drive.path_join("CASE.LBM"))
+			_damage_lbm(drive.path_join("CASE.LBM"))
 	else:
 		DirAccess.copy_absolute(file_path, _drive.path_join("CASE.RAW"))
 		DirAccess.copy_absolute(file_path.get_basename() + ".pal", _drive.path_join("CASE.PAL"))
 		if damaged:
 			_damage(_drive.path_join("CASE.PAL"), mode)
 	var colors: PackedColorArray = VgaProfile.picture_of(shown, mode).colors
+	if not case.editor.is_empty():
+		return _in_editor(case, session, shown, colors, cycle, drive)
 	if case.cycling:
-		return _show_cycling(case, shown, colors)
+		return _show_cycling(case, shown, colors, cycle)
 	return _show_and_compare(case, shown.size, _expected(shown, colors, null, 0))
 
 
@@ -330,11 +460,8 @@ class Seen:
 ## must match exactly, and the range must have moved in PixelForge's direction
 ## (Forward: colours up the range, offset −steps) by about CYCLE_SPEED × the time
 ## between them.
-func _show_cycling(case: Case, shown: AttributePicture, colors: PackedColorArray) -> String:
-	var cycle: CycleRange = CycleRange.create(CYCLE_START, CYCLE_END, CYCLE_SPEED)
-	var frames: Array[PackedColorArray] = []
-	for offset: int in cycle.length():
-		frames.append(_expected(shown, colors, cycle, offset))
+func _show_cycling(case: Case, shown: AttributePicture, colors: PackedColorArray, cycle: CycleRange) -> String:
+	var frames: Array[PackedColorArray] = _frames(shown, colors, cycle)
 	var process: int = OS.create_process(_dosbox, PackedStringArray(["-conf", _config(case), "-noconsole"]))
 	if process <= 0:
 		return "ERROR: DOSBox did not start"
@@ -352,11 +479,34 @@ func _show_cycling(case: Case, shown: AttributePicture, colors: PackedColorArray
 		OS.delay_msec(maxi(0, first.msec + roundi(CYCLE_GAP * 1000.0) - Time.get_ticks_msec()))
 		second = _capture_offset(process, case.name + "_dosbox_2.png", shown.size, frames)
 	OS.kill(process)
+	return _cycling_verdict(first, second, shown.size, cycle)
+
+
+## The picture as PixelForge shows it at each offset of `cycle`.
+static func _frames(shown: AttributePicture, colors: PackedColorArray, cycle: CycleRange) -> Array[PackedColorArray]:
+	var frames: Array[PackedColorArray] = []
+	for offset: int in cycle.length():
+		frames.append(_expected(shown, colors, cycle, offset))
+	return frames
+
+
+## The range of a cycling case: CYCLE_START-CYCLE_END, or in 16 colours
+## CYCLE_START_16-CYCLE_END_16 at CYCLE_SPEED_16, Forward.
+static func _cycle_of(case: Case) -> CycleRange:
+	if case.mode_id == VgaProfile.MODE_12H:
+		return CycleRange.create(CYCLE_START_16, CYCLE_END_16, CYCLE_SPEED_16)
+	return CycleRange.create(CYCLE_START, CYCLE_END, CYCLE_SPEED)
+
+
+## Whether two captures of a cycling picture (CYCLE_GAP apart) each match it
+## exactly at some offset, and the range moved PixelForge's way at its speed.
+func _cycling_verdict(first: Seen, second: Seen, size: Vector2i, cycle: CycleRange) -> String:
+	var pixels: int = size.x * size.y
 	if first == null:
 		return "ERROR: no picture found in DOSBox's window"
 	if first.found.wrong != 0:
 		return "FAILED: no offset of the range matches: %d of %d pixels differ at the best (%d), first %s" % [
-			first.found.wrong, shown.size.x * shown.size.y, first.offset, first.found.first_wrong]
+			first.found.wrong, pixels, first.offset, first.found.first_wrong]
 	if second == null:
 		return "ERROR: no picture in the second capture"
 	if second.found.wrong != 0:
@@ -364,21 +514,20 @@ func _show_cycling(case: Case, shown: AttributePicture, colors: PackedColorArray
 			second.found.wrong, second.offset, second.found.first_wrong]
 	var seconds: float = (second.msec - first.msec) / 1000.0
 	var steps: int = posmod(first.offset - second.offset, cycle.length())
-	var wanted: float = CYCLE_SPEED * seconds
+	var wanted: float = cycle.speed * seconds
 	var report: String = "offsets %d then %d, %.2f s apart: %d steps (%.1f expected at %.0f a second)" % [
-		first.offset, second.offset, seconds, steps, wanted, CYCLE_SPEED]
+		first.offset, second.offset, seconds, steps, wanted, cycle.speed]
 	if steps == 0:
 		return "FAILED: the range did not move: " + report
 	if steps > cycle.length() / 2.0:
 		return "FAILED: the range moved the other way (%d steps back): %s" % [cycle.length() - steps, report]
 	if absf(steps - wanted) > maxf(2.0, wanted * 0.35):
 		return "FAILED: the range moved at the wrong speed: " + report
-	return "ok: both captures match exactly (%d pixels each); %s" % [
-		shown.size.x * shown.size.y - first.found.hidden, report]
+	return "ok: both captures match exactly (%d pixels each); %s" % [pixels - first.found.hidden, report]
 
 
 ## Captures the window and finds the offset of the range it shows: the picture's
-## place from the first frame, the offset whose frame fits the most sampled
+## place and the offset whose frame fit the most sampled
 ## pixels, then every pixel compared at it. Null without a picture.
 func _capture_offset(process: int, file_name: String, size: Vector2i, frames: Array[PackedColorArray]) -> Seen:
 	if not OS.is_process_running(process):
@@ -393,22 +542,16 @@ func _capture_offset(process: int, file_name: String, size: Vector2i, frames: Ar
 	if width < size.x or height < size.y:
 		return null
 	var scale: Vector2i = Vector2i(maxi(1, roundi(float(width) / size.x)), maxi(1, roundi(float(height) / size.y)))
-	var origin: Vector2i = Vector2i.ZERO
+	var seen: Seen = Seen.new()
+	seen.msec = taken
 	var fewest: int = -1
 	for dy: int in range(-scale.y, scale.y + 1):
 		for dx: int in range(-scale.x, scale.x + 1):
-			var wrong: int = _sampled_wrong(data, width, height, Vector2i(dx, dy), scale, size, frames[0])
-			if fewest < 0 or wrong < fewest:
-				fewest = wrong
-				origin = Vector2i(dx, dy)
-	var seen: Seen = Seen.new()
-	seen.msec = taken
-	fewest = -1
-	for offset: int in frames.size():
-		var wrong: int = _sampled_wrong(data, width, height, origin, scale, size, frames[offset])
-		if fewest < 0 or wrong < fewest:
-			fewest = wrong
-			seen.offset = offset
+			for offset: int in frames.size():
+				var wrong: int = _sampled_wrong(data, width, height, Vector2i(dx, dy), scale, size, frames[offset])
+				if fewest < 0 or wrong < fewest:
+					fewest = wrong
+					seen.offset = offset
 	seen.found = _compare(shot, size, frames[seen.offset], null)
 	return seen
 
@@ -486,6 +629,188 @@ func _uses(shown: AttributePicture, entry: int) -> int:
 	return count
 
 
+# The editors (M7-28) -----------------------------------------------------------------------
+
+## A script for MOUSEKEY (tools/mouse_key.s, MSCRIPT.BIN): records of an op and
+## two little-endian words, the times from MOUSEKEY's start (18.2 ticks a second).
+class MouseScript:
+	extends RefCounted
+	const TICKS: float = 18.2065
+	var bytes: PackedByteArray = PackedByteArray()
+	var _ticks: int = 0
+
+	## Waits until `seconds` after the start (no wait when already past).
+	func at(seconds: float) -> MouseScript:
+		var target: int = roundi(seconds * TICKS)
+		_op(3, maxi(0, target - _ticks), 0)
+		_ticks = maxi(_ticks, target)
+		return self
+
+	## The pointer to driver coordinates (8 a pixel in the editors' modes).
+	func move(x: int, y: int) -> MouseScript:
+		return _op(1, x, y)
+
+	func buttons(mask: int) -> MouseScript:
+		return _op(2, mask, 0)
+
+	## A key: scan code << 8 | character, or a character alone.
+	func key(word: int) -> MouseScript:
+		return _op(4, word, 0)
+
+	func text(characters: String) -> MouseScript:
+		for place: int in characters.length():
+			key(characters.unicode_at(place))
+		return self
+
+	func ended() -> PackedByteArray:
+		_op(0, 0, 0)
+		return bytes
+
+	func _op(op: int, a: int, b: int) -> MouseScript:
+		bytes.append_array(PackedByteArray([op, a & 0xFF, a >> 8 & 0xFF, b & 0xFF, b >> 8 & 0xFF]))
+		return self
+
+
+## What an editor case does and when (seconds from starting DOSBox): its input,
+## the capture with cycling off, the first cycling capture, the last moment to
+## wait for BACK.LBM.
+class EditorPlan:
+	extends RefCounted
+	var input: PackedByteArray
+	var still: float
+	var cycling: float
+	var done: float
+
+
+## Load (`l`, Enter on the first file), menus off (F10), pointer to pixel (1, 1),
+## cycling on and off (Tab), menus back, save as BACK.LBM. Deluxe Paint II's
+## Save is in its File menu (pressed on the title at pixel 37, 5, released on the
+## item at 60, 30, in both modes); Deluxe Paint Animation's is Shift+S. The times
+## leave room for the editors' lag at EDITOR_CYCLES.
+static func _plan_of(case: Case) -> EditorPlan:
+	var plan: EditorPlan = EditorPlan.new()
+	var script: MouseScript = MouseScript.new()
+	if case.editor == &"dp2":
+		script.at(6).key(ord("l")).at(7.5).key(KEY_ENTER).at(11).key(KEY_F10).at(11.5).move(8, 8)
+		script.at(17).key(KEY_TAB).at(23).key(KEY_TAB).at(24).key(KEY_F10)
+		script.at(26).move(296, 40).at(26.5).buttons(1).at(27.5).move(400, 160).at(28.5).move(480, 240)
+		script.at(29).buttons(0).at(33).text("back").key(KEY_ENTER)
+		plan.still = 15.0
+		plan.cycling = 20.0
+	else:
+		script.at(5).move(1200, 800).at(6).key(ord("l")).at(9).key(KEY_ENTER).at(13).key(KEY_F10).at(13.5).move(8, 8)
+		script.at(19).key(KEY_TAB).at(26).key(KEY_TAB).at(27).key(KEY_F10).at(28).move(1200, 800)
+		script.at(30).key(ord("S")).at(35).text("back").key(KEY_ENTER)
+		plan.still = 16.5
+		plan.cycling = 22.0
+	plan.input = script.ended()
+	plan.done = 55.0
+	return plan
+
+
+## An editor case: the editor loads CASE.LBM; the picture must match with cycling
+## off (the pointer's corner not compared), cycle as PixelForge's (_cycling_verdict),
+## and come back from the editor's save the same (_saved_back()).
+func _in_editor(case: Case, session: EditorSession, shown: AttributePicture, colors: PackedColorArray,
+		cycle: CycleRange, drive: String) -> String:
+	var plan: EditorPlan = _plan_of(case)
+	var file: FileAccess = FileAccess.open(drive.path_join("MSCRIPT.BIN"), FileAccess.WRITE)
+	file.store_buffer(plan.input)
+	file.close()
+	var frames: Array[PackedColorArray] = _frames(shown, colors, cycle)
+	var process: int = OS.create_process(_dosbox, PackedStringArray(["-conf", _config(case, drive), "-noconsole"]))
+	if process <= 0:
+		return "ERROR: DOSBox did not start"
+	var started: int = Time.get_ticks_msec()
+	_skip = POINTER
+	var still: Found = null
+	for late: float in [0.0, 1.0, 2.0]:
+		_wait_until(started, plan.still + late)
+		var shot: Image = _capture(process, _out.path_join(case.name + "_still.png"), shown.size)
+		if shot != null:
+			still = _compare(shot, shown.size, frames[0], null)
+			if still != null and still.wrong == 0:
+				break
+	_wait_until(started, plan.cycling)
+	var first: Seen = _capture_offset(process, case.name + "_cycling_1.png", shown.size, frames)
+	var second: Seen = null
+	if first != null:
+		OS.delay_msec(maxi(0, first.msec + roundi(CYCLE_GAP * 1000.0) - Time.get_ticks_msec()))
+		second = _capture_offset(process, case.name + "_cycling_2.png", shown.size, frames)
+	_skip = Rect2i()
+	var back: String = drive.path_join("BACK.LBM")
+	var last: int = -1
+	while Time.get_ticks_msec() - started < roundi(plan.done * 1000.0) and OS.is_process_running(process):
+		var length: int = FileAccess.get_size(back) if FileAccess.file_exists(back) else -1
+		if length > 0 and length == last:
+			break
+		last = length
+		OS.delay_msec(700)
+	OS.kill(process)
+	if still == null:
+		return "ERROR: no picture found in DOSBox's window (%s_still.png)" % case.name
+	if still.wrong != 0:
+		var diff: Image = Image.create_empty(shown.size.x, shown.size.y, false, Image.FORMAT_RGB8)
+		var shot_again: Image = Image.load_from_file(_out.path_join(case.name + "_still.png"))
+		shot_again.convert(Image.FORMAT_RGB8)
+		_skip = POINTER
+		_compare(shot_again, shown.size, frames[0], diff)
+		_skip = Rect2i()
+		diff.save_png(_out.path_join(case.name + "_diff.png"))
+		return "FAILED: loaded, %d of %d pixels differ, first %s" % [still.wrong, shown.size.x * shown.size.y,
+			still.first_wrong]
+	var cycling: String = _cycling_verdict(first, second, shown.size, cycle)
+	if not cycling.begins_with("ok"):
+		return "FAILED: cycling: " + cycling.trim_prefix("FAILED: ")
+	if not FileAccess.file_exists(back):
+		return "FAILED: shown and cycling as PixelForge's, but the editor saved no BACK.LBM (%s_*.png)" % case.name
+	var saved: String = _saved_back(case, session, cycle, back)
+	if not saved.is_empty():
+		return "FAILED: saved back: " + saved
+	return "ok: shown exactly (%d pixels, %d under the pointer and the window's corners not compared); cycling %s; saved back the same" % [
+		shown.size.x * shown.size.y - still.hidden, still.hidden, cycling.get_slice("; ", 1)]
+
+
+func _wait_until(started: int, seconds: float) -> void:
+	OS.delay_msec(maxi(0, roundi(seconds * 1000.0) - (Time.get_ticks_msec() - started)))
+
+
+## The editor's save opened in PixelForge: the same mode, every pixel's index,
+## every colour (at the DAC's 6 bits) and the range (bounds, direction, speed
+## within 0.1). Empty when so.
+static func _saved_back(case: Case, session: EditorSession, cycle: CycleRange, path: String) -> String:
+	var back: EditorSession = EditorSession.new(Document.create(Vector2i(8, 8)))
+	var problem: String = back.import_picture(path)
+	if not problem.is_empty():
+		return "PixelForge could not open it: " + problem
+	var choice: TargetProfiles.Choice = back.target_choice()
+	if choice == null or choice.mode.id != case.mode_id:
+		return "opened as %s, not %s" % [TargetCheck.target_text(back.document), case.mode_id]
+	var before: AttributePicture = AttributePicture.of(session.document, choice.mode)
+	var after: AttributePicture = AttributePicture.of(back.document, choice.mode)
+	if after.size != before.size:
+		return "%s instead of %s" % [after.size, before.size]
+	var moved: int = 0
+	for y: int in before.size.y:
+		for x: int in before.size.x:
+			if after.index_at(x, y) != before.index_at(x, y):
+				moved += 1
+	if moved > 0:
+		return "%d pixels have other indices" % moved
+	var colors: PackedColorArray = session.document.get_palette().get_colors()
+	var colors_back: PackedColorArray = back.document.get_palette().get_colors()
+	for index: int in colors.size():
+		if index >= colors_back.size():
+			return "%d colours, not %d" % [colors_back.size(), colors.size()]
+		if colors_back[index] != colors[index]:
+			return "entry %d is #%06X, not #%06X" % [index, _hex(colors_back[index]), _hex(colors[index])]
+	for kept: CycleRange in back.document.cycle_ranges.get_ranges():
+		if kept.active and kept.start_index == cycle.start_index and kept.end_index == cycle.end_index \
+				and kept.direction == cycle.direction and absf(kept.speed - cycle.speed) <= 0.1:
+			return ""
+	return "the range %d-%d at %.1f is not among its ranges" % [cycle.start_index, cycle.end_index, cycle.speed]
+
+
 # Finding and comparing the picture ------------------------------------------------------
 
 ## The picture fills the capture: the scale is its size over the picture's, and
@@ -555,6 +880,8 @@ func _at(data: PackedByteArray, width: int, height: int, origin: Vector2i, scale
 	if at.x < 0 or at.y < 0 or at.x >= width or at.y >= height:
 		return -1
 	if at.y >= height - CORNER and (at.x < CORNER or at.x >= width - CORNER):
+		return HIDDEN
+	if _skip.has_point(pixel):
 		return HIDDEN
 	return _rgb(data, width, at.x, at.y)
 

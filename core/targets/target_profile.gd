@@ -65,6 +65,13 @@ func target_of(_picture: IndexedPicture) -> PackedStringArray:
 	return PackedStringArray()
 
 
+## The colours a picture this machine was made for (target_of()) shows, from the
+## file's colours as read: what the machine's hardware makes of them, before the
+## mode's palette rules (TargetMode.fitted_palette()). The default keeps them.
+func file_colors(picture: IndexedPicture) -> PackedColorArray:
+	return picture.colors
+
+
 ## A new document for a mode and screen: the screen's size and pixel shape, the
 ## mode's starting palette and one empty layer, marked as made for the target.
 ## Null for an unknown mode or screen.
