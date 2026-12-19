@@ -47,7 +47,7 @@ limit_of() {
 		check_c64_vice) echo "${CHECK_TIMEOUT:-300}" ;;
 		check_zx_zesarux) echo "${CHECK_TIMEOUT:-120}" ;;
 		check_amiga_amiberry) echo "${CHECK_TIMEOUT:-1200}" ;;   # ten cases, ~30 s each
-		check_vga_dosbox) echo "${CHECK_TIMEOUT:-1500}" ;;   # sixteen cases ~15 s each, three editor ones ~55 s
+		check_vga_dosbox) echo "${CHECK_TIMEOUT:-1500}" ;;   # sixteen cases ~15 s each, four editor ones ~55 s
 	esac
 }
 

@@ -30,7 +30,8 @@ extends SceneTree
 ## for PLAY, then the editor saves the picture as BACK.LBM, which PixelForge must
 ## open as the same mode, pixels, colours and range. Each editor's drive holds its
 ## program files (not its pictures) and CASE.LBM, so the load requester's first
-## entry is the case. DPA_PLAY defaults to DPA_DIR's PLAY.EXE.
+## entry is the case. A PCX case (CASE.PCX, no cycling) is loaded and saved through
+## Deluxe Paint Animation's PCX choice. DPA_PLAY defaults to DPA_DIR's PLAY.EXE.
 ##
 ##   DOSBOX_BIN=.../dosbox.app/Contents/MacOS/DOSBox [DP2_DIR=... DPA_DIR=...] \
 ##   "$GODOT_BIN" --headless --path . --script res://tools/check_vga_dosbox.gd
@@ -111,8 +112,15 @@ class Case:
 		cycling = has_cycling
 		editor = paint_editor
 
+	## Whether the export is a Deluxe Paint LBM (PBM or ILBM).
 	func is_lbm() -> bool:
-		return format != &"vga_raw"
+		return format == &"vga_pbm" or format == &"vga_ilbm"
+
+	## The export's extension: raw, lbm or pcx.
+	func extension() -> String:
+		if format == &"vga_raw":
+			return "raw"
+		return "pcx" if format == &"vga_pcx" else "lbm"
 
 
 ## Where the picture was found in a capture, and how it compared.
@@ -165,6 +173,7 @@ func _cases() -> Array[Case]:
 		Case.new("dp2_13h_ilbm", VgaProfile.MODE_13H, true, &"vga_ilbm", true, &"dp2"),
 		Case.new("dp2_12h_ilbm", VgaProfile.MODE_12H, true, &"vga_ilbm", true, &"dp2"),
 		Case.new("dpa_13h_pbm", VgaProfile.MODE_13H, true, &"vga_pbm", true, &"dpa"),
+		Case.new("dpa_13h_pcx", VgaProfile.MODE_13H, true, &"vga_pcx", false, &"dpa"),
 	]
 	var wanted: String = OS.get_environment("VGA_CASES")
 	if wanted.is_empty():
@@ -274,11 +283,12 @@ func _assemble(name: String, com: String) -> String:
 
 
 ## An editor case's drive: the editor's program files and _folders_of(), MOUSEKEY,
-## no BACK.LBM left from an earlier run. Empty if it could not be made.
+## no BACK.LBM or BACK.PCX left from an earlier run. Empty if it could not be made.
 func _editor_drive(case: Case) -> String:
 	var drive: String = _out.path_join(case.editor + "_drive")
 	DirAccess.make_dir_recursive_absolute(drive)
-	DirAccess.remove_absolute(drive.path_join("BACK.LBM"))
+	for extension: String in ["LBM", "PCX"]:
+		DirAccess.remove_absolute(drive.path_join("BACK." + extension))
 	var install: String = _editors[case.editor]
 	for file: String in DirAccess.get_files_at(install):
 		if file.get_extension().to_lower() in NOT_COPIED or file.to_upper() in NOT_COPIED:
@@ -359,7 +369,7 @@ func _check(case: Case) -> String:
 	if case.cycling:
 		session.document.cycle_ranges.add(cycle.clone())
 		session.get_active_layer().use_document_ranges = true
-	var file_path: String = _out.path_join(case.name + (".lbm" if case.is_lbm() else ".raw"))
+	var file_path: String = _out.path_join("%s.%s" % [case.name, case.extension()])
 	var problem: String = session.export_target(file_path, case.format)
 	if not problem.is_empty():
 		return "ERROR: export: " + problem
@@ -374,10 +384,13 @@ func _check(case: Case) -> String:
 		drive = _editor_drive(case)
 		if drive.is_empty():
 			return "ERROR: could not copy %s's files" % _editors[case.editor]
-	if case.is_lbm():
-		DirAccess.copy_absolute(file_path, drive.path_join("CASE.LBM"))
-		if damaged:
-			_damage_lbm(drive.path_join("CASE.LBM"))
+	if case.format != &"vga_raw":
+		var copy: String = drive.path_join("CASE." + case.extension().to_upper())
+		DirAccess.copy_absolute(file_path, copy)
+		if damaged and case.is_lbm():
+			_damage_lbm(copy)
+		elif damaged:
+			_damage_pcx(copy)
 	else:
 		DirAccess.copy_absolute(file_path, _drive.path_join("CASE.RAW"))
 		DirAccess.copy_absolute(file_path.get_basename() + ".pal", _drive.path_join("CASE.PAL"))
@@ -620,6 +633,16 @@ func _damage_lbm(path: String) -> void:
 	file.close()
 
 
+## The same for a 256-colour PCX: entry 1's red in the 768-byte palette at its end.
+func _damage_pcx(path: String) -> void:
+	var bytes: PackedByteArray = FileAccess.get_file_as_bytes(path)
+	var red: int = bytes.size() - 768 + 3
+	bytes[red] = bytes[red] ^ 0x80
+	var file: FileAccess = FileAccess.open(path, FileAccess.WRITE)
+	file.store_buffer(bytes)
+	file.close()
+
+
 func _uses(shown: AttributePicture, entry: int) -> int:
 	var count: int = 0
 	for y: int in shown.size.y:
@@ -672,8 +695,8 @@ class MouseScript:
 
 
 ## What an editor case does and when (seconds from starting DOSBox): its input,
-## the capture with cycling off, the first cycling capture, the last moment to
-## wait for BACK.LBM.
+## the capture with cycling off, the first cycling capture (none without
+## cycling), the last moment to wait for the saved file.
 class EditorPlan:
 	extends RefCounted
 	var input: PackedByteArray
@@ -685,8 +708,11 @@ class EditorPlan:
 ## Load (`l`, Enter on the first file), menus off (F10), pointer to pixel (1, 1),
 ## cycling on and off (Tab), menus back, save as BACK.LBM. Deluxe Paint II's
 ## Save is in its File menu (pressed on the title at pixel 37, 5, released on the
-## item at 60, 30, in both modes); Deluxe Paint Animation's is Shift+S. The times
-## leave room for the editors' lag at EDITOR_CYCLES.
+## item at 60, 30, in both modes); Deluxe Paint Animation's is Shift+S. For a PCX,
+## Deluxe Paint Animation's load requester is first switched to PCX (its radio
+## button at pixel 155, 33), and its save keeps that: BACK.PCX. Without cycling,
+## no Tab: Deluxe Paint Animation's own default ranges would turn a picture that
+## has none. The times leave room for the editors' lag at EDITOR_CYCLES.
 static func _plan_of(case: Case) -> EditorPlan:
 	var plan: EditorPlan = EditorPlan.new()
 	var script: MouseScript = MouseScript.new()
@@ -698,19 +724,27 @@ static func _plan_of(case: Case) -> EditorPlan:
 		plan.still = 15.0
 		plan.cycling = 20.0
 	else:
-		script.at(5).move(1200, 800).at(6).key(ord("l")).at(9).key(KEY_ENTER).at(13).key(KEY_F10).at(13.5).move(8, 8)
-		script.at(19).key(KEY_TAB).at(26).key(KEY_TAB).at(27).key(KEY_F10).at(28).move(1200, 800)
-		script.at(30).key(ord("S")).at(35).text("back").key(KEY_ENTER)
-		plan.still = 16.5
-		plan.cycling = 22.0
+		var late: float = 0.0
+		script.at(5).move(1200, 800).at(6).key(ord("l"))
+		if case.format == &"vga_pcx":
+			script.at(9).move(1240, 264).at(9.5).buttons(1).at(10).buttons(0)
+			late = 4.0
+		script.at(9 + late).key(KEY_ENTER).at(13 + late).key(KEY_F10).at(13.5 + late).move(8, 8)
+		if case.cycling:
+			script.at(19 + late).key(KEY_TAB).at(26 + late).key(KEY_TAB)
+		script.at(27 + late).key(KEY_F10).at(28 + late).move(1200, 800)
+		script.at(30 + late).key(ord("S")).at(35 + late).text("back").key(KEY_ENTER)
+		plan.still = 16.5 + late
+		plan.cycling = 22.0 + late
 	plan.input = script.ended()
 	plan.done = 55.0
 	return plan
 
 
-## An editor case: the editor loads CASE.LBM; the picture must match with cycling
-## off (the pointer's corner not compared), cycle as PixelForge's (_cycling_verdict),
-## and come back from the editor's save the same (_saved_back()).
+## An editor case: the editor loads CASE.LBM (or .PCX); the picture must match
+## with cycling off (the pointer's corner not compared), cycle as PixelForge's
+## (_cycling_verdict(), when it has a range), and come back from the editor's save
+## the same (_saved_back()).
 func _in_editor(case: Case, session: EditorSession, shown: AttributePicture, colors: PackedColorArray,
 		cycle: CycleRange, drive: String) -> String:
 	var plan: EditorPlan = _plan_of(case)
@@ -731,14 +765,16 @@ func _in_editor(case: Case, session: EditorSession, shown: AttributePicture, col
 			still = _compare(shot, shown.size, frames[0], null)
 			if still != null and still.wrong == 0:
 				break
-	_wait_until(started, plan.cycling)
-	var first: Seen = _capture_offset(process, case.name + "_cycling_1.png", shown.size, frames)
+	var first: Seen = null
 	var second: Seen = null
+	if case.cycling:
+		_wait_until(started, plan.cycling)
+		first = _capture_offset(process, case.name + "_cycling_1.png", shown.size, frames)
 	if first != null:
 		OS.delay_msec(maxi(0, first.msec + roundi(CYCLE_GAP * 1000.0) - Time.get_ticks_msec()))
 		second = _capture_offset(process, case.name + "_cycling_2.png", shown.size, frames)
 	_skip = Rect2i()
-	var back: String = drive.path_join("BACK.LBM")
+	var back: String = drive.path_join("BACK." + case.extension().to_upper())
 	var last: int = -1
 	while Time.get_ticks_msec() - started < roundi(plan.done * 1000.0) and OS.is_process_running(process):
 		var length: int = FileAccess.get_size(back) if FileAccess.file_exists(back) else -1
@@ -759,16 +795,19 @@ func _in_editor(case: Case, session: EditorSession, shown: AttributePicture, col
 		diff.save_png(_out.path_join(case.name + "_diff.png"))
 		return "FAILED: loaded, %d of %d pixels differ, first %s" % [still.wrong, shown.size.x * shown.size.y,
 			still.first_wrong]
-	var cycling: String = _cycling_verdict(first, second, shown.size, cycle)
-	if not cycling.begins_with("ok"):
-		return "FAILED: cycling: " + cycling.trim_prefix("FAILED: ")
+	var cycling: String = "no range"
+	if case.cycling:
+		var verdict: String = _cycling_verdict(first, second, shown.size, cycle)
+		if not verdict.begins_with("ok"):
+			return "FAILED: cycling: " + verdict.trim_prefix("FAILED: ")
+		cycling = verdict.get_slice("; ", 1)
 	if not FileAccess.file_exists(back):
-		return "FAILED: shown and cycling as PixelForge's, but the editor saved no BACK.LBM (%s_*.png)" % case.name
+		return "FAILED: shown as PixelForge's, but the editor saved no %s (%s_*.png)" % [back.get_file(), case.name]
 	var saved: String = _saved_back(case, session, cycle, back)
 	if not saved.is_empty():
 		return "FAILED: saved back: " + saved
-	return "ok: shown exactly (%d pixels, %d under the pointer and the window's corners not compared); cycling %s; saved back the same" % [
-		shown.size.x * shown.size.y - still.hidden, still.hidden, cycling.get_slice("; ", 1)]
+	return "ok: shown exactly (%d pixels, %d under the pointer and the window's corners not compared); cycling: %s; %s" \
+		% [shown.size.x * shown.size.y - still.hidden, still.hidden, cycling, "saved back the same"]
 
 
 func _wait_until(started: int, seconds: float) -> void:
@@ -777,17 +816,20 @@ func _wait_until(started: int, seconds: float) -> void:
 
 ## The editor's save opened in PixelForge: the same mode, every pixel's index,
 ## every colour (at the DAC's 6 bits) and the range (bounds, direction, speed
-## within 0.1). Empty when so.
+## within 0.1). A PCX opens without a target (any PC program makes them), so its
+## colours are taken as the DAC would (each value >> 2). Empty when so.
 static func _saved_back(case: Case, session: EditorSession, cycle: CycleRange, path: String) -> String:
 	var back: EditorSession = EditorSession.new(Document.create(Vector2i(8, 8)))
 	var problem: String = back.import_picture(path)
 	if not problem.is_empty():
 		return "PixelForge could not open it: " + problem
+	var mode: TargetMode = session.target_choice().mode
 	var choice: TargetProfiles.Choice = back.target_choice()
-	if choice == null or choice.mode.id != case.mode_id:
+	var pcx: bool = case.format == &"vga_pcx"
+	if not pcx and (choice == null or choice.mode.id != case.mode_id):
 		return "opened as %s, not %s" % [TargetCheck.target_text(back.document), case.mode_id]
-	var before: AttributePicture = AttributePicture.of(session.document, choice.mode)
-	var after: AttributePicture = AttributePicture.of(back.document, choice.mode)
+	var before: AttributePicture = AttributePicture.of(session.document, mode)
+	var after: AttributePicture = AttributePicture.of(back.document, mode)
 	if after.size != before.size:
 		return "%s instead of %s" % [after.size, before.size]
 	var moved: int = 0
@@ -799,11 +841,17 @@ static func _saved_back(case: Case, session: EditorSession, cycle: CycleRange, p
 		return "%d pixels have other indices" % moved
 	var colors: PackedColorArray = session.document.get_palette().get_colors()
 	var colors_back: PackedColorArray = back.document.get_palette().get_colors()
+	if pcx:
+		for index: int in colors_back.size():
+			var color: Color = colors_back[index]
+			colors_back[index] = VgaProfile.dac_color(color.r8 >> 2, color.g8 >> 2, color.b8 >> 2)
 	for index: int in colors.size():
 		if index >= colors_back.size():
 			return "%d colours, not %d" % [colors_back.size(), colors.size()]
 		if colors_back[index] != colors[index]:
 			return "entry %d is #%06X, not #%06X" % [index, _hex(colors_back[index]), _hex(colors[index])]
+	if not case.cycling:
+		return ""
 	for kept: CycleRange in back.document.cycle_ranges.get_ranges():
 		if kept.active and kept.start_index == cycle.start_index and kept.end_index == cycle.end_index \
 				and kept.direction == cycle.direction and absf(kept.speed - cycle.speed) <= 0.1:
